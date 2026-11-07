@@ -38,10 +38,10 @@ export function securityHook(opts: { token: string; port: () => number }): onReq
     reply.headers(SECURITY_HEADERS);
     const port = opts.port();
     const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
-    const host = request.headers.host?.toLowerCase();
+    const host = request.headers.host;
     if (host === undefined || !hosts.includes(host)) return reply.code(403).send({ error: "Forbidden host" });
     const origin = request.headers.origin;
-    if (origin !== undefined && !hosts.some((h) => origin.toLowerCase() === `http://${h}`))
+    if (origin !== undefined && !hosts.some((h) => origin === `http://${h}`))
       return reply.code(403).send({ error: "Forbidden origin" });
     if (request.headers["sec-fetch-site"] === "cross-site") return reply.code(403).send({ error: "Cross-site request" });
 

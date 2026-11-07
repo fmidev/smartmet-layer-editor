@@ -38,7 +38,19 @@ describe("toAbs / toRel", () => {
     expect(toRel(co, abs!)).toBe(rel);
   });
 
+  it("toRel normalises", () => {
+    expect(toRel(co, `${tmp}/wms/customers/fmi/layers/../../shared/x.json`)).toBe("wms/customers/shared/x.json");
+    expect(toRel(co, `${tmp}/wms//a`)).toBe("wms/a");
+    expect(toRel(co, `${tmp}/wms/./a/`)).toBe("wms/a");
+    const rel = toRel(co, `${tmp}/wms/customers/fmi/layers//../x.json`);
+    expect(rel).toBe("wms/customers/fmi/x.json");
+    expect(toAbs(co, rel)).toBe(`${tmp}/wms/customers/fmi/x.json`);
+  });
+
   it("toRel throws outside the checkout", () => {
+    expect(() => toRel(co, `${tmp}/wms/../../etc/x`)).toThrow();
+    expect(() => toRel(co, `${tmp}/wms/..`)).toThrow();
+    expect(() => toRel(co, `${tmp}/wms/../../${path.basename(tmp)}2/x`)).toThrow();
     expect(() => toRel(co, `${tmp}2/wms/x`)).toThrow();
     expect(() => toRel(co, "/etc/passwd")).toThrow();
     expect(() => toRel(co, tmp)).toThrow();

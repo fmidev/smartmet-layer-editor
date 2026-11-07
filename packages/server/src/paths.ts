@@ -1,5 +1,6 @@
 // Mapping between API paths (checkout-relative POSIX, e.g. "wms/customers/fmi/products/a.json")
 // and absolute paths. Absolute paths never leave the server.
+import * as path from "node:path";
 import type { Checkout } from "@tessera/core";
 
 /**
@@ -15,9 +16,14 @@ export function toAbs(co: Checkout, rel: string): string | undefined {
   return `${co.path}/${rel}`;
 }
 
-/** The checkout-relative path of an absolute path below the checkout; throws otherwise. */
+/**
+ * The checkout-relative path of an absolute path below the checkout, normalised (".", ".." and
+ * repeated or trailing slashes resolved lexically, as core builds candidate paths); throws when
+ * the normalised path is not strictly below the checkout.
+ */
 export function toRel(co: Checkout, abs: string): string {
-  const prefix = `${co.path}/`;
-  if (!abs.startsWith(prefix) || abs.length === prefix.length) throw new Error("Path is outside the checkout");
-  return abs.slice(prefix.length);
+  const rel = path.posix.relative(co.path, path.posix.normalize(abs));
+  if (rel === "" || rel === ".." || rel.startsWith("../") || path.posix.isAbsolute(rel))
+    throw new Error("Path is outside the checkout");
+  return rel;
 }

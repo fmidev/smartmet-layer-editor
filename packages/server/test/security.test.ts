@@ -28,14 +28,15 @@ afterAll(async () => {
 const auth = { authorization: `Bearer ${token}` };
 
 /** Status of a GET with the given headers; node:http, since fetch does not let a caller set Host. */
-const rawGet = (path: string, headers: Record<string, string>) =>
+const rawGet = (path: string, headers: Record<string, string>, setHost = true, method = "GET") =>
   new Promise<number>((resolve, reject) => {
     http
-      .get({ host: "127.0.0.1", port, path, headers }, (res) => {
+      .request({ host: "127.0.0.1", port, path, headers, setHost, method }, (res) => {
         res.resume();
         resolve(res.statusCode!);
       })
-      .on("error", reject);
+      .on("error", reject)
+      .end();
   });
 
 describe("securityHook", () => {
@@ -64,6 +65,11 @@ describe("securityHook", () => {
     expect(await rawGet("/api/ping", { ...auth, host: `evil.example:${port}` })).toBe(403);
     expect(await rawGet("/", { host: `127.0.0.1:${port + 1}` })).toBe(403);
     expect(await rawGet("/", { host: "127.0.0.1" })).toBe(403);
+    for (const host of [`LOCALHOST:${port}`, `localhost.:${port}`, `[::1]:${port}`])
+      expect(await rawGet("/api/ping", { ...auth, host }), host).toBe(403);
+    // Without Host, Node's HTTP server (requireHostHeader) answers 400 before any hook runs.
+    expect(await rawGet("/api/ping", auth, false)).toBe(400);
+    expect(await rawGet("/", {}, false)).toBe(400);
     expect(await rawGet("/api/ping", { ...auth, host: `localhost:${port}` })).toBe(200);
     expect(await rawGet("/api/ping", { ...auth, host: `127.0.0.1:${port}` })).toBe(200);
   });
@@ -84,6 +90,7 @@ describe("securityHook", () => {
     expect((await fetch(`${base}/api/ping`, { method: "POST", headers: auth })).status).toBe(405);
     expect((await fetch(`${base}/api/ping`, { method: "DELETE", headers: auth })).status).toBe(405);
     expect((await fetch(`${base}/api/ping`, { method: "HEAD", headers: auth })).status).toBe(200);
+    expect((await fetch(`${base}/api/ping`, { method: "HEAD" })).status).toBe(401);
   });
 
   it("accepts the token as a query parameter only on /api/events", async () => {
