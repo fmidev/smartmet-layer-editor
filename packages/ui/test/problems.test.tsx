@@ -1,0 +1,43 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ProblemsDto } from "@tessera/server/dto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatRoute } from "../src/route";
+
+const apiMock = vi.fn();
+vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()), api: (...a: unknown[]) => apiMock(...a) }));
+const { ProblemsView } = await import("../src/components/ProblemsView");
+
+const p = (name: string, errors: number, warnings: number, codes: ProblemsDto["products"][number]["codes"]) =>
+  ({ file: `wms/customers/c/products/${name}.json`, name, root: "wms" as const, customer: "c", errors, warnings, infos: 0, codes });
+const data: ProblemsDto = { indexing: false, products: [
+  p("alpha", 1, 5, { "json-syntax": 1 }), p("beta", 9, 0, { "file-missing": 9 }), p("gamma", 4, 2, { "json-syntax": 4 }),
+] };
+
+beforeEach(() => { apiMock.mockReset(); apiMock.mockResolvedValue(data); });
+afterEach(cleanup);
+
+const show = async () => { render(<ProblemsView change={{ seq: 0 }} />); await act(async () => {}); };
+const names = () => [...document.querySelectorAll("tbody tr td:first-child")].map((e) => e.textContent);
+
+describe("ProblemsView", () => {
+  it("sorts by errors", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: /Errors/ }));
+    expect(names()).toEqual(["alpha", "gamma", "beta"]);
+    fireEvent.click(screen.getByRole("button", { name: /Errors/ }));
+    expect(names()).toEqual(["beta", "gamma", "alpha"]);
+    fireEvent.click(screen.getByRole("button", { name: /Warnings/ }));
+    expect(names()).toEqual(["beta", "gamma", "alpha"]); // warnings ascending: 0, 2, 5
+  });
+
+  it("filters by code", async () => {
+    await show();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "json-syntax" } });
+    expect(names().sort()).toEqual(["alpha", "gamma"]);
+  });
+
+  it("rows link to products", async () => {
+    await show();
+    expect(screen.getByRole("link", { name: "beta" }).getAttribute("href")).toBe(formatRoute({ view: "product", file: data.products[1].file, mode: "resolved" }));
+  });
+});

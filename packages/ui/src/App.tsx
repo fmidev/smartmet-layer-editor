@@ -1,22 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StatusDto, TreeDto } from "@tessera/server/dto";
 import { api, events, type Connection } from "./api";
+import { FileView } from "./components/FileView";
+import { Home } from "./components/Home";
+import { ProblemsView } from "./components/ProblemsView";
 import { Search } from "./components/Search";
 import { StatusBar } from "./components/StatusBar";
 import { ProductView, type Change } from "./components/ProductView";
 import { Tree } from "./components/Tree";
 import { parseRoute, type Route } from "./route";
 
-// Placeholders: Task 11 replaces the file and problems views.
-function View({ route, tree, change }: { route: Route; tree?: TreeDto; change: Change }) {
-  if (route.view === "home") {
-    const roots = tree?.roots ?? [];
-    const products = roots.reduce((n, r) => n + r.customers.reduce((m, c) => m + c.products.length, 0), 0);
-    return <p>{roots.length} roots, {products} products. Pick one on the left.</p>;
-  }
-  if (route.view === "problems") return <p>Problems</p>;
+function View({ route, tree, status, change }: { route: Route; tree?: TreeDto; status?: StatusDto; change: Change }) {
+  if (route.view === "home") return <Home status={status} tree={tree} />;
+  if (route.view === "problems") return <ProblemsView change={change} />;
   if (route.view === "product") return <ProductView route={route} change={change} />;
-  return <p>File: {route.file}</p>;
+  return <FileView route={route} change={change} />;
 }
 
 export function App() {
@@ -83,7 +81,7 @@ export function App() {
         <div className="splitter" role="separator" onPointerDown={startDrag} onPointerMove={onDrag}
           onPointerUp={() => { dragging.current = false; }} />
         <main className="centre">
-          {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} change={change} />}
+          {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} status={status} change={change} />}
         </main>
       </div>
       <StatusBar status={status} connection={connection} />

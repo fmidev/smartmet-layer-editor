@@ -94,7 +94,7 @@ describe("App resync", () => {
     const t = (name: string): TreeDto => ({ checkout: "/co", roots: [{ root: "wms", resources: [], customers: [{ name, products: [], layerFiles: [] }] }] });
     await act(async () => { resolvers[1](t("newer")); });
     await act(async () => { resolvers[0](t("older")); });
-    expect(screen.getByText("1 roots, 0 products. Pick one on the left.")).toBeTruthy();
+    expect(document.querySelector(".home")!.textContent).toContain("Roots1Products0");
     expect(screen.queryByText("older")).toBeNull();
     expect(screen.getByText("newer")).toBeTruthy();
   });

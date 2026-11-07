@@ -64,3 +64,8 @@ body { background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-s
 .issue.warning .sev { color: var(--warn); }
 .issue .code { color: var(--muted); }
 .cm-issues { min-width: 14px; }
+.fileview .pbody { display: flex; gap: 12px; }
+.links-pane { min-width: 200px; max-width: 30%; overflow: auto; }
+.problems table { border-collapse: collapse; margin-top: 8px; }
+.problems th, .problems td { text-align: left; padding: 3px 10px; }
+.problems th button { font: inherit; font-weight: 600; background: none; border: 0; cursor: pointer; padding: 0; }
