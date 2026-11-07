@@ -69,3 +69,14 @@ describe("Tree", () => {
     expect(screen.getByText("rain").closest("[aria-selected]")?.getAttribute("aria-selected")).toBe("true");
   });
 });
+
+describe("Tree refresh", () => {
+  it("does not re-open folders the user collapsed when the tree refreshes", () => {
+    const route = { view: "product", file: `${P}top.json` } as const;
+    const { rerender } = render(<Tree tree={tree} route={route} />);
+    fireEvent.click(screen.getByText("products"));
+    expect(screen.queryByText("top")).toBeNull();
+    rerender(<Tree tree={{ ...tree }} route={route} />);
+    expect(screen.queryByText("top")).toBeNull();
+  });
+});

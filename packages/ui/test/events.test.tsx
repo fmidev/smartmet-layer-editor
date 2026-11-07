@@ -1,0 +1,102 @@
+import { act, cleanup, render, screen } from "@testing-library/react";
+import type { StatusDto, TreeDto } from "@tessera/server/dto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { events } from "../src/api";
+
+class FakeES {
+  static last: FakeES;
+  static CLOSED = 2;
+  readyState = 0;
+  closed = false;
+  onopen?: () => void; onerror?: () => void; onmessage?: (m: { data: string }) => void;
+  constructor(public url: string) { FakeES.last = this; }
+  close() { this.closed = true; }
+}
+
+beforeEach(() => { vi.stubGlobal("EventSource", FakeES); sessionStorage.setItem("tessera.token", "t k"); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); vi.resetModules(); });
+
+describe("events", () => {
+  it("uses ?token=, reports state, parses messages and closes on cleanup", () => {
+    const got: unknown[] = []; const states: string[] = [];
+    const stop = events((e) => got.push(e), (c) => states.push(c));
+    const es = FakeES.last;
+    expect(es.url).toBe("/api/events?token=t%20k");
+    es.onopen!(); es.readyState = 0; es.onerror!(); es.readyState = 2; es.onerror!();
+    es.onmessage!({ data: JSON.stringify({ type: "changed", files: ["a"] }) });
+    es.onmessage!({ data: "not json" });
+    expect(states).toEqual(["open", "reconnecting", "closed"]);
+    expect(got).toEqual([{ type: "changed", files: ["a"] }]);
+    stop();
+    expect(es.closed).toBe(true);
+  });
+});
+
+describe("App resync", () => {
+  const status = (state: "building" | "ready"): StatusDto => ({ checkout: "/co", roots: [], index: { state, done: 1, total: 2 } });
+  const tree: TreeDto = { checkout: "/co", roots: [] };
+
+  async function setup() {
+    vi.resetModules();
+    const calls: string[] = [];
+    let statusState: "building" | "ready" = "building";
+    const pending: { path: string; resolve: (v: unknown) => void }[] = [];
+    vi.doMock("../src/api", async (orig) => ({
+      ...(await orig<typeof import("../src/api")>()),
+      api: vi.fn((path: string) => { calls.push(path); return Promise.resolve(path === "/api/status" ? status(statusState) : tree); }),
+    }));
+    const { App } = await import("../src/App");
+    render(<App />);
+    await act(async () => {});
+    return { calls, setReady: () => { statusState = "ready"; }, pending };
+  }
+
+  it("refetches status and tree after a reconnect, with both notice texts", async () => {
+    const { calls, setReady } = await setup();
+    expect(screen.getByText("Indexing 1 / 2")).toBeTruthy();
+    const es = FakeES.last;
+    calls.length = 0;
+    act(() => { es.readyState = 0; es.onerror!(); });
+    expect(screen.getByText("Connection lost: reconnecting…")).toBeTruthy();
+    setReady();
+    await act(async () => { es.onopen!(); });
+    expect(calls.sort()).toEqual(["/api/status", "/api/tree"]);
+    expect(screen.getByText("Index ready")).toBeTruthy();
+    expect(screen.queryByText(/Connection lost/)).toBeNull();
+    act(() => { es.readyState = 2; es.onerror!(); });
+    expect(screen.getByText("Connection lost: reload the page")).toBeTruthy();
+  });
+
+  it("an index event before the first status refetches status", async () => {
+    vi.resetModules();
+    let resolveStatus!: (s: StatusDto) => void;
+    const api = vi.fn((path: string) => path === "/api/status" ? new Promise<StatusDto>((r) => { resolveStatus = r; }) : Promise.resolve(tree));
+    vi.doMock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()), api }));
+    const { App } = await import("../src/App");
+    render(<App />);
+    await act(async () => {});
+    await act(async () => { FakeES.last.onmessage!({ data: JSON.stringify({ type: "index", state: "ready", done: 2, total: 2 }) }); });
+    expect(api.mock.calls.filter((c) => c[0] === "/api/status").length).toBe(2);
+    await act(async () => { resolveStatus(status("ready")); });
+    expect(screen.getByText("Index ready")).toBeTruthy();
+  });
+
+  it("an older tree response never overwrites a newer one", async () => {
+    vi.resetModules();
+    const resolvers: ((t: TreeDto) => void)[] = [];
+    const api = vi.fn((path: string) => path === "/api/status" ? Promise.resolve(status("ready")) : new Promise<TreeDto>((r) => resolvers.push(r)));
+    vi.doMock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()), api }));
+    const { App } = await import("../src/App");
+    render(<App />);
+    await act(async () => {});
+    await act(async () => { FakeES.last.onmessage!({ data: JSON.stringify({ type: "changed", files: ["x"] }) }); });
+    expect(resolvers.length).toBe(2);
+    const t = (name: string): TreeDto => ({ checkout: "/co", roots: [{ root: "wms", resources: [], customers: [{ name, products: [], layerFiles: [] }] }] });
+    await act(async () => { resolvers[1](t("newer")); });
+    await act(async () => { resolvers[0](t("older")); });
+    expect(screen.getByText("1 roots, 0 products. Pick one on the left.")).toBeTruthy();
+    expect(screen.queryByText("older")).toBeNull();
+    expect(screen.getByText("newer")).toBeTruthy();
+  });
+});
+

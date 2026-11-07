@@ -1,6 +1,7 @@
 import type { EventDto } from "@tessera/server/dto";
 
 const TOKEN_KEY = "tessera.token";
+let memoryToken = "";
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -14,17 +15,19 @@ export function initToken(loc: Location, storage: Storage): string | undefined {
   const params = new URLSearchParams(loc.search);
   const fromUrl = params.get("token");
   if (fromUrl) {
-    storage.setItem(TOKEN_KEY, fromUrl);
+    memoryToken = fromUrl;
+    try { storage.setItem(TOKEN_KEY, fromUrl); } catch { /* kept in memory */ }
     params.delete("token");
     const rest = params.toString();
     history.replaceState(null, "", loc.pathname + (rest ? `?${rest}` : "") + loc.hash);
     return fromUrl;
   }
-  return storage.getItem(TOKEN_KEY) ?? undefined;
+  try { memoryToken = storage.getItem(TOKEN_KEY) ?? memoryToken; } catch { /* use memory */ }
+  return memoryToken || undefined;
 }
 
 const token = (): string => {
-  try { return sessionStorage.getItem(TOKEN_KEY) ?? ""; } catch { return ""; }
+  try { return sessionStorage.getItem(TOKEN_KEY) ?? memoryToken; } catch { return memoryToken; }
 };
 
 export async function api<T>(path: string, params?: Record<string, string>): Promise<T> {
@@ -36,10 +39,12 @@ export async function api<T>(path: string, params?: Record<string, string>): Pro
 }
 
 /** Subscribes to server events; returns the unsubscribe function. */
-export function events(onEvent: (e: EventDto) => void, onConnection?: (connected: boolean) => void): () => void {
+export type Connection = "open" | "reconnecting" | "closed";
+
+export function events(onEvent: (e: EventDto) => void, onConnection?: (c: Connection) => void): () => void {
   const es = new EventSource(`/api/events?token=${encodeURIComponent(token())}`);
-  es.onopen = () => onConnection?.(true);
-  es.onerror = () => onConnection?.(false);
+  es.onopen = () => onConnection?.("open");
+  es.onerror = () => onConnection?.(es.readyState === EventSource.CLOSED ? "closed" : "reconnecting");
   es.onmessage = (m) => {
     try { onEvent(JSON.parse(m.data as string) as EventDto); } catch { /* ignore malformed event */ }
   };

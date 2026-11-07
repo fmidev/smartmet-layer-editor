@@ -35,3 +35,5 @@ body { background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-s
 .badge { font-size: 11px; padding: 0 5px; border-radius: 8px; color: #fff; }
 .badge.errors { background: var(--err); }
 .badge.warnings { background: var(--warn); }
+.hit.static { cursor: default; }
+.hit.static:hover { background: none; }

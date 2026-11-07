@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProductEntry, TreeDto } from "@tessera/server/dto";
 import { formatRoute, type Route } from "../route";
 
@@ -72,11 +72,14 @@ export function Tree({ tree, route }: { tree: TreeDto; route: Route }) {
   const [open, setOpen] = useState<Set<string>>(() => new Set(nodes.map((n) => n.key)));
   const current = route.view === "product" || route.view === "file" ? route.file : undefined;
 
+  // Expands to the current item when the route changes, not on every tree refresh.
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
   useEffect(() => {
     if (!current) return;
-    const keys = ancestors(nodes, current);
+    const keys = ancestors(nodesRef.current, current);
     if (keys) setOpen((o) => (keys.every((k) => o.has(k)) ? o : new Set([...o, ...keys])));
-  }, [current, nodes]);
+  }, [current]);
 
   const toggle = (key: string) => setOpen((o) => { const s = new Set(o); if (!s.delete(key)) s.add(key); return s; });
 

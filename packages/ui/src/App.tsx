@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StatusDto, TreeDto } from "@tessera/server/dto";
-import { api, events } from "./api";
+import { api, events, type Connection } from "./api";
 import { Search } from "./components/Search";
 import { StatusBar } from "./components/StatusBar";
 import { Tree } from "./components/Tree";
@@ -22,12 +22,24 @@ export function App() {
   const [status, setStatus] = useState<StatusDto>();
   const [tree, setTree] = useState<TreeDto>();
   const [error, setError] = useState<string>();
-  const [connected, setConnected] = useState(true);
+  const [connection, setConnection] = useState<Connection>("open");
   const [width, setWidth] = useState(320);
   const dragging = useRef(false);
 
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+  const treeSeq = useRef(0);
+  const statusSeq = useRef(0);
+  const hasStatus = useRef(false);
+  const wasDown = useRef(false);
+
+  // Only the latest request may apply its result.
   const loadTree = useCallback(() => {
-    api<TreeDto>("/api/tree").then(setTree, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    const n = ++treeSeq.current;
+    api<TreeDto>("/api/tree").then((t) => { if (n === treeSeq.current) setTree(t); }, fail);
+  }, []);
+  const loadStatus = useCallback(() => {
+    const n = ++statusSeq.current;
+    api<StatusDto>("/api/status").then((s) => { if (n === statusSeq.current) { hasStatus.current = true; setStatus(s); } }, fail);
   }, []);
 
   useEffect(() => {
@@ -37,15 +49,20 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    api<StatusDto>("/api/status").then(setStatus, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    loadStatus();
     loadTree();
     return events((e) => {
       if (e.type === "index") {
-        setStatus((s) => s && { ...s, index: { ...s.index, state: e.state, done: e.done, total: e.total } });
+        if (!hasStatus.current) loadStatus();
+        else setStatus((s) => s && { ...s, index: { ...s.index, state: e.state, done: e.done, total: e.total } });
         if (e.state === "ready") loadTree();
       } else loadTree();
-    }, setConnected);
-  }, [loadTree]);
+    }, (c) => {
+      setConnection(c);
+      if (c !== "open") wasDown.current = true;
+      else if (wasDown.current) { wasDown.current = false; loadStatus(); loadTree(); } // events may have been missed
+    });
+  }, [loadTree, loadStatus]);
 
   const startDrag = (e: React.PointerEvent) => {
     dragging.current = true;
@@ -66,7 +83,7 @@ export function App() {
           {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} />}
         </main>
       </div>
-      <StatusBar status={status} connected={connected} />
+      <StatusBar status={status} connection={connection} />
     </div>
   );
 }
