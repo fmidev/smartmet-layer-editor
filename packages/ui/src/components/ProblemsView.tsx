@@ -12,7 +12,7 @@ const topCodes = (r: Row) => Object.entries(r.codes).sort((a, b) => b[1] - a[1] 
 export function ProblemsView({ change }: { change: Change }) {
   const [dto, setDto] = useState<ProblemsDto>();
   const [problem, setProblem] = useState<string>();
-  const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "name", dir: 1 });
+  const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "errors", dir: -1 });
   const [code, setCode] = useState("");
   const seq = useRef(0);
 

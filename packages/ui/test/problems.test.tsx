@@ -22,12 +22,13 @@ const names = () => [...document.querySelectorAll("tbody tr td:first-child")].ma
 describe("ProblemsView", () => {
   it("sorts by errors", async () => {
     await show();
-    fireEvent.click(screen.getByRole("button", { name: /Errors/ }));
-    expect(names()).toEqual(["beta", "gamma", "alpha"]); // first click: descending
-    fireEvent.click(screen.getByRole("button", { name: /Errors/ }));
-    expect(names()).toEqual(["alpha", "gamma", "beta"]);
+    expect(names()).toEqual(["beta", "gamma", "alpha"]); // default: errors descending
     fireEvent.click(screen.getByRole("button", { name: /Warnings/ }));
     expect(names()).toEqual(["alpha", "gamma", "beta"]); // warnings descending: 5, 2, 0
+    fireEvent.click(screen.getByRole("button", { name: /Errors/ }));
+    expect(names()).toEqual(["beta", "gamma", "alpha"]);
+    fireEvent.click(screen.getByRole("button", { name: /Errors/ }));
+    expect(names()).toEqual(["alpha", "gamma", "beta"]);
   });
 
   it("filters by code", async () => {
