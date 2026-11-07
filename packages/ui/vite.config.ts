@@ -7,6 +7,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: { conditions: ["source", "module", "browser", "development|production"] },
   ssr: { resolve: { conditions: ["source", "module", "node", "development|production"] } },
-  server: { proxy: { "/api": "http://127.0.0.1:8765" } },
+  // changeOrigin: the server accepts only Host 127.0.0.1:<port> / localhost:<port>, not the dev server's.
+  server: { proxy: { "/api": { target: "http://127.0.0.1:8765", changeOrigin: true } } },
   test: { environment: "jsdom", setupFiles: ["test/setup.ts"], include: ["test/**/*.test.{ts,tsx}"] },
 });

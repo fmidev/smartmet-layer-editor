@@ -99,14 +99,15 @@ export function Tree({ tree, route }: { tree: TreeDto; route: Route }) {
       );
     }
     const selected = n.file === current;
-    const go = () => { window.location.hash = formatRoute(n.kind === "product" ? { view: "product", file: n.file! } : { view: "file", file: n.file! }); };
+    const href = formatRoute(n.kind === "product" ? { view: "product", file: n.file! } : { view: "file", file: n.file! });
+    // A real link: plain click and Enter navigate; middle-click, new tab and copy link work too.
     return (
       <li key={n.key} role="none">
-        <div role="treeitem" aria-selected={selected} className={`row leaf${selected ? " current" : ""}`} style={pad} tabIndex={0}
-          title={n.file} onClick={go} onKeyDown={(e) => { if (e.key === "Enter") go(); }}>
+        <a role="treeitem" aria-selected={selected} className={`row leaf${selected ? " current" : ""}`} style={pad}
+          title={n.file} href={href}>
           <span className="label">{n.label}</span>
           {n.entry && <><Badge n={n.entry.errors} kind="errors" /><Badge n={n.entry.warnings} kind="warnings" /></>}
-        </div>
+        </a>
       </li>
     );
   };

@@ -62,6 +62,12 @@ describe("ProductView", () => {
     expect(screen.getByText("q1")).toBeTruthy();
   });
 
+  it("outline rows are links to their source", async () => {
+    await show(dto());
+    expect(screen.getByText("child").closest("a")!.getAttribute("href")).toBe(formatRoute({ view: "file", file: INC, line: 7 }));
+    expect(screen.getByText("wms").closest("a")!.getAttribute("href")).toBe(formatRoute({ view: "file", file: F, line: 2 }));
+  });
+
   it("outline click in raw mode routes to the include file at its line", async () => {
     await show(dto(), route({ mode: "raw" }));
     fireEvent.click(screen.getByText("child"));

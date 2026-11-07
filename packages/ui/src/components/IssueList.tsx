@@ -1,11 +1,13 @@
 import type { IssueDto } from "@tessera/server/dto";
 import { formatRoute } from "../route";
 
+const RANK = { error: 0, warning: 1, info: 2 } as const;
+
 export function IssueList({ issues, productFile }: { issues: IssueDto[]; productFile: string }) {
   if (issues.length === 0) return null;
   return (
     <ul className="issues">
-      {issues.map((i, k) => {
+      {[...issues].sort((a, b) => RANK[a.severity] - RANK[b.severity]).map((i, k) => {
         const file = i.file ?? productFile;
         return (
           <li key={k} className={`issue ${i.severity}`}>

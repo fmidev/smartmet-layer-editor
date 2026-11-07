@@ -55,13 +55,23 @@ describe("Tree", () => {
     expect(screen.queryAllByLabelText(/errors|warnings/).length).toBe(2);
   });
 
-  it("click routes to product and file", () => {
+  it("click routes to product and file", async () => {
     render(<Tree tree={tree} route={{ view: "product", file: `${P}top.json` }} />);
     fireEvent.click(screen.getByText("layers"));
     fireEvent.click(screen.getByText("l1.json"));
+    await new Promise((r) => setTimeout(r, 0)); // link navigation is queued
     expect(parseRoute(window.location.hash)).toEqual({ view: "file", file: "wms/customers/fmi/layers/l1.json" });
     fireEvent.click(screen.getByText("top"));
+    await new Promise((r) => setTimeout(r, 0));
     expect(window.location.hash).toBe(formatRoute({ view: "product", file: `${P}top.json` }));
+  });
+
+  it("items are links to their routes", () => {
+    render(<Tree tree={tree} route={{ view: "product", file: `${P}top.json` }} />);
+    expect(screen.getByRole("treeitem", { name: /top/ }).tagName).toBe("A");
+    expect(screen.getByRole("treeitem", { name: /top/ }).getAttribute("href")).toBe(formatRoute({ view: "product", file: `${P}top.json` }));
+    fireEvent.click(screen.getByText("layers"));
+    expect(screen.getByText("l1.json").closest("a")!.getAttribute("href")).toBe(formatRoute({ view: "file", file: "wms/customers/fmi/layers/l1.json" }));
   });
 
   it("current route's item is expanded and highlighted", () => {
