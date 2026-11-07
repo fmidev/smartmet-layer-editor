@@ -120,6 +120,7 @@ describe("expandWmsLayers", () => {
     expect(r.layers[1].issues[0]).toMatchObject({ severity: "error", file: PF, path: ["variants", 1] });
     expect(r.layers[1].issues[1]).toMatchObject({ severity: "error", file: PF, path: ["variants", 1] });
     expect(r.layers[1].issues[1].message).toContain('Variant "b"');
+    expect(r.layers[1].issues[1].message).toContain("(the server logs 'Failed to parse configuration!' for this file once)");
   });
 
   it("missing or empty name → variant-no-name; a non-object → variant-not-object", () => {
@@ -130,6 +131,32 @@ describe("expandWmsLayers", () => {
     expect(codes(r.layers[2].issues)).toEqual(["variant-not-object", "variant-failed"]);
     expect(r.layers[2].root).toBeUndefined();
     expect(r.layers[2].issues[0]).toMatchObject({ file: PF, path: ["variants", 2] });
+  });
+
+  it("non-string names follow asString(): numbers and booleans convert", () => {
+    const { co, p } = setup({ ...qidProduct, variants: [{ name: 3, title: "A" }, { name: true, title: "B" }, { name: 1.5, title: "C" }] });
+    const r = expandWmsLayers(co, p);
+    expect(r.layers.map((l) => l.name)).toEqual(["3", "true", "1.5"]);
+    for (const l of r.layers) expect(l.issues).toEqual([]);
+  });
+
+  it("an array, object or null name → variant-no-name (+ variant-failed)", () => {
+    const { co, p } = setup({ ...qidProduct, variants: [{ name: ["x"], title: "A" }, { name: { a: 1 }, title: "B" }, { name: null, title: "C" }] });
+    const r = expandWmsLayers(co, p);
+    expect(codes(r.layers[0].issues)).toEqual(["variant-no-name", "variant-failed"]);
+    expect(r.layers[0].issues[0].message).toContain("name must be a string (the server throws)");
+    expect(codes(r.layers[1].issues)).toEqual(["variant-no-name", "variant-failed"]);
+    expect(codes(r.layers[2].issues)).toEqual(["variant-no-name", "variant-failed"]);
+    expect(r.layers[2].issues[0].message).not.toContain("the server throws");
+  });
+
+  it("variants: null is treated as no variants", () => {
+    const { co, p } = setup({ ...qidProduct, variants: null });
+    const r = expandWmsLayers(co, p);
+    expect(r.hasVariants).toBe(false);
+    expect(r.layers.map((l) => l.name)).toEqual(["fmi:temperature"]);
+    expect(r.layers[0].issues).toEqual([]);
+    expect(json(r.layers[0].root).variants).toBeUndefined();
   });
 
   it("variants not an array → variants-not-array, no layers", () => {
@@ -174,8 +201,54 @@ describe("expandWmsLayers", () => {
     expect(w.message).toContain('"a"');
     expect(w.message).toContain("l1.paramter");
     expect(w.message).toContain("paramter");
+    expect(w.message).toContain("did you mean 'parameter'?");
     // the server creates the member anyway
     expect(layer1(r.layers[0].root).paramter).toBe("Wind");
+  });
+
+  it("a member absent from a template layer is not a near-miss: no warning (R2b)", () => {
+    const template = { title: "T", views: [{ layers: [{ qid: "l1", layer_type: "isoband" }] }] };
+    const { co, p } = setup({ ...template, variants: [{ name: "a", title: "A", "l1.parameter": "Wind", "l1.producer": "pal" }] });
+    const r = expandWmsLayers(co, p);
+    expect(r.layers[0].issues).toEqual([]);
+    expect(layer1(r.layers[0].root).parameter).toBe("Wind");
+  });
+
+  it("a case-only near-miss of a mixed-case member warns (keys are lower-cased before store)", () => {
+    const prod = { title: "T", views: [{ layers: [{ qid: "l1", colorMap: "x" }] }] };
+    const { co, p } = setup({ ...prod, variants: [{ name: "a", title: "A", "l1.colorMap": "y" }] });
+    const r = expandWmsLayers(co, p);
+    expect(codes(r.layers[0].issues)).toEqual(["variant-key-unmatched"]);
+    expect(r.layers[0].issues[0].message).toContain("did you mean 'colorMap'?");
+  });
+
+  it("the first missing component is named, compared with the members at its level", () => {
+    const prod = { title: "T", views: [{ layers: [{ qid: "l1", positions: { keyword: "k" } }] }] };
+    const { co, p } = setup({ ...prod, variants: [{ name: "a", title: "A", "l1.positions.keywrd": "z" }] });
+    const r = expandWmsLayers(co, p);
+    expect(codes(r.layers[0].issues)).toEqual(["variant-key-unmatched"]);
+    const m = r.layers[0].issues[0].message;
+    expect(m).toContain("'keywrd'");
+    expect(m).not.toContain("'positions.keywrd'");
+    expect(m).toContain("did you mean 'keyword'?");
+  });
+
+  it("short names need case-only equality; distance > 2 does not warn", () => {
+    const prod = { title: "T", views: [{ layers: [{ qid: "l1", dx: 1, parameter: "P" }] }] };
+    const { co, p } = setup({ ...prod, variants: [{ name: "a", title: "A", "l1.dy": 2, "l1.paramxxxx": 3 }] });
+    const r = expandWmsLayers(co, p);
+    expect(r.layers[0].issues).toEqual([]);
+  });
+
+  it("checked at the moment of store: a member created by an earlier key (sorted order) is seen", () => {
+    const { co, p } = setup({
+      ...qidProduct,
+      variants: [{ name: "a", title: "A", "l1.paramter": { x: 1 }, "l1.paramter.y": 2 }],
+    });
+    const r = expandWmsLayers(co, p);
+    // only the first key warns; for the second, 'paramter' exists by then and 'y' has no near-miss
+    expect(r.layers[0].issues.map((i) => [i.code, i.path])).toEqual([["variant-key-unmatched", ["variants", 0, "l1.paramter"]]]);
+    expect(layer1(r.layers[0].root).paramter).toEqual({ x: 1, y: 2 });
   });
 
   it("an unmatched reference-phase qid key is checked before includes", () => {

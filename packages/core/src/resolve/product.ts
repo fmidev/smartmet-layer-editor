@@ -2,6 +2,7 @@ import type { Issue, JsonValue } from "../types.js";
 import { layersDir, rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { dereference, loadJsonFile, preprocess } from "./preprocess.js";
 import type { RNode } from "./rnode.js";
+import { dedupeIssues } from "../util/issues.js";
 import { expand, replaceReferences, type Substitutions } from "./substitute.js";
 
 /** Plugin::getProductJson stages: 1 parsed, 2 references substituted, 3 includes, 4 refs, 5 expanded. */
@@ -26,7 +27,7 @@ export function resolveProduct(
 ): ResolvedProduct {
   const stage = opts.stage ?? 5;
   const found: Issue[] = [];
-  const done = (root?: RNode): ResolvedProduct => ({ product: p, root, issues: dedupeIssues(found) });
+  const done = (root?: RNode): ResolvedProduct => ({ product: p, root, issues: dedupeIssues(found) }); // stages 2 and 5 can see the same issue
 
   let root = loadJsonFile(co.fs, p.file, found);
   if (root === undefined || stage === 1) return done(root);
@@ -83,15 +84,4 @@ function decodeQuoted(v: string): string {
   } catch {
     return v;
   }
-}
-
-/** The same issue can be seen at stages 2 and 5 (collect_qids runs in both). */
-export function dedupeIssues(issues: Issue[]): Issue[] {
-  const seen = new Set<string>();
-  return issues.filter((i) => {
-    const k = JSON.stringify([i.code, i.severity, i.file, i.path, i.message]);
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
 }

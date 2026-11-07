@@ -14,3 +14,4 @@ export * from "./resolve/substitute.js";
 export * from "./resolve/product.js";
 export * from "./util/path.js";
 export * from "./variants/variants.js";
+export * from "./util/issues.js";

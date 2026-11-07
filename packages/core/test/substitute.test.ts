@@ -216,3 +216,41 @@ describe("replaceReferences", () => {
     expect(toJson(n)).toEqual({ q: { qid: "L1", isobands: "json:b.json" } });
   });
 });
+
+describe("SubstituteOptions keyOrigin / onStore", () => {
+  it("keyOrigin gives each key's issues and stored nodes their own origin", () => {
+    const n = tree(layered);
+    const issues: Issue[] = [];
+    const keyOrigin = (key: string): Origin => ({ file: "/v", path: ["variants", 0, key] });
+    expand(n, subs({ "l1.parameter": "P", l1: 1 }), O, issues, { keyOrigin });
+    expect(issues.map((i) => [i.code, i.file, i.path])).toEqual([["subst-matches-qid", "/v", ["variants", 0, "l1"]]]);
+    expect(child(n, "views", 0, "layers", 0, "parameter").origin).toEqual({
+      file: "/v",
+      path: ["variants", 0, "l1.parameter"],
+      via: "substitution",
+    });
+  });
+  it("without keyOrigin the origin argument is used", () => {
+    const n = tree({});
+    expand(n, subs({ a: 1 }), O, []);
+    expect(child(n, "a").origin).toEqual({ ...O, via: "substitution" });
+  });
+  it("onStore sees key, qid (or undefined), target and lower-cased path, in byte order, before the store", () => {
+    const n = tree(layered);
+    const seen: [string, string | undefined, JsonValue, string][] = [];
+    const onStore = (key: string, qid: string | undefined, target: RNode, path: string) =>
+      seen.push([key, qid, toJson(target), path]);
+    expand(n, subs({ "L1.Parameter": "P", "a.b": 1, "l1.isobands": "json:x", l1: 2 }), O, [], { onStore });
+    expect(seen).toEqual([
+      ["L1.Parameter", "l1", { qid: "l1", parameter: "Temperature" }, "parameter"],
+      // the root as it is at that moment: the earlier key has been stored already
+      ["a.b", undefined, { ...layered, views: [{ layers: [{ qid: "l1", parameter: "P" }] }] }, "a.b"],
+    ]);
+  });
+  it("replaceReferences calls onStore for reference values only", () => {
+    const n = tree(layered);
+    const keys: string[] = [];
+    replaceReferences(n, subs({ "l1.isobands": "json:x", "l1.parameter": "P" }), O, [], { onStore: (k) => keys.push(k) });
+    expect(keys).toEqual(["l1.isobands"]);
+  });
+});

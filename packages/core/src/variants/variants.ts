@@ -1,9 +1,10 @@
 import type { Issue, JsonValue, Origin } from "../types.js";
+import { compareBytes } from "../util/compare.js";
 import { layersDir, rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { dereference, loadJsonFile, preprocess, type PreprocessContext } from "../resolve/preprocess.js";
-import { dedupeIssues } from "../resolve/product.js";
+import { dedupeIssues } from "../util/issues.js";
 import { cloneNode, toJson, type RNode, type RObject } from "../resolve/rnode.js";
-import { expand, replaceReferences, splitPath, type SubstituteOptions, type Substitutions } from "../resolve/substitute.js";
+import { asciiLower, expand, replaceReferences, splitPath, type SubstituteOptions, type Substitutions } from "../resolve/substitute.js";
 
 export interface VariantResult {
   /** index in the `variants` array; 0 for a product without variants */
@@ -90,14 +91,16 @@ function expandVariant(raw: RNode, v: RNode, index: number, file: string, ctx: P
   const issues: Issue[] = [];
   const result: VariantResult = { index, issues };
   const at = (...rest: (string | number)[]) => ({ file, path: ["variants", index, ...rest] });
+  let label = `#${index}`;
   const finish = () => {
-    const who = result.name !== undefined ? `"${result.name}"` : `#${index}`;
     result.issues = dedupeIssues(issues);
     if (result.issues.some((i) => i.severity === "error")) {
       result.issues.push({
         severity: "error",
         code: "variant-failed",
-        message: `Variant ${who} fails: the server then rejects the whole product file and publishes none of its layers`,
+        message:
+          `Variant ${label} fails: the server then rejects the whole product file and publishes none of its layers` +
+          ` (the server logs 'Failed to parse configuration!' for this file once)`,
         ...at(),
       });
     }
@@ -108,24 +111,28 @@ function expandVariant(raw: RNode, v: RNode, index: number, file: string, ctx: P
     issues.push({
       severity: "error",
       code: "variant-not-object",
-      message: `Variant #${index} must be a JSON object`,
+      message: `Variant ${label} must be a JSON object`,
       ...at(),
     });
     return finish();
   }
 
-  const nameNode = v.entries.get("name");
-  if (nameNode?.kind === "scalar" && typeof nameNode.value === "string" && nameNode.value !== "") {
-    result.name = nameNode.value;
-  } else {
+  // remove_string: Json::Value::asString() of the member; an array or object makes it throw.
+  const name = asString(v.entries.get("name"));
+  if (name === undefined || name === "") {
     issues.push({
       severity: "error",
       code: "variant-no-name",
-      message: `Variant #${index} must have a non-empty string "name"`,
+      message:
+        name === undefined
+          ? `Variant ${label}: name must be a string (the server throws)`
+          : `Variant ${label} must have a non-empty "name"`,
       ...at(),
     });
+  } else {
+    result.name = name;
+    label = `"${name}"`;
   }
-  const label = result.name !== undefined ? `"${result.name}"` : `#${index}`;
 
   const titleNode = v.entries.get("title");
   const hasTitle = titleNode !== undefined && !(titleNode.kind === "scalar" && titleNode.value === null);
@@ -148,15 +155,18 @@ function expandVariant(raw: RNode, v: RNode, index: number, file: string, ctx: P
 
   const opts: SubstituteOptions = {
     keyOrigin: (key) => at(key),
-    // R2: only a qid-addressed key whose target member is missing; the server would create it.
+    // R2b: a qid-addressed key whose first missing component is a near-miss of an existing
+    // member at that level; the server would silently create the misspelt member.
     onStore: (key, qid, target, path) => {
       if (qid === undefined) return;
-      const missing = missingMember(target, path);
-      if (missing === undefined) return;
+      const miss = nearMiss(target, path);
+      if (miss === undefined) return;
       issues.push({
         severity: "warning",
         code: "variant-key-unmatched",
-        message: `Variant ${label}: key '${key}' has no member '${missing}' in the object with qid '${qid}'; the server would create it`,
+        message:
+          `Variant ${label}: key '${key}' sets '${miss.missing}', which does not exist below qid '${qid}': ` +
+          `did you mean '${miss.suggestion}'? The server would create '${miss.missing}' as a new setting`,
         ...at(key),
       });
     },
@@ -171,20 +181,65 @@ function expandVariant(raw: RNode, v: RNode, index: number, file: string, ctx: P
 }
 
 /**
- * The first missing member on `path` below `target`, split as store_value splits it; undefined
- * when the member exists or a non-object value is in the way (that is `subst-not-object`).
+ * Json::Value::asString(): null or absent → "", strings as is, booleans "true"/"false", numbers
+ * formatted; undefined where jsoncpp throws (array, object). jsoncpp keeps integers and reals
+ * apart, JSON.parse does not: an integral number is printed as an integer ("3", where a real
+ * 3.0 would give "3.0"), other numbers with 17 significant digits and trailing zeros removed
+ * ("%.17g" as jsoncpp's valueToString; exponent notation may differ in form).
  */
-function missingMember(target: RNode, path: string): string | undefined {
+function asString(n: RNode | undefined): string | undefined {
+  if (n === undefined) return "";
+  if (n.kind !== "scalar") return undefined;
+  const v = n.value;
+  if (v === null) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (Number.isInteger(v)) return String(v);
+  return v.toPrecision(17).replace(/(\.\d*?)0+(?=$|e)/, "$1").replace(/\.(?=$|e)/, ".0");
+}
+
+/**
+ * Walk `path` below `target` as store_value splits it. At the first missing component, look for
+ * a near-miss among the members of the object at that level: equal but for ASCII case, or a
+ * Levenshtein distance of at most 2 when both names have at least 4 characters. Undefined when
+ * nothing is missing, a non-object is in the way, or no member is close enough.
+ */
+function nearMiss(target: RNode, path: string): { missing: string; suggestion: string } | undefined {
   const parts = splitPath(path);
   const keys = parts.length === 1 ? [path] : parts;
   let cur: RNode = target;
-  for (let i = 0; i < keys.length; i++) {
-    if (cur.kind !== "object") {
-      return cur.kind === "scalar" && cur.value === null ? keys.slice(0, i + 1).join(".") : undefined;
+  for (const k of keys) {
+    if (cur.kind !== "object") return undefined;
+    const next = (cur as RObject).entries.get(k);
+    if (next === undefined) {
+      const suggestion = closest(k, [...(cur as RObject).entries.keys()]);
+      return suggestion === undefined ? undefined : { missing: k, suggestion };
     }
-    const next = (cur as RObject).entries.get(keys[i]);
-    if (next === undefined) return keys.slice(0, i + 1).join(".");
     cur = next;
   }
   return undefined;
+}
+
+function closest(name: string, members: string[]): string | undefined {
+  const lower = asciiLower(name);
+  let best: { m: string; d: number } | undefined;
+  for (const m of members.sort(compareBytes)) {
+    if (m === name) continue;
+    const d =
+      asciiLower(m) === lower ? 0 : m.length >= 4 && name.length >= 4 ? levenshtein(m, name) : Infinity;
+    if (d <= 2 && (best === undefined || d < best.d)) best = { m, d };
+  }
+  return best?.m;
+}
+
+function levenshtein(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
 }
