@@ -69,6 +69,7 @@ describe("package entries", () => {
         "parseColour",
         "parseCssDoc",
         "parseJsonDoc",
+        "productOutline",
         "readScale",
         "readTextFile",
         "resolveFilePath",
