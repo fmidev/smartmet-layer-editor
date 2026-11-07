@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
 import { openCheckout } from "../src/tree/tree.js";
-import { buildIndex } from "../src/index/index.js";
+import { buildUsageIndex } from "../src/usage/usage.js";
 
 const C = "wms/customers/fmi";
 const P = `/conf/${C}/products`;
@@ -30,12 +30,12 @@ function setup() {
     [`dali/customers/x/layers/x-copy.json`]: JSON.stringify({ layer_type: "map" }, null, 2) + "\n",
     [`dali/customers/x/layers/other.json`]: "{}\n",
   });
-  return buildIndex(openCheckout(fs, "/conf"));
+  return buildUsageIndex(openCheckout(fs, "/conf"));
 }
 
 const names = (refs: { root: string; name: string }[]) => refs.map((r) => `${r.root}:${r.name}`);
 
-describe("buildIndex", () => {
+describe("buildUsageIndex", () => {
   const index = setup();
 
   it("usedBy lists the products that include a file, transitively", () => {
@@ -77,6 +77,6 @@ describe("buildIndex", () => {
   it("a file that is not valid UTF-8 is hashed from its exact bytes", () => {
     const bytes = new Uint8Array([0x2e, 0x61, 0x7b, 0x7d, 0xe4]);
     const { fs } = fixture({ [`${C}/layers/latin1.css`]: bytes });
-    expect(buildIndex(openCheckout(fs, "/conf")).hash(`${L}/latin1.css`)).toBe(createHash("sha256").update(bytes).digest("hex"));
+    expect(buildUsageIndex(openCheckout(fs, "/conf")).hash(`${L}/latin1.css`)).toBe(createHash("sha256").update(bytes).digest("hex"));
   });
 });

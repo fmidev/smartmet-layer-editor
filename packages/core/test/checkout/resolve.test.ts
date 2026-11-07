@@ -2,7 +2,8 @@
 // include or reference (the old prototype reported 775), and every product file is found.
 import * as path from "node:path";
 import { expect, it } from "vitest";
-import { expandWmsLayers, listProducts, nodeFs, openCheckout, resolveProduct, type Issue, type RootKind } from "../../src/index.js";
+import { expandWmsLayers, listProducts, openCheckout, resolveProduct, type Issue, type RootKind } from "../../src/index.js";
+import { nodeFs } from "../../src/node.js";
 import { checkoutSuite, listFiles, rel } from "./setup.js";
 
 const BROKEN_CODES = new Set(["include-missing", "include-cycle", "ref-missing"]);

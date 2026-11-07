@@ -8,7 +8,7 @@ import postcss from "postcss";
 import { expect, it } from "vitest";
 import { applyCssEdits, applyJsonEdits, parseCssDoc, parseJsonDoc } from "../../src/index.js";
 import { getNodeValue } from "jsonc-parser";
-import { nodeFs } from "../../src/fs.js";
+import { nodeFs } from "../../src/node.js";
 import type { JsonValue } from "../../src/types.js";
 import { checkoutSuite, dataFiles, rel, scalarLeaves } from "./setup.js";
 

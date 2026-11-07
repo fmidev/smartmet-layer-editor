@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { Fs } from "../fs.js";
 import { resolveFilePath } from "../resolve/lookup.js";
 import { resolveProduct } from "../resolve/product.js";
@@ -6,9 +5,10 @@ import type { RNode } from "../resolve/rnode.js";
 import { listProducts, rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { compareBytes } from "../util/compare.js";
 import { normPath } from "../util/path.js";
+import { sha256Hex } from "../util/sha256.js";
 import { expandWmsLayers } from "../variants/variants.js";
 
-export interface CheckoutIndex {
+export interface UsageIndex {
   /** products that include the file (transitively, in any variant) or use it as `css`; listProducts order */
   usedBy(file: string): ProductRef[];
   /** groups of ≥ 2 JSON or CSS files under the checkout's roots with identical bytes, sorted */
@@ -21,13 +21,13 @@ export interface CheckoutIndex {
  * One pass over every product of every root: the include graph is recorded while the product is
  * resolved as the server does (expandWmsLayers for wms, every variant; resolveProduct otherwise),
  * and every `css` string of the resolved trees is resolved like Plugin::getStyle ("/layers/").
- * Hashes and duplicate groups are computed on first use.
+ * Hashes (SHA-256, pure JavaScript: see sha256Hex) and duplicate groups are computed on first use.
  *
  * Files are hashed from `Fs.readBytes` when the Fs has it (the exact bytes); otherwise from the
  * UTF-8 encoding of `Fs.readText`, which equals the bytes for any file it can read (readText
  * gives undefined for a file that is not valid UTF-8, which then has no hash).
  */
-export function buildIndex(co: Checkout): CheckoutIndex {
+export function buildUsageIndex(co: Checkout): UsageIndex {
   const products: ProductRef[] = [];
   const users = new Map<string, Set<number>>();
   const use = (file: string, i: number) => {
@@ -63,7 +63,7 @@ export function buildIndex(co: Checkout): CheckoutIndex {
     const f = normPath(file);
     if (!hashes.has(f)) {
       const bytes = readBytes(co.fs, f);
-      hashes.set(f, bytes === undefined ? undefined : createHash("sha256").update(bytes).digest("hex"));
+      hashes.set(f, bytes === undefined ? undefined : sha256Hex(bytes));
     }
     return hashes.get(f);
   };

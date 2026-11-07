@@ -1,20 +1,44 @@
-export * from "./types.js";
-export * from "./fs.js";
-export * from "./jsondoc/parse.js";
-export * from "./jsondoc/edit.js";
-export * from "./cssdoc/cssdoc.js";
-export * from "./colour/colour.js";
-export * from "./format/compact.js";
-export * from "./tree/tree.js";
-export * from "./resolve/lookup.js";
-export * from "./resolve/rnode.js";
-export * from "./resolve/preprocess.js";
-export * from "./util/compare.js";
-export * from "./resolve/substitute.js";
-export * from "./resolve/product.js";
-export * from "./util/path.js";
-export * from "./variants/variants.js";
-export * from "./util/issues.js";
-export * from "./scale/scale.js";
-export * from "./validate/validate.js";
-export * from "./index/index.js";
+// @wms-editor/core: the public API. Browser-safe: nothing reachable from this file imports a
+// Node.js module (checked by test/entry.test.ts); the node:fs Fs is in the "./node" entry
+// (src/node.ts). Helpers not listed here are internal and imported by module path in tests.
+// Consumed as TypeScript source for now; a build step (JS + .d.ts) is a phase-2 concern.
+
+// Shared types
+export type { Issue, IssueCode, JsonPath, JsonValue, Origin, Severity } from "./types.js";
+
+// File access
+export { memFs, type Fs } from "./fs.js";
+
+// Checkout layout (spec §3.2 tree)
+export {
+  layersDir,
+  listCustomers,
+  listProducts,
+  openCheckout,
+  rootDir,
+  wmsLayerName,
+  type Checkout,
+  type ProductRef,
+  type RootKind,
+} from "./tree/tree.js";
+
+// Lossless documents and edits (jsondoc, cssdoc)
+export { locatePath, parseJsonDoc, type JsonDoc } from "./jsondoc/parse.js";
+export { applyJsonEdits, type EditResult, type JsonEdit } from "./jsondoc/edit.js";
+export { applyCssEdits, parseCssDoc, type CssDoc, type CssEdit, type CssRuleInfo } from "./cssdoc/cssdoc.js";
+
+// Display
+export { formatCompact, type CompactOptions } from "./format/compact.js";
+export { formatColour, interpolatePalette, parseColour, type Colour } from "./colour/colour.js";
+
+// Resolution as the server does it (spec §3.3)
+export { toJson, type RNode, type RObject } from "./resolve/rnode.js";
+export { resolveFilePath, resolveJsonInclude, resolveSvgPath } from "./resolve/lookup.js";
+export { resolveProduct, type ResolutionStage, type ResolvedProduct } from "./resolve/product.js";
+export type { Substitutions } from "./resolve/substitute.js";
+export { expandWmsLayers, type VariantResult, type WmsLayers } from "./variants/variants.js";
+
+// Colour scales, validation, usage index
+export { checkScale, readScale, type Band, type BandColours, type ColourSource, type Scale } from "./scale/scale.js";
+export { validateProduct } from "./validate/validate.js";
+export { buildUsageIndex, type UsageIndex } from "./usage/usage.js";

@@ -1,7 +1,7 @@
 import * as nfs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { nodeFs } from "../src/fs.js";
+import { nodeFs } from "../src/node.js";
 import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
 import { layersDir, listCustomers, listProducts, openCheckout, rootDir, wmsLayerName } from "../src/tree/tree.js";

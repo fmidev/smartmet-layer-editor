@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as realFs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { memFs, nodeFs, readTextFile, type Fs } from "../src/fs.js";
+import { memFs, readTextFile, type Fs } from "../src/fs.js";
+import { nodeFs } from "../src/node.js";
 import type { Issue } from "../src/types.js";
 import { fixture } from "./fixtures.js";
 

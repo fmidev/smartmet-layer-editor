@@ -4,7 +4,7 @@ import { normPath } from "../src/util/path.js";
 import type { JsonValue, Origin } from "../src/types.js";
 import { toJson, type RNode } from "../src/resolve/rnode.js";
 import { listProducts, openCheckout, type ProductRef } from "../src/tree/tree.js";
-import { resolveProduct, type Stage } from "../src/resolve/product.js";
+import { resolveProduct, type ResolutionStage } from "../src/resolve/product.js";
 import type { Substitutions } from "../src/resolve/substitute.js";
 
 /** An origin without its text span (offset / length), which these tests do not check. */
@@ -52,7 +52,7 @@ function layers(json: JsonValue) {
 describe("resolveProduct", () => {
   it("stages 1–5 without substitutions", () => {
     const { co, p } = setup();
-    const at = (stage: Stage) => {
+    const at = (stage: ResolutionStage) => {
       const r = resolveProduct(co, p, { stage });
       expect(r.issues).toEqual([]);
       expect(r.product).toBe(p);
@@ -70,7 +70,7 @@ describe("resolveProduct", () => {
 
   it("stages with substitutions: references at 2, includes at 3, plain values only at 5", () => {
     const { co, p } = setup();
-    const at = (stage: Stage) => {
+    const at = (stage: ResolutionStage) => {
       const r = resolveProduct(co, p, { stage, substitutions: S });
       expect(r.issues).toEqual([]);
       return toJson(r.root!);

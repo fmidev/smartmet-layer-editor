@@ -6,7 +6,7 @@ import { dedupeIssues, withLines } from "../util/issues.js";
 import { expand, replaceReferences, type Substitutions } from "./substitute.js";
 
 /** Plugin::getProductJson stages: 1 parsed, 2 references substituted, 3 includes, 4 refs, 5 expanded. */
-export type Stage = 1 | 2 | 3 | 4 | 5;
+export type ResolutionStage = 1 | 2 | 3 | 4 | 5;
 
 export interface ResolvedProduct {
   product: ProductRef;
@@ -23,7 +23,7 @@ export interface ResolvedProduct {
 export function resolveProduct(
   co: Checkout,
   p: ProductRef,
-  opts: { stage?: Stage; substitutions?: Substitutions; onInclude?: (file: string) => void } = {},
+  opts: { stage?: ResolutionStage; substitutions?: Substitutions; onInclude?: (file: string) => void } = {},
 ): ResolvedProduct {
   const stage = opts.stage ?? 5;
   const found: Issue[] = [];

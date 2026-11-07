@@ -1,4 +1,5 @@
-import * as nodeFsApi from "node:fs";
+// Browser-safe: no Node APIs here. The node:fs implementation (nodeFs) is in src/node.ts, the
+// package's "./node" entry.
 import type { Issue } from "./types.js";
 import { normPath } from "./util/path.js";
 
@@ -51,52 +52,9 @@ export function readTextFile(fs: Fs, file: string, issues: Issue[]): string | un
   return undefined;
 }
 
-const byName = (a: { name: string }, b: { name: string }) =>
+/** Directory entries by name (Fs.list order). */
+export const byName = (a: { name: string }, b: { name: string }) =>
   a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
-
-export const nodeFs: Fs = {
-  readText(abs) {
-    const bytes = nodeFs.readBytes!(abs);
-    return bytes === undefined ? undefined : decodeUtf8(bytes);
-  },
-  readBytes(abs) {
-    try {
-      if (!nodeFsApi.statSync(abs).isFile()) return undefined;
-      const b = nodeFsApi.readFileSync(abs);
-      return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
-    } catch {
-      return undefined;
-    }
-  },
-  isFile(abs) {
-    try {
-      return nodeFsApi.statSync(abs).isFile();
-    } catch {
-      return false;
-    }
-  },
-  isDir(abs) {
-    try {
-      return nodeFsApi.statSync(abs).isDirectory();
-    } catch {
-      return false;
-    }
-  },
-  list(absDir) {
-    try {
-      return nodeFsApi
-        .readdirSync(absDir, { withFileTypes: true })
-        .map((e) => ({
-          name: e.name,
-          isDir: e.isDirectory() || (e.isSymbolicLink() && nodeFs.isDir(`${absDir}/${e.name}`)),
-          ...(e.isSymbolicLink() ? { isSymlink: true } : {}),
-        }))
-        .sort(byName);
-    } catch {
-      return [];
-    }
-  },
-};
 
 /**
  * In-memory Fs. Keys are absolute posix paths; directories are implied. A value given as bytes
