@@ -118,5 +118,15 @@ export function formatCompact(text: string, opts: CompactOptions = {}): string {
   }
 
   const root = doc.tree;
-  return print(root, 0, 0, 0);
+  const rootEnd = root.offset + root.length;
+  const head = comments.filter((c) => c.end <= root.offset).map((c) => c.text + "\n");
+  const after = comments.filter((c) => c.start >= rootEnd);
+  let out = head.join("") + print(root, 0, 0, 0);
+  let prevEnd = rootEnd;
+  for (const c of after) {
+    const sameLine = /^[ \t]*$/.test(text.slice(prevEnd, c.start));
+    out += (sameLine ? " " : "\n") + c.text;
+    prevEnd = c.end;
+  }
+  return out;
 }

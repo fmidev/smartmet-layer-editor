@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { createScanner, SyntaxKind } from "jsonc-parser";
 import { formatCompact } from "../src/format/compact.js";
 import { parseJsonDoc } from "../src/jsondoc/parse.js";
 
+const countComments = (t: string) => {
+  const sc = createScanner(t, false);
+  let n = 0;
+  for (let k = sc.scan(); k !== SyntaxKind.EOF; k = sc.scan())
+    if (k === SyntaxKind.LineCommentTrivia || k === SyntaxKind.BlockCommentTrivia) n++;
+  return n;
+};
+const keepsComments = (src: string, out: string) => expect(countComments(out)).toBe(countComments(src));
 const same = (a: string, b: string) => expect(parseJsonDoc(b).value).toEqual(parseJsonDoc(a).value);
 
 describe("formatCompact", () => {
@@ -63,5 +72,28 @@ describe("formatCompact", () => {
 
   it("returns the input unchanged on a syntax error", () => {
     expect(formatCompact('{"a": ')).toBe('{"a": ');
+  });
+
+  it("keeps comments outside the root value", () => {
+    for (const [src, exp] of [
+      ['// head\n{"a":1}\n// tail\n', "// head\n{ \"a\": 1 }\n// tail"],
+      ['{"a":1} // t', '{ "a": 1 } // t'],
+      ["// only\n5", "// only\n5"],
+    ]) {
+      const out = formatCompact(src);
+      expect(out).toBe(exp);
+      keepsComments(src, out);
+    }
+  });
+
+  it("keeps the comment count for key-value, block and nested comments", () => {
+    for (const src of [
+      '{ "a": /* kv */ 1, "b": { // n\n "c": [ /* x */ 1, // y\n 2 ] } }',
+      '/* h */ [1, /* m */ 2] /* t */ // u',
+    ]) {
+      const out = formatCompact(src);
+      keepsComments(src, out);
+      same(src, out);
+    }
   });
 });
