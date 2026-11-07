@@ -13,6 +13,8 @@ export interface CodeViewProps {
   /** Keys are display lines. */
   issueLines?: Map<number, IssueDto[]>;
   tooltip?: (pos: number) => { text: string; link?: string } | undefined;
+  /** Display line to highlight. */
+  highlightLine?: number;
   scrollTo?: { line?: number; pos?: number };
   /** Called with the document position that was scrolled to. */
   onScrolled?: (pos: number) => void;
@@ -52,7 +54,7 @@ const buildMarks = (doc: EditorState["doc"], marks?: Mark[]): Extension => !mark
 export function CodeView(props: CodeViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
-  const comps = useRef({ nums: new Compartment(), marks: new Compartment(), issues: new Compartment() });
+  const comps = useRef({ nums: new Compartment(), marks: new Compartment(), issues: new Compartment(), hl: new Compartment() });
   const tooltipRef = useRef(props.tooltip);
   tooltipRef.current = props.tooltip;
   const scrolled = useRef(props.onScrolled);
@@ -67,7 +69,7 @@ export function CodeView(props: CodeViewProps) {
       json(),
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
-      c.nums.of([]), c.marks.of([]), c.issues.of([]),
+      c.nums.of([]), c.marks.of([]), c.issues.of([]), c.hl.of([]),
       hoverTooltip((_v, pos) => {
         const t = tooltipRef.current?.(pos);
         if (!t) return null;
@@ -105,6 +107,16 @@ export function CodeView(props: CodeViewProps) {
       c.issues.reconfigure(issueLines?.size ? issueGutter(v.state.doc, issueLines) : []),
     ] });
   }, [text, nums, marks, issueLines]);
+
+  const { highlightLine } = props;
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    const doc = v.state.doc;
+    const ext = highlightLine === undefined ? [] : EditorView.decorations.of(
+      Decoration.set([Decoration.line({ class: "cm-hl-line" }).range(doc.line(Math.max(1, Math.min(highlightLine, doc.lines))).from)]));
+    v.dispatch({ effects: comps.current.hl.reconfigure(ext) });
+  }, [text, highlightLine]);
 
   const { scrollTo } = props;
   useEffect(() => {

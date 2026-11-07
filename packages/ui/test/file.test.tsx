@@ -65,4 +65,44 @@ describe("FileView", () => {
     await show(new ApiError("nope", 404));
     expect(screen.getByRole("alert").textContent).toBe(`File not found: ${F}`);
   });
+
+  it("re-scrolls to the line when toggling mode, and highlights it", async () => {
+    const got: number[] = [];
+    await show(dto(), 2, (p) => got.push(p));
+    expect(document.querySelectorAll(".cm-hl-line").length).toBe(1);
+    expect(document.querySelector(".cm-hl-line")!.textContent).toBe("  b: 2");
+    fireEvent.click(screen.getByRole("button", { name: "As in file" }));
+    expect(got).toEqual([dto().compact!.text.indexOf("  b: 2"), dto().text!.indexOf("\n") + 1]);
+    expect(document.querySelector(".cm-hl-line")!.textContent).toBe('"b":2}');
+  });
+
+  it("keeps the newer file when responses arrive out of order", async () => {
+    const resolvers: Record<string, (d: FileDto) => void> = {};
+    apiMock.mockImplementation((_p: string, q: { file: string }) => new Promise((r) => { resolvers[q.file] = r; }));
+    const { rerender } = render(<FileView route={{ view: "file", file: "a.json" }} change={{ seq: 0 }} />);
+    rerender(<FileView route={{ view: "file", file: "b.json" }} change={{ seq: 0 }} />);
+    await act(async () => { resolvers["b.json"](dto({ file: "b.json", text: "BBB", compact: undefined })); });
+    await act(async () => { resolvers["a.json"](dto({ file: "a.json", text: "AAA", compact: undefined })); });
+    expect(document.querySelector(".cm-content")!.textContent).toBe("BBB");
+  });
+
+  it("refetches on any change, e.g. when indexing finishes", async () => {
+    apiMock.mockResolvedValue(dto());
+    const view = render(<FileView route={route()} change={{ seq: 0 }} />);
+    await act(async () => {});
+    expect(screen.queryByText("Used by 1 products")).toBeNull();
+    apiMock.mockResolvedValue(dto({ usedBy: [{ file: "p.json", name: "p" }], duplicates: [] }));
+    view.rerender(<FileView route={route()} change={{ seq: 1 }} />);
+    await act(async () => {});
+    expect(screen.getByText("Used by 1 products")).toBeTruthy();
+    apiMock.mockResolvedValue(dto({ text: "changed", compact: undefined, usedBy: [], duplicates: [] }));
+    view.rerender(<FileView route={route()} change={{ seq: 2, files: [F] }} />);
+    await act(async () => {});
+    expect(document.querySelector(".cm-content")!.textContent).toBe("changed");
+  });
+
+  it("neutral message without text", async () => {
+    await show(dto({ text: undefined, compact: undefined }));
+    expect(screen.getByText("No text available")).toBeTruthy();
+  });
 });

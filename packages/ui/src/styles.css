@@ -69,3 +69,4 @@ body { background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-s
 .problems table { border-collapse: collapse; margin-top: 8px; }
 .problems th, .problems td { text-align: left; padding: 3px 10px; }
 .problems th button { font: inherit; font-weight: 600; background: none; border: 0; cursor: pointer; padding: 0; }
+.cm-hl-line { background: color-mix(in srgb, var(--warn) 25%, transparent); }

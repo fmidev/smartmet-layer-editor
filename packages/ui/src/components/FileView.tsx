@@ -38,17 +38,18 @@ export function FileView({ route, change, onScrolled }: { route: FileRoute; chan
   useEffect(() => {
     if (change.seq === lastSeq.current) return;
     lastSeq.current = change.seq;
-    if (!change.files || change.files.includes(file)) load();
+    load(); // usedBy/duplicates depend on other files, so any change may matter
   }, [change]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const compact = dto?.kind === "json" && dto.compact && !asFile ? dto.compact : undefined;
   const text = compact ? compact.text : dto?.text;
 
   // Tied to the shown text, not the dto, so a refetch with equal content does not scroll again.
-  const scrollTo = useMemo(() => {
+  const target = useMemo(() => {
     if (text === undefined || line === undefined) return undefined;
-    return { line: compact ? displayLineFor(compact.sourceLines, line) : line };
+    return compact ? displayLineFor(compact.sourceLines, line) : line;
   }, [text, line, compact !== undefined]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scrollTo = useMemo(() => target === undefined ? undefined : { line: target }, [target]);
 
   const issueLines = useMemo(() => {
     const m = new Map<number, IssueDto[]>();
@@ -77,8 +78,8 @@ export function FileView({ route, change, onScrolled }: { route: FileRoute; chan
       </header>
       <div className="pbody">
         <div className="code-pane">
-          {dto.tooLarge || text === undefined ? <p className="note">File too large to display</p> : (
-            <CodeView text={text} lineNumbers={compact?.sourceLines} issueLines={issueLines} scrollTo={scrollTo} onScrolled={onScrolled} />
+          {text === undefined ? <p className="note">{dto.tooLarge ? "File too large to display" : "No text available"}</p> : (
+            <CodeView text={text} highlightLine={target} lineNumbers={compact?.sourceLines} issueLines={issueLines} scrollTo={scrollTo} onScrolled={onScrolled} />
           )}
         </div>
         <aside className="links-pane">

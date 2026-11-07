@@ -56,7 +56,7 @@ export function App() {
       if (e.type === "index") {
         if (!hasStatus.current) loadStatus();
         else setStatus((s) => s && { ...s, index: { ...s.index, state: e.state, done: e.done, total: e.total } });
-        if (e.state === "ready") loadTree();
+        if (e.state === "ready") { loadTree(); setChange((c) => ({ seq: c.seq + 1 })); }
       } else { loadTree(); setChange((c) => ({ seq: c.seq + 1, files: e.files })); }
     }, (c) => {
       setConnection(c);

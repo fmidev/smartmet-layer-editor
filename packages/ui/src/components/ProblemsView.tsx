@@ -12,7 +12,7 @@ const topCodes = (r: Row) => Object.entries(r.codes).sort((a, b) => b[1] - a[1] 
 export function ProblemsView({ change }: { change: Change }) {
   const [dto, setDto] = useState<ProblemsDto>();
   const [problem, setProblem] = useState<string>();
-  const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "errors", dir: -1 });
+  const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "name", dir: 1 });
   const [code, setCode] = useState("");
   const seq = useRef(0);
 
@@ -30,24 +30,25 @@ export function ProblemsView({ change }: { change: Change }) {
   }, [change]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const allCodes = useMemo(() => [...new Set((dto?.products ?? []).flatMap((r) => Object.keys(r.codes)))].sort(), [dto]);
+  const activeCode = allCodes.includes(code) ? code : ""; // the selected code may vanish after a refetch
   const rows = useMemo(() => {
     const value = (r: Row): string | number => sort.key === "name" ? r.name : sort.key === "errors" ? r.errors ?? 0
       : sort.key === "warnings" ? r.warnings ?? 0 : topCodes(r).map(([c]) => c).join(",");
     return (dto?.products ?? [])
       .filter((r) => (r.errors ?? 0) + (r.warnings ?? 0) > 0)
-      .filter((r) => !code || (r.codes as Record<string, number>)[code] !== undefined)
+      .filter((r) => !activeCode || (r.codes as Record<string, number>)[activeCode] !== undefined)
       .sort((a, b) => {
         const x = value(a), y = value(b);
         return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name)) * sort.dir;
       });
-  }, [dto, sort, code]);
+  }, [dto, sort, activeCode]);
 
   if (problem) return <p className="error" role="alert">{problem}</p>;
   if (!dto) return <p className="note">Loading…</p>;
 
   const head = (key: Key, label: string) => (
     <th aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
-      <button onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}>
+      <button onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : key === "name" || key === "codes" ? 1 : -1 }))}>
         {label}{sort.key === key ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
       </button>
     </th>
@@ -57,7 +58,7 @@ export function ProblemsView({ change }: { change: Change }) {
       <h2>Problems</h2>
       {dto.indexing && <p className="note">Indexing is not finished; the list is incomplete.</p>}
       <label>Code{" "}
-        <select value={code} onChange={(e) => setCode(e.target.value)}>
+        <select value={activeCode} onChange={(e) => setCode(e.target.value)}>
           <option value="">All</option>
           {allCodes.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>

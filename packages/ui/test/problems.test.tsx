@@ -23,11 +23,11 @@ describe("ProblemsView", () => {
   it("sorts by errors", async () => {
     await show();
     fireEvent.click(screen.getByRole("button", { name: /Errors/ }));
-    expect(names()).toEqual(["alpha", "gamma", "beta"]);
+    expect(names()).toEqual(["beta", "gamma", "alpha"]); // first click: descending
     fireEvent.click(screen.getByRole("button", { name: /Errors/ }));
-    expect(names()).toEqual(["beta", "gamma", "alpha"]);
+    expect(names()).toEqual(["alpha", "gamma", "beta"]);
     fireEvent.click(screen.getByRole("button", { name: /Warnings/ }));
-    expect(names()).toEqual(["beta", "gamma", "alpha"]); // warnings ascending: 0, 2, 5
+    expect(names()).toEqual(["alpha", "gamma", "beta"]); // warnings descending: 5, 2, 0
   });
 
   it("filters by code", async () => {
@@ -39,5 +39,19 @@ describe("ProblemsView", () => {
   it("rows link to products", async () => {
     await show();
     expect(screen.getByRole("link", { name: "beta" }).getAttribute("href")).toBe(formatRoute({ view: "product", file: data.products[1].file, mode: "resolved" }));
+  });
+
+  it("shows the indexing note and drops a vanished code filter", async () => {
+    apiMock.mockResolvedValue({ ...data, indexing: true });
+    const view = render(<ProblemsView change={{ seq: 0 }} />);
+    await act(async () => {});
+    expect(screen.getByText(/Indexing is not finished/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "file-missing" } });
+    expect(names()).toEqual(["beta"]);
+    apiMock.mockResolvedValue({ indexing: false, products: [data.products[0], data.products[2]] });
+    view.rerender(<ProblemsView change={{ seq: 1 }} />);
+    await act(async () => {});
+    expect(names().sort()).toEqual(["alpha", "gamma"]);
+    expect(screen.queryByText(/Indexing is not finished/)).toBeNull();
   });
 });
