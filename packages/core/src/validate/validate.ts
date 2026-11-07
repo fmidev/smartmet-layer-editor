@@ -7,7 +7,7 @@ import { toJson, type RNode, type RObject } from "../resolve/rnode.js";
 import { checkScale, readScale } from "../scale/scale.js";
 import { rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { compareBytes } from "../util/compare.js";
-import { dedupeIssuesByLocation } from "../util/issues.js";
+import { dedupeIssuesByLocation, issueAt, withLines } from "../util/issues.js";
 import { asString, expandWmsLayers } from "../variants/variants.js";
 
 /**
@@ -54,7 +54,7 @@ export function validateProduct(co: Checkout, p: ProductRef): Issue[] {
     for (const layer of productLayers(root)) checkLayer(ctx, layer);
     if (p.root === "wms") checkStyles(ctx, root);
   }
-  return dedupeIssuesByLocation(issues);
+  return withLines(dedupeIssuesByLocation(issues), co.fs);
 }
 
 interface Ctx {
@@ -80,7 +80,7 @@ interface CssEntry {
 }
 
 const isObj = (n: RNode | undefined): n is RObject => n?.kind === "object";
-const at = (n: RNode) => ({ file: n.origin.file, path: [...n.origin.path] });
+const at = issueAt;
 const str = (n: RNode | undefined): string | undefined =>
   n?.kind === "scalar" && typeof n.value === "string" ? n.value : undefined;
 

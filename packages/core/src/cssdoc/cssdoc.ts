@@ -2,7 +2,14 @@ import postcss, { type Declaration, type Root, type Rule } from "postcss";
 import type { Issue } from "../types.js";
 import type { EditResult } from "../jsondoc/edit.js";
 
-export interface CssRuleInfo { selector: string; className?: string; decls: Record<string, string>; line: number }
+export interface CssRuleInfo {
+  selector: string;
+  className?: string;
+  decls: Record<string, string>;
+  /** 1-based line and string offset of the rule's start */
+  line: number;
+  offset: number;
+}
 export interface CssDoc { text: string; rules: CssRuleInfo[]; issues: Issue[] }
 
 export type CssEdit =
@@ -34,7 +41,7 @@ function ruleInfos(root: Root): CssRuleInfo[] {
     rule.each((n) => {
       if (n.type === "decl") decls[n.prop] = n.value;
     });
-    out.push({ selector: rule.selector, className: classOf(rule), decls, line: rule.source?.start?.line ?? 0 });
+    out.push({ selector: rule.selector, className: classOf(rule), decls, line: rule.source?.start?.line ?? 0, offset: rule.source?.start?.offset ?? 0 });
   });
   return out;
 }
@@ -44,8 +51,26 @@ export function parseCssDoc(text: string, file?: string): CssDoc {
     return { text, rules: ruleInfos(parse(text)), issues: [] };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    return { text, rules: [], issues: [{ severity: "error", code: "css-syntax", message, ...(file !== undefined ? { file } : {}) }] };
+    const issue: Issue = { severity: "error", code: "css-syntax", message, ...(file !== undefined ? { file } : {}) };
+    // postcss's CssSyntaxError carries a 1-based line and column.
+    const { line, column } = e as { line?: unknown; column?: unknown };
+    if (typeof line === "number" && typeof column === "number") {
+      issue.line = line;
+      issue.offset = lineColumnOffset(text, line, column);
+    }
+    return { text, rules: [], issues: [issue] };
   }
+}
+
+/** String offset of a 1-based line and column. */
+function lineColumnOffset(text: string, line: number, column: number): number {
+  let offset = 0;
+  for (let l = 1; l < line; l++) {
+    const nl = text.indexOf("\n", offset);
+    if (nl < 0) return text.length;
+    offset = nl + 1;
+  }
+  return Math.min(offset + column - 1, text.length);
 }
 
 class Refusal extends Error {}
@@ -104,7 +129,7 @@ function lastDecl(rule: Rule): Declaration | undefined {
 /** Everything except the rules for className, as comparable data. */
 function others(text: string, className: string): string {
   const root = parse(text);
-  const infos = ruleInfos(root).filter((r) => r.className !== className).map(({ line: _l, ...r }) => r);
+  const infos = ruleInfos(root).filter((r) => r.className !== className).map(({ line: _l, offset: _o, ...r }) => r);
   return JSON.stringify(infos);
 }
 

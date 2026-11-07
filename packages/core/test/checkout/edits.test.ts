@@ -285,11 +285,11 @@ function planCss(file: string, text: string): Plan | undefined {
         return r.ok ? (r.changed ? r : { ok: false, reason: "edit reported no change" }) : r;
       },
       verify: (o, n) => {
-        const before = parseCssDoc(o).rules.map(({ line: _l, ...r }) => r);
+        const before = parseCssDoc(o).rules.map(({ line: _l, offset: _o, ...r }) => r);
         const after = parseCssDoc(n);
         if (after.issues.length) return "result does not parse";
         const want = before.map((r) => (r.className === cls ? { ...r, decls: { ...r.decls, fill: value } } : r));
-        return deepEqual(after.rules.map(({ line: _l, ...r }) => r), want) ? undefined : "re-parsed rules differ from the intended rules";
+        return deepEqual(after.rules.map(({ line: _l, offset: _o, ...r }) => r), want) ? undefined : "re-parsed rules differ from the intended rules";
       },
     };
   }

@@ -2,7 +2,7 @@ import type { Issue, JsonValue, Origin } from "../types.js";
 import { compareBytes } from "../util/compare.js";
 import { layersDir, rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { dereference, loadJsonFile, preprocess, type PreprocessContext } from "../resolve/preprocess.js";
-import { dedupeIssues } from "../util/issues.js";
+import { dedupeIssues, withLines } from "../util/issues.js";
 import { cloneNode, toJson, type RNode, type RObject } from "../resolve/rnode.js";
 import { asciiLower, collectQids, expand, replaceReferences, splitPath, type SubstituteOptions, type Substitutions } from "../resolve/substitute.js";
 
@@ -70,7 +70,7 @@ export function expandWmsLayers(co: Checkout, p: ProductRef, opts: { onInclude?:
       name: p.layerName,
       ...(title !== undefined ? { title: toJson(title) } : {}),
       root,
-      issues: dedupeIssues(issues),
+      issues: withLines(dedupeIssues(issues), co.fs),
     });
     return out;
   }
@@ -88,6 +88,7 @@ export function expandWmsLayers(co: Checkout, p: ProductRef, opts: { onInclude?:
   }
 
   variantsNode.items.forEach((v, index) => out.layers.push(expandVariant(raw, v, index, p.file, ctx)));
+  for (const l of out.layers) withLines(l.issues, co.fs);
   return out;
 }
 

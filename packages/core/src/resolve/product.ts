@@ -2,7 +2,7 @@ import type { Issue, JsonValue } from "../types.js";
 import { layersDir, rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { dereference, loadJsonFile, preprocess } from "./preprocess.js";
 import type { RNode } from "./rnode.js";
-import { dedupeIssues } from "../util/issues.js";
+import { dedupeIssues, withLines } from "../util/issues.js";
 import { expand, replaceReferences, type Substitutions } from "./substitute.js";
 
 /** Plugin::getProductJson stages: 1 parsed, 2 references substituted, 3 includes, 4 refs, 5 expanded. */
@@ -27,7 +27,7 @@ export function resolveProduct(
 ): ResolvedProduct {
   const stage = opts.stage ?? 5;
   const found: Issue[] = [];
-  const done = (root?: RNode): ResolvedProduct => ({ product: p, root, issues: dedupeIssues(found) }); // stages 2 and 5 can see the same issue
+  const done = (root?: RNode): ResolvedProduct => ({ product: p, root, issues: withLines(dedupeIssues(found), co.fs) }); // stages 2 and 5 can see the same issue
 
   let root = loadJsonFile(co.fs, p.file, found);
   if (root === undefined || stage === 1) return done(root);

@@ -1,3 +1,4 @@
+import type { Node } from "jsonc-parser";
 import type { JsonValue, Origin } from "../types.js";
 import { compareBytes } from "../util/compare.js";
 
@@ -26,6 +27,30 @@ export function fromJson(v: JsonValue, origin: Origin): RNode {
     return { kind: "object", entries, origin };
   }
   return { kind: "scalar", value: v, origin };
+}
+
+/**
+ * Build a tree from a jsonc-parser tree (parseJsonDoc's `tree`): like fromJson of its value, and
+ * every node's origin also gets the `offset` and `length` of its value in the text. A duplicated
+ * key keeps its first position and its last value, as parsing resolves it.
+ */
+export function fromParsed(n: Node, origin: Origin): RNode {
+  const o: Origin = { ...origin, offset: n.offset, length: n.length };
+  const sub = (c: Node, k: string | number) => fromParsed(c, { file: origin.file, path: [...origin.path, k] });
+  switch (n.type) {
+    case "array":
+      return { kind: "array", items: (n.children ?? []).map((c, i) => sub(c, i)), origin: o };
+    case "object": {
+      const entries = new Map<string, RNode>();
+      for (const prop of n.children ?? []) {
+        const [key, value] = prop.children ?? [];
+        if (key !== undefined && value !== undefined) entries.set(key.value as string, sub(value, key.value as string));
+      }
+      return { kind: "object", entries, origin: o };
+    }
+    default:
+      return { kind: "scalar", value: (n.value ?? null) as null | boolean | number | string, origin: o };
+  }
 }
 
 export function toJson(n: RNode): JsonValue {

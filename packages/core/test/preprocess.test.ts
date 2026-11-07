@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
 import { memFs } from "../src/fs.js";
-import type { Issue, JsonValue } from "../src/types.js";
+import type { Issue, JsonValue, Origin } from "../src/types.js";
 import { cloneNode, fromJson, sortedKeys, toJson, type RNode } from "../src/resolve/rnode.js";
 import { compareBytes } from "../src/util/compare.js";
 import { dereference, loadJsonFile, preprocess } from "../src/resolve/preprocess.js";
+
+/** An origin without its text span (offset / length), which these tests do not check. */
+const noSpan = ({ offset: _o, length: _l, ...o }: Origin) => o;
 
 const R = "/conf/wms";
 const L = `${R}/customers/fmi/layers`;
@@ -38,7 +41,7 @@ describe("RNode", () => {
   });
   it("fromJson extends origin paths", () => {
     const n = fromJson({ a: [0, { b: 1 }] }, { file: "f", path: ["x"] });
-    expect(child(n, "a", 1, "b").origin).toEqual({ file: "f", path: ["x", "a", 1, "b"] });
+    expect(noSpan(child(n, "a", 1, "b").origin)).toEqual({ file: "f", path: ["x", "a", 1, "b"] });
   });
   it("entries keep file order, sortedKeys sorts", () => {
     const n = fromJson({ b: 1, a: 2, B: 3 }, { file: "f", path: [] });
@@ -93,7 +96,7 @@ describe("loadJsonFile", () => {
     const issues: Issue[] = [];
     const n = loadJsonFile(fs, "/conf/x.json", issues)!;
     expect(toJson(n)).toEqual({ a: 1 });
-    expect(n.origin).toEqual({ file: "/conf/x.json", path: [] });
+    expect(noSpan(n.origin)).toEqual({ file: "/conf/x.json", path: [] });
     expect(issues.map((i) => i.code)).toEqual(["trailing-comma"]);
   });
 });
@@ -110,11 +113,11 @@ describe("preprocess", () => {
     expect(issues).toEqual([]);
     expect(toJson(root)).toEqual({ layers: [{ isobands: { list: [{ lo: 0, hi: 1 }], extra: { y: 1 } } }] });
     const T = `${R}/resources/layers/isobands/t.json`;
-    expect(child(root, "layers", 0, "isobands").origin).toEqual({ file: T, path: [], via: "include" });
-    expect(child(root, "layers", 0, "isobands", "list", 0, "hi").origin).toEqual({ file: T, path: ["list", 0, "hi"] });
-    expect(child(root, "layers", 0, "isobands", "extra").origin).toEqual({ file: `${R}/x.json`, path: [], via: "include" });
-    expect(child(root, "layers", 0, "isobands", "extra", "y").origin).toEqual({ file: `${R}/x.json`, path: ["y"] });
-    expect(child(root, "layers", 0).origin).toEqual({ file: P, path: ["layers", 0] });
+    expect(noSpan(child(root, "layers", 0, "isobands").origin)).toEqual({ file: T, path: [], via: "include" });
+    expect(noSpan(child(root, "layers", 0, "isobands", "list", 0, "hi").origin)).toEqual({ file: T, path: ["list", 0, "hi"] });
+    expect(noSpan(child(root, "layers", 0, "isobands", "extra").origin)).toEqual({ file: `${R}/x.json`, path: [], via: "include" });
+    expect(noSpan(child(root, "layers", 0, "isobands", "extra", "y").origin)).toEqual({ file: `${R}/x.json`, path: ["y"] });
+    expect(noSpan(child(root, "layers", 0).origin)).toEqual({ file: P, path: ["layers", 0] });
   });
 
   it("root that is itself an include string is replaced and returned", () => {
@@ -122,7 +125,7 @@ describe("preprocess", () => {
     const issues: Issue[] = [];
     const out = preprocess(fromJson("json:x.json", { file: P, path: [] }), { fs, rootPath: R, layersPath: L }, issues);
     expect(toJson(out)).toEqual({ y: 1 });
-    expect(out.origin).toEqual({ file: `${R}/x.json`, path: [], via: "include" });
+    expect(noSpan(out.origin)).toEqual({ file: `${R}/x.json`, path: [], via: "include" });
   });
 
   it("include-missing", () => {
@@ -186,7 +189,7 @@ describe("preprocess", () => {
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatchObject({ code: "include-cycle", file: `${R}/a.json`, path: [] });
     expect(toJson(root)).toEqual({ a: "json:/a.json" });
-    expect(child(root, "a").origin).toEqual({ file: `${R}/a.json`, path: [], via: "include" });
+    expect(noSpan(child(root, "a").origin)).toEqual({ file: `${R}/a.json`, path: [], via: "include" });
   });
 
   it("product including itself is a cycle", () => {
@@ -227,10 +230,10 @@ describe("dereference", () => {
     expect(dereference(root, issues)).toBe(root);
     expect(issues).toEqual([]);
     expect(toJson(root)).toEqual({ a: { b: [0, { c: { d: 7 } }] }, x: { d: 7 } });
-    expect(child(root, "x").origin).toEqual({ file: P, path: ["a", "b", 1, "c"], via: "ref" });
-    expect(child(root, "x", "d").origin).toEqual({ file: P, path: ["a", "b", 1, "c", "d"] });
+    expect(noSpan(child(root, "x").origin)).toEqual({ file: P, path: ["a", "b", 1, "c"], via: "ref" });
+    expect(noSpan(child(root, "x", "d").origin)).toEqual({ file: P, path: ["a", "b", 1, "c", "d"] });
     // target untouched by via
-    expect(child(root, "a", "b", 1, "c").origin).toEqual({ file: P, path: ["a", "b", 1, "c"] });
+    expect(noSpan(child(root, "a", "b", 1, "c").origin)).toEqual({ file: P, path: ["a", "b", 1, "c"] });
     expect(child(root, "x")).not.toBe(child(root, "a", "b", 1, "c"));
   });
 

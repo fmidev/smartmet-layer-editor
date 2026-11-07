@@ -3,7 +3,8 @@ import type { Issue } from "../types.js";
 import { parseJsonDoc } from "../jsondoc/parse.js";
 import { resolveJsonInclude } from "./lookup.js";
 import { normPath } from "../util/path.js";
-import { cloneNode, fromJson, sortedKeys, type RNode } from "./rnode.js";
+import { issueAt } from "../util/issues.js";
+import { cloneNode, fromParsed, sortedKeys, type RNode } from "./rnode.js";
 
 /**
  * Read and parse a JSON file into an RNode with origin `{file, path: []}`.
@@ -16,8 +17,8 @@ export function loadJsonFile(fs: Fs, file: string, issues: Issue[]): RNode | und
   if (text === undefined) return undefined;
   const doc = parseJsonDoc(text, file);
   issues.push(...doc.issues);
-  if (doc.value === undefined || doc.issues.some((i) => i.code === "json-syntax")) return undefined;
-  return fromJson(doc.value, { file, path: [] });
+  if (doc.tree === undefined || doc.issues.some((i) => i.code === "json-syntax")) return undefined;
+  return fromParsed(doc.tree, { file, path: [] });
 }
 
 export interface PreprocessContext {
@@ -28,7 +29,7 @@ export interface PreprocessContext {
   onInclude?: (file: string) => void;
 }
 
-const at = (n: RNode) => ({ file: n.origin.file, path: [...n.origin.path] });
+const at = issueAt;
 
 /**
  * Port of JSON::preprocess (spine/Json.cpp): replace `json:<name>` strings by the included
@@ -75,7 +76,7 @@ function walkPre(n: RNode, ctx: PreprocessContext, issues: Issue[], chain: strin
     ctx.onInclude?.(file);
     const loaded = loadJsonFile(ctx.fs, file, issues);
     if (loaded === undefined) return n;
-    loaded.origin = { file, path: [], via: "include" };
+    loaded.origin = { ...loaded.origin, via: "include" };
     return walkPre(loaded, ctx, issues, [...chain, file]);
   }
   if (n.kind === "array") {

@@ -1,4 +1,6 @@
-import type { Issue } from "../types.js";
+import type { Fs } from "../fs.js";
+import { offsetToLine } from "../jsondoc/parse.js";
+import type { Issue, Origin } from "../types.js";
 
 /** Drop repeated issues (e.g. collect_qids runs in both substitution phases). Keeps the first. */
 export function dedupeIssues(issues: Issue[]): Issue[] {
@@ -25,4 +27,28 @@ export function dedupeIssuesByLocation(issues: Issue[]): Issue[] {
     seen.add(k);
     return true;
   });
+}
+
+/**
+ * The location of an issue about a resolved node: its origin's file and path, and the offset of
+ * its value in the file's text when the node was built from parsed text (see withLines).
+ */
+export function issueAt(n: { origin: Origin }): Pick<Issue, "file" | "path" | "offset"> {
+  const o = n.origin;
+  return { file: o.file, path: [...o.path], ...(o.offset !== undefined ? { offset: o.offset } : {}) };
+}
+
+/**
+ * Fill in `line` for the issues that have an `offset` and a `file` but no line yet, reading each
+ * file's text once through `fs`. Mutates and returns `issues`.
+ */
+export function withLines(issues: Issue[], fs: Pick<Fs, "readText">): Issue[] {
+  const texts = new Map<string, string | undefined>();
+  for (const i of issues) {
+    if (i.offset === undefined || i.line !== undefined || i.file === undefined) continue;
+    if (!texts.has(i.file)) texts.set(i.file, fs.readText(i.file));
+    const text = texts.get(i.file);
+    if (text !== undefined) i.line = offsetToLine(text, i.offset);
+  }
+  return issues;
 }

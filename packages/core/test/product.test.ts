@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
 import { normPath } from "../src/util/path.js";
-import type { JsonValue } from "../src/types.js";
+import type { JsonValue, Origin } from "../src/types.js";
 import { toJson, type RNode } from "../src/resolve/rnode.js";
 import { listProducts, openCheckout, type ProductRef } from "../src/tree/tree.js";
 import { resolveProduct, type Stage } from "../src/resolve/product.js";
 import type { Substitutions } from "../src/resolve/substitute.js";
+
+/** An origin without its text span (offset / length), which these tests do not check. */
+const noSpan = ({ offset: _o, length: _l, ...o }: Origin) => o;
 
 const C = "wms/customers/fmi";
 const PF = `/conf/${C}/products/p.json`;
@@ -112,7 +115,7 @@ describe("resolveProduct", () => {
     const inc = ((r.root as RNode & { kind: "object" }).entries.get("views") as RNode & { kind: "array" });
     const layer = (inc.items[0] as RNode & { kind: "object" }).entries.get("layers") as RNode & { kind: "array" };
     const iso = (layer.items[0] as RNode & { kind: "object" }).entries.get("isobands")!;
-    expect(iso.origin).toEqual({ file: `/conf/${C}/layers/isobands/a.json`, path: [], via: "include" });
+    expect(noSpan(iso.origin)).toEqual({ file: `/conf/${C}/layers/isobands/a.json`, path: [], via: "include" });
   });
 
   it("stored values carry via: substitution", () => {

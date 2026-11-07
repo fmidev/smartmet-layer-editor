@@ -1,5 +1,6 @@
 import type { Issue, JsonValue, Origin } from "../types.js";
 import { compareBytes } from "../util/compare.js";
+import { issueAt } from "../util/issues.js";
 import { fromJson, sortedKeys, type RNode, type RObject } from "./rnode.js";
 
 /**
@@ -63,7 +64,7 @@ export function collectQids(n: RNode, issues: Issue[], caseInsensitive = true): 
                 ? "The 'qid' value must not contain dots"
                 : undefined;
         if (why !== undefined) {
-          issues.push({ severity: "error", code: "qid-invalid", message: why, file: q.origin.file, path: [...q.origin.path] });
+          issues.push({ severity: "error", code: "qid-invalid", message: why, ...issueAt(q) });
         } else {
           const id = (q as { value: string }).value;
           qids.set(caseInsensitive ? asciiLower(id) : id, x);

@@ -1,5 +1,5 @@
 import { getNodeValue, parseTree, printParseErrorCode, type Node, type ParseError, ParseErrorCode } from "jsonc-parser";
-import type { Issue, JsonValue } from "../types.js";
+import type { Issue, JsonPath, JsonValue } from "../types.js";
 
 export interface JsonDoc {
   text: string;
@@ -49,6 +49,8 @@ export function parseJsonDoc(text: string, file?: string): JsonDoc {
           severity: "error",
           code: "json-syntax",
           message: `JSON syntax error at line ${offsetToLine(text, e.offset)}: ${printParseErrorCode(e.error)}`,
+          line: offsetToLine(text, e.offset),
+          offset: e.offset,
         }),
       );
     }
@@ -67,6 +69,8 @@ export function parseJsonDoc(text: string, file?: string): JsonDoc {
         severity: "warning",
         code: "trailing-comma",
         message: `trailing comma at line ${offsetToLine(text, e.offset)} (accepted by the server's JSON reader)`,
+        line: offsetToLine(text, e.offset),
+        offset: e.offset,
       }),
     );
     break;
@@ -74,4 +78,25 @@ export function parseJsonDoc(text: string, file?: string): JsonDoc {
 
   const value = tree ? (getNodeValue(tree) as JsonValue) : undefined;
   return { text, value, tree, issues };
+}
+
+/**
+ * The span of the value at `path` in the document's text, with its 1-based line; undefined when
+ * the path does not exist (or the document did not parse into a tree). A duplicated key resolves
+ * to its last occurrence, as parsing does. Numbers address array elements, strings object members.
+ */
+export function locatePath(doc: JsonDoc, path: JsonPath): { offset: number; length: number; line: number } | undefined {
+  let node = doc.tree;
+  for (const seg of path) {
+    if (node === undefined) return undefined;
+    if (typeof seg === "number") {
+      node = node.type === "array" ? node.children?.[seg] : undefined;
+    } else if (node.type === "object") {
+      let found: Node | undefined;
+      for (const prop of node.children ?? []) if (prop.children?.[0]?.value === seg) found = prop.children[1];
+      node = found;
+    } else return undefined;
+  }
+  if (node === undefined) return undefined;
+  return { offset: node.offset, length: node.length, line: offsetToLine(doc.text, node.offset) };
 }

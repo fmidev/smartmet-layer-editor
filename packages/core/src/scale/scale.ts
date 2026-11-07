@@ -4,7 +4,7 @@ import { parseCssDoc, type CssDoc, type CssRuleInfo } from "../cssdoc/cssdoc.js"
 import { resolveFilePath } from "../resolve/lookup.js";
 import { sortedKeys, toJson, type RNode, type RObject } from "../resolve/rnode.js";
 import { rootDir, type Checkout, type RootKind } from "../tree/tree.js";
-import { dedupeIssues } from "../util/issues.js";
+import { dedupeIssues, issueAt } from "../util/issues.js";
 
 export interface Band {
   qid?: string;
@@ -305,8 +305,9 @@ const TOL = 1e-9;
 const show = (x: number | undefined, open: string) => (x === undefined ? open : formatFmtDouble(x));
 const bandName = (b: Band) => (b.qid ? `'${b.qid}'` : `[${show(b.lo, "-inf")}, ${show(b.hi, "inf")})`);
 
-function at(b: Band, extra: JsonPath = []): Pick<Issue, "file" | "path"> {
-  return { file: b.origin.file, path: [...b.origin.path, ...extra] };
+/** The band's location; the offset (when known) only for the band itself, not a member of it. */
+function at(b: Band, extra: JsonPath = []): Pick<Issue, "file" | "path" | "offset"> {
+  return extra.length === 0 ? issueAt(b) : { file: b.origin.file, path: [...b.origin.path, ...extra] };
 }
 
 const width = (b: Band) => (b.hi ?? Infinity) - (b.lo ?? -Infinity);
@@ -428,12 +429,15 @@ export function checkScale(s: Scale, css: CssDoc | undefined): Issue[] {
       }
     }
     for (const [cls, list] of rules) {
+      // Located at the second definition, where the duplication starts.
       if (list.length > 1 && used.has(cls))
         issues.push({
           severity: "warning",
           code: "css-duplicate-class",
           message: `Rule .${cls} is defined ${list.length} times (lines ${list.map((r) => r.line).join(", ")}); the last one wins`,
           ...cssAt,
+          line: list[1].line,
+          offset: list[1].offset,
         });
     }
     for (const cls of rules.keys()) {
