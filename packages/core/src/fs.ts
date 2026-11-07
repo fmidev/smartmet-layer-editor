@@ -52,8 +52,14 @@ export const nodeFs: Fs = {
 };
 
 /** In-memory Fs. Keys are absolute posix paths; directories are implied. */
-export function memFs(files: Record<string, string>): Fs {
-  const norm = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
+export function memFs(input: Record<string, string>): Fs {
+  // Repeated slashes are one separator, as in a POSIX path lookup ("layers//a.json").
+  const norm = (p: string) => {
+    const c = p.replace(/\/{2,}/g, "/");
+    return c.length > 1 ? c.replace(/\/+$/, "") : c;
+  };
+  const files: Record<string, string> = Object.create(null);
+  for (const [k, v] of Object.entries(input)) files[norm(k)] = v;
   return {
     readText: (abs) => {
       const k = norm(abs);

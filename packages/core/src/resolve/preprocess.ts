@@ -54,7 +54,10 @@ function walkPre(n: RNode, ctx: PreprocessContext, issues: Issue[], chain: strin
   if (n.kind === "scalar") {
     if (typeof n.value !== "string" || !n.value.startsWith("json:")) return n;
     const name = n.value.slice(5);
-    const file = resolveJsonInclude(ctx.fs, ctx.rootPath, ctx.layersPath, name);
+    const found = resolveJsonInclude(ctx.fs, ctx.rootPath, ctx.layersPath, name);
+    // The server passes layersPath with a trailing slash, so candidates contain "//"; the
+    // lookup keeps the server's strings, origins and the include chain use the clean path.
+    const file = found?.replace(/\/{2,}/g, "/");
     if (file === undefined) {
       issues.push({ severity: "error", code: "include-missing", message: `Included JSON file '${name}' not found`, ...at(n) });
       return n;

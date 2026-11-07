@@ -28,6 +28,13 @@ describe("memFs", () => {
     check(memFs(files), "/conf");
     expect(memFs(files).readText("/conf/constructor")).toBeUndefined();
   });
+  it("collapses repeated slashes like a POSIX path lookup", () => {
+    const fs = memFs({ "/conf/a/b.json": "x" });
+    expect(fs.isFile("/conf/a//b.json")).toBe(true);
+    expect(fs.readText("//conf//a/b.json")).toBe("x");
+    expect(fs.isDir("/conf//a/")).toBe(true);
+    expect(fs.list("/conf//a").map((e) => e.name)).toEqual(["b.json"]);
+  });
 });
 
 describe("nodeFs", () => {
