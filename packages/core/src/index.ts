@@ -5,3 +5,5 @@ export * from "./jsondoc/edit.js";
 export * from "./cssdoc/cssdoc.js";
 export * from "./colour/colour.js";
 export * from "./format/compact.js";
+export * from "./tree/tree.js";
+export * from "./resolve/lookup.js";

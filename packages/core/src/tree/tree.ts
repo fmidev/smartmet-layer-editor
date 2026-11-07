@@ -1,0 +1,72 @@
+import type { Fs } from "../fs.js";
+
+export type RootKind = "wms" | "dali" | "csection";
+export interface Checkout {
+  fs: Fs;
+  path: string;
+  roots: RootKind[];
+}
+export interface ProductRef {
+  root: RootKind;
+  customer: string;
+  file: string;
+  /** path under products/ without ".json" */
+  name: string;
+  /** only for wms */
+  layerName?: string;
+}
+
+const ROOT_KINDS: RootKind[] = ["wms", "dali", "csection"];
+const MAX_DEPTH = 32;
+
+export function openCheckout(fs: Fs, path: string): Checkout {
+  return { fs, path, roots: ROOT_KINDS.filter((r) => fs.isDir(`${path}/${r}`)) };
+}
+
+export function rootDir(co: Checkout, root: RootKind): string {
+  return `${co.path}/${root}`;
+}
+
+export function layersDir(co: Checkout, root: RootKind, customer: string): string {
+  return `${rootDir(co, root)}/customers/${customer}/layers`;
+}
+
+export function listCustomers(co: Checkout, root: RootKind): string[] {
+  return co.fs
+    .list(`${rootDir(co, root)}/customers`)
+    .filter((e) => e.isDir)
+    .map((e) => e.name);
+}
+
+/** Port of looks_valid_filename (wms/Config.cpp). */
+function looksValidFilename(name: string): boolean {
+  return name !== "" && !name.startsWith(".") && !name.endsWith("~") && name.endsWith(".json");
+}
+
+/** customer + ":" + each directory below products/ + ":" + file stem */
+export function wmsLayerName(customer: string, name: string): string {
+  return [customer, ...name.split("/")].join(":");
+}
+
+export function listProducts(co: Checkout, root: RootKind, customer?: string): ProductRef[] {
+  const out: ProductRef[] = [];
+  const customers = customer !== undefined ? [customer] : listCustomers(co, root);
+  for (const c of customers) {
+    const base = `${rootDir(co, root)}/customers/${c}/products`;
+    const walk = (dir: string, rel: string, depth: number) => {
+      if (depth > MAX_DEPTH) return;
+      for (const e of co.fs.list(dir)) {
+        if (e.isDir) {
+          walk(`${dir}/${e.name}`, `${rel}${e.name}/`, depth + 1);
+        } else if (looksValidFilename(e.name)) {
+          const name = rel + e.name.slice(0, -".json".length);
+          const ref: ProductRef = { root, customer: c, file: `${dir}/${e.name}`, name };
+          if (root === "wms") ref.layerName = wmsLayerName(c, name);
+          out.push(ref);
+        }
+      }
+    };
+    walk(base, "", 0);
+  }
+  return out;
+}
