@@ -6,6 +6,7 @@
     "moduleResolution": "NodeNext",
     "declaration": true,
     "skipLibCheck": true,
-    "esModuleInterop": true
+    "esModuleInterop": true,
+    "customConditions": ["source"]
   }
 }

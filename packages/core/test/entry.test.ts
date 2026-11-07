@@ -28,7 +28,10 @@ function importGraph(entry: string): { files: string[]; bare: string[] } {
 
 describe("package entries", () => {
   it("package.json exports the browser-safe main entry and the ./node entry", () => {
-    expect(pkg.exports).toEqual({ ".": "./src/index.ts", "./node": "./src/node.ts" });
+    expect(pkg.exports).toEqual({
+      ".": { source: "./src/index.ts", default: "./dist/index.js" },
+      "./node": { source: "./src/node.ts", default: "./dist/node.js" },
+    });
   });
 
   it("nothing reachable from the main entry imports a Node.js module", () => {

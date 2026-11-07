@@ -1,0 +1,46 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { openCheckout, type Checkout } from "@tessera/core";
+import { nodeFs } from "@tessera/core/node";
+import { toAbs, toRel } from "../src/paths.js";
+
+let tmp: string;
+let co: Checkout;
+
+beforeAll(() => {
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tessera-paths-")));
+  fs.mkdirSync(`${tmp}/wms/customers/fmi/products`, { recursive: true });
+  fs.mkdirSync(`${tmp}/dali`);
+  fs.mkdirSync(`${tmp}/.git`);
+  fs.mkdirSync(`${tmp}/node_modules`);
+  co = openCheckout(nodeFs, tmp);
+});
+
+afterAll(() => {
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+describe("toAbs / toRel", () => {
+  it("toAbs rejects traversal", () => {
+    expect(co.roots).toEqual(["wms", "dali"]);
+    for (const rel of ["", "/wms/x", "wms/../x", "wms/./x", "wms//x", "wms\\x", "wms/x\0", ".git/config", "node_modules/x", "wms/", "..", "csection/x"])
+      expect(toAbs(co, rel), JSON.stringify(rel)).toBeUndefined();
+    expect(toAbs(co, "wms")).toBe(`${tmp}/wms`);
+    expect(toAbs(co, "dali/customers")).toBe(`${tmp}/dali/customers`);
+  });
+
+  it("toAbs accepts unusual names", () => {
+    const rel = "wms/customers/fmi/products/ä ×#%?+.json";
+    const abs = toAbs(co, rel);
+    expect(abs).toBe(`${tmp}/${rel}`);
+    expect(toRel(co, abs!)).toBe(rel);
+  });
+
+  it("toRel throws outside the checkout", () => {
+    expect(() => toRel(co, `${tmp}2/wms/x`)).toThrow();
+    expect(() => toRel(co, "/etc/passwd")).toThrow();
+    expect(() => toRel(co, tmp)).toThrow();
+  });
+});
