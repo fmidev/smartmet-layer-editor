@@ -69,6 +69,19 @@ describe("resolveFilePath", () => {
       tested: [`${R}/customers/fmi/filters/f.svg`, `${R}/f.svg`, `${R}/resources/filters/f.svg`],
     });
   });
+  it("filters all missing ends at resources/filters", () => {
+    const r = resolveFilePath(fixture({}).fs, R, "fmi", "/filters/", "f.svg");
+    expect(r.file).toBeUndefined();
+    expect(r.tested).toEqual([`${R}/customers/fmi/filters/f.svg`, `${R}/f.svg`, `${R}/resources/filters/f.svg`]);
+  });
+  it("attack names: no file, nothing tested past the throw", () => {
+    const { fs } = fixture({});
+    expect(resolveFilePath(fs, R, "..", "/layers/", "a.css")).toEqual({ file: undefined, tested: [] });
+    expect(resolveFilePath(fs, R, "fmi", "/layers/", "x/../a.css")).toEqual({ file: undefined, tested: [] });
+    expect(resolveFilePath(fs, R, "fmi", "/layers/", "/../a.css")).toEqual({ file: undefined, tested: [] });
+    // customer is unused for absolute names
+    expect(resolveFilePath(fs, R, "..", "/layers/", "/a.css").tested[0]).toBe(`${R}/a.css`);
+  });
   it("absolute name", () => {
     const { fs } = fixture({});
     expect(resolveFilePath(fs, R, "fmi", "/symbols/", "/s.svg").tested).toEqual([
@@ -90,6 +103,26 @@ describe("resolveSvgPath", () => {
     const r = resolveSvgPath(fs, R, "fmi", "/symbols/", "s");
     expect(r.file).toBe(`${R}/customers/fmi/symbols/s`);
     expect(r.tested[0]).toBe(`${R}/customers/fmi/symbols/s.svg`);
+  });
+  it("full tested array on fallback", () => {
+    const { fs } = fixture({ "wms/customers/fmi/symbols/s": "" });
+    expect(resolveSvgPath(fs, R, "fmi", "/symbols/", "s").tested).toEqual([
+      `${R}/customers/fmi/symbols/s.svg`,
+      `${R}/s.svg`,
+      `${R}/resources/layers/symbols//s.svg`,
+      `${R}/resources/symbols//s.svg`,
+      `${R}/resources/s.svg`,
+      `${R}/customers/fmi/symbols/s`,
+    ]);
+  });
+  it("empty customer or name returns early", () => {
+    const { fs } = fixture({});
+    expect(resolveSvgPath(fs, R, "", "/symbols/", "s")).toEqual({ file: undefined, tested: [] });
+    expect(resolveSvgPath(fs, R, "fmi", "/symbols/", "")).toEqual({ file: undefined, tested: [] });
+  });
+  it("attack names yield no file", () => {
+    const { fs } = fixture({});
+    expect(resolveSvgPath(fs, R, "fmi", "/symbols/", "../s")).toEqual({ file: undefined, tested: [] });
   });
   it("missing", () => {
     expect(resolveSvgPath(fixture({}).fs, R, "fmi", "/symbols/", "s").file).toBeUndefined();

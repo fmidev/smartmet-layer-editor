@@ -17,7 +17,6 @@ export interface ProductRef {
 }
 
 const ROOT_KINDS: RootKind[] = ["wms", "dali", "csection"];
-const MAX_DEPTH = 32;
 
 export function openCheckout(fs: Fs, path: string): Checkout {
   return { fs, path, roots: ROOT_KINDS.filter((r) => fs.isDir(`${path}/${r}`)) };
@@ -53,20 +52,24 @@ export function listProducts(co: Checkout, root: RootKind, customer?: string): P
   const customers = customer !== undefined ? [customer] : listCustomers(co, root);
   for (const c of customers) {
     const base = `${rootDir(co, root)}/customers/${c}/products`;
-    const walk = (dir: string, rel: string, depth: number) => {
-      if (depth > MAX_DEPTH) return;
+    const mine: ProductRef[] = [];
+    // The server's recursive_directory_iterator does not follow directory symlinks.
+    const walk = (dir: string, rel: string) => {
       for (const e of co.fs.list(dir)) {
+        const p = `${dir}/${e.name}`;
         if (e.isDir) {
-          walk(`${dir}/${e.name}`, `${rel}${e.name}/`, depth + 1);
-        } else if (looksValidFilename(e.name)) {
+          if (!e.isSymlink) walk(p, `${rel}${e.name}/`);
+        } else if (looksValidFilename(e.name) && co.fs.isFile(p)) {
           const name = rel + e.name.slice(0, -".json".length);
-          const ref: ProductRef = { root, customer: c, file: `${dir}/${e.name}`, name };
+          const ref: ProductRef = { root, customer: c, file: p, name };
           if (root === "wms") ref.layerName = wmsLayerName(c, name);
-          out.push(ref);
+          mine.push(ref);
         }
       }
     };
-    walk(base, "", 0);
+    walk(base, "");
+    mine.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    out.push(...mine);
   }
   return out;
 }

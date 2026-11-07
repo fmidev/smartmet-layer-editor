@@ -6,7 +6,7 @@ export interface Fs {
   isFile(abs: string): boolean;
   isDir(abs: string): boolean;
   /** sorted by name, [] if missing */
-  list(absDir: string): { name: string; isDir: boolean }[];
+  list(absDir: string): { name: string; isDir: boolean; isSymlink?: boolean }[];
 }
 
 const byName = (a: { name: string }, b: { name: string }) =>
@@ -42,6 +42,7 @@ export const nodeFs: Fs = {
         .map((e) => ({
           name: e.name,
           isDir: e.isDirectory() || (e.isSymbolicLink() && nodeFs.isDir(`${absDir}/${e.name}`)),
+          ...(e.isSymbolicLink() ? { isSymlink: true } : {}),
         }))
         .sort(byName);
     } catch {

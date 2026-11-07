@@ -23,6 +23,12 @@ export function resolveJsonInclude(
   return undefined;
 }
 
+/** check_attack (Plugin.cpp): the server throws on "./" or ".." in a name. */
+const attack = (n: string) => n.includes("./") || n.includes("..");
+class AttackError extends Error {}
+
+// The server's resolved-path cache (Plugin.cpp resolveFilePath) is deliberately not
+// modelled: this follows cold-cache semantics.
 function resolveInto(
   fs: Fs,
   rootPath: string,
@@ -34,11 +40,13 @@ function resolveInto(
   if (customer === "" || fileName === "") return undefined;
   let filename = fileName;
   if (filename[0] !== "/") {
+    if (attack(customer) || attack(filename)) throw new AttackError();
     const f = rootPath + "/customers/" + customer + subDir + filename;
     tested.push(f);
     if (fs.isFile(f)) return f;
     filename = "/" + filename;
   }
+  if (attack(filename)) throw new AttackError();
   let cur = rootPath + filename;
   tested.push(cur);
   if (fs.isFile(cur)) return cur;
@@ -67,8 +75,12 @@ export function resolveFilePath(
   fileName: string,
 ): { file?: string; tested: string[] } {
   const tested: string[] = [];
-  const file = resolveInto(fs, rootPath, customer, subDir, fileName, tested);
-  return { file, tested };
+  try {
+    return { file: resolveInto(fs, rootPath, customer, subDir, fileName, tested), tested };
+  } catch (e) {
+    if (e instanceof AttackError) return { file: undefined, tested };
+    throw e;
+  }
 }
 
 /** Port of Plugin::resolveSvgPath: `name.svg` first, then `name`. */
@@ -80,7 +92,13 @@ export function resolveSvgPath(
   name: string,
 ): { file?: string; tested: string[] } {
   const tested: string[] = [];
-  let file = resolveInto(fs, rootPath, customer, subDir, name + ".svg", tested);
-  if (file === undefined) file = resolveInto(fs, rootPath, customer, subDir, name, tested);
-  return { file, tested };
+  if (customer === "" || name === "") return { file: undefined, tested };
+  try {
+    let file = resolveInto(fs, rootPath, customer, subDir, name + ".svg", tested);
+    if (file === undefined) file = resolveInto(fs, rootPath, customer, subDir, name, tested);
+    return { file, tested };
+  } catch (e) {
+    if (e instanceof AttackError) return { file: undefined, tested };
+    throw e;
+  }
 }

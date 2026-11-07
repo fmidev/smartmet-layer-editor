@@ -1,3 +1,7 @@
+import * as nfs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { nodeFs } from "../src/fs.js";
 import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
 import { layersDir, listCustomers, listProducts, openCheckout, rootDir, wmsLayerName } from "../src/tree/tree.js";
@@ -38,5 +42,32 @@ describe("tree", () => {
   it("wmsLayerName", () => {
     expect(wmsLayerName("fmi", "observation/wawa")).toBe("fmi:observation:wawa");
     expect(wmsLayerName("fmi", "x")).toBe("fmi:x");
+  });
+
+  it("sorts by name in byte order, not DFS order", () => {
+    const f = fixture({
+      "wms/customers/c/products/a/x.json": "{}",
+      "wms/customers/c/products/a-b.json": "{}",
+      "wms/customers/c/products/a.json": "{}",
+    });
+    expect(listProducts(openCheckout(f.fs, f.root), "wms").map((p) => p.name)).toEqual(["a", "a-b", "a/x"]);
+  });
+  it("does not descend symlinked dirs; lists file symlinks; skips broken ones", () => {
+    const d = nfs.mkdtempSync(path.join(os.tmpdir(), "wmsco-"));
+    try {
+      const prod = `${d}/wms/customers/c/products`;
+      nfs.mkdirSync(`${prod}/real`, { recursive: true });
+      nfs.writeFileSync(`${prod}/real/r.json`, "{}");
+      nfs.writeFileSync(`${d}/target.json`, "{}");
+      nfs.symlinkSync(`${prod}/real`, `${prod}/linkdir`);
+      nfs.symlinkSync(`${d}/target.json`, `${prod}/linkfile.json`);
+      nfs.symlinkSync(`${d}/missing.json`, `${prod}/broken.json`);
+      nfs.symlinkSync(`${d}/wms/customers/c`, `${d}/wms/customers/cl`);
+      const names = listProducts(openCheckout(nodeFs, d), "wms", "c").map((p) => p.name);
+      expect(names).toEqual(["linkfile", "real/r"]);
+      expect(listCustomers(openCheckout(nodeFs, d), "wms")).toEqual(["c", "cl"]);
+    } finally {
+      nfs.rmSync(d, { recursive: true, force: true });
+    }
   });
 });
