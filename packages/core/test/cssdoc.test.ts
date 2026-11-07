@@ -28,6 +28,13 @@ describe("round trip", () => {
 });
 
 describe("parseCssDoc", () => {
+  it("class names may contain non-ASCII characters (CSS identifiers allow them; WildFire.css uses ×)", () => {
+    const d = parseCssDoc(".WildFire_1×10−8 { fill: red; }\n.ä { fill: blue; }\n");
+    expect(d.rules.map((r) => r.className)).toEqual(["WildFire_1×10−8", "ä"]);
+    const r = ok(applyCssEdits(".WildFire_1×10−8 { fill: red; }\n", [{ op: "setDecl", className: "WildFire_1×10−8", prop: "fill", value: "blue" }]));
+    expect(r.text).toBe(".WildFire_1×10−8 { fill: blue; }\n");
+  });
+
   it("reports rules, className and decls", () => {
     const d = parseCssDoc("/* c */\n.a { fill: red; stroke: none !important }\n.b, .c { fill: blue }\nsvg { }\n");
     expect(d.issues).toEqual([]);

@@ -11,8 +11,9 @@ export type CssEdit =
   | { op: "addRule"; className: string; decls: Record<string, string> }
   | { op: "removeRule"; className: string };
 
-const CLASS_SELECTOR = /^\.(-?[A-Za-z_][\w-]*)$/;
-const CLASS_NAME = /^-?[A-Za-z_][\w-]*$/;
+// CSS identifiers: ASCII letters, digits, "_", "-" and any non-ASCII code point (escapes not supported).
+const CLASS_SELECTOR = /^\.(-?[A-Za-z_\u0080-\u{10FFFF}][\w\u0080-\u{10FFFF}-]*)$/u;
+const CLASS_NAME = /^-?[A-Za-z_\u0080-\u{10FFFF}][\w\u0080-\u{10FFFF}-]*$/u;
 const PROP_NAME = /^-?[A-Za-z_][\w-]*$/;
 
 /** parse never reads files or source maps. */
