@@ -1,4 +1,4 @@
-// @wms-editor/core/node: the Node.js-only part of core (it imports node:fs). The main entry
+// @tessera/core/node: the Node.js-only part of core (it imports node:fs). The main entry
 // (src/index.ts) is browser-safe and never imports this file. Consumed as TypeScript source for
 // now; a build step (emitting JS and .d.ts) is a phase-2 concern.
 import * as nodeFsApi from "node:fs";

@@ -1,8 +1,8 @@
 {
-  "name": "wms-editor",
+  "name": "tessera",
   "private": true,
   "workspaces": ["packages/*"],
   "scripts": {
-    "test": "npm test -w @wms-editor/core"
+    "test": "npm test -w @tessera/core"
   }
 }
