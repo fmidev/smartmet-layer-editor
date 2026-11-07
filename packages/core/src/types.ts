@@ -31,6 +31,8 @@ export type IssueCode =
   | "path-rejected"
   | "style-qid-unmatched"
   | "style-aborted"
+  // the checkout index
+  | "index-failed"
   // colour scales
   | "scale-inverted"
   | "scale-gap"

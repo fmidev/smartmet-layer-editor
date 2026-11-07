@@ -1,4 +1,4 @@
-import type { IssueCode } from "../types.js";
+import type { Issue, IssueCode } from "../types.js";
 import type { RNode } from "../resolve/rnode.js";
 import { listCustomers, listLayerFiles, listProducts, listResourceFiles, type Checkout, type ProductRef } from "../tree/tree.js";
 import { createUsageBuilder, type UsageIndex } from "../usage/usage.js";
@@ -13,6 +13,8 @@ export interface ProductProblems {
   warnings: number;
   infos: number;
   codes: Partial<Record<IssueCode, number>>;
+  /** set when indexing the product threw (counted as one "index-failed" error) */
+  failure?: string;
 }
 
 export interface CheckoutIndex {
@@ -43,7 +45,9 @@ function searchedValues(trees: RNode[]): [string, string][] {
 
 /**
  * One pass over the checkout: usage (createUsageBuilder), search data and validation counts per
- * product. Awaits `pause` after every `batch` products (default 10) so a server can stay responsive.
+ * product, then the duplicate groups (every data file hashed). Awaits `pause` after every `batch`
+ * products or files (default 10) so a server can stay responsive. A product whose indexing throws
+ * is recorded as failed (ProductProblems.failure) and the build goes on.
  */
 export async function buildCheckoutIndex(
   co: Checkout,
@@ -73,23 +77,32 @@ export async function buildCheckoutIndex(
   let done = 0;
   for (const { root, products } of lists) {
     for (const p of products) {
-      const { roots, layerNames } = builder.addProduct(p);
-
-      const label = `${root}/${p.customer}/${p.name}`;
-      const seen = new Set<string>();
-      const add = (field: SearchHit["field"], value: string) => {
-        const key = `${field}\0${value}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        hits.push({ kind: "product", root, customer: p.customer, file: p.file, label, field, value });
-      };
-      add("customer", p.customer);
-      add("path", p.name);
-      for (const n of layerNames) add("layerName", n);
-      for (const [member, value] of searchedValues(roots)) add(member as SearchHit["field"], value);
-
       const pp: ProductProblems = { product: p, errors: 0, warnings: 0, infos: 0, codes: {} };
-      for (const i of validateProduct(co, p)) {
+      let issues: Issue[];
+      try {
+        const { roots, layerNames } = builder.addProduct(p);
+
+        const label = `${root}/${p.customer}/${p.name}`;
+        const seen = new Set<string>();
+        const add = (field: SearchHit["field"], value: string) => {
+          const key = `${field}\0${value}`;
+          if (seen.has(key)) return;
+          seen.add(key);
+          hits.push({ kind: "product", root, customer: p.customer, file: p.file, label, field, value });
+        };
+        add("customer", p.customer);
+        add("path", p.name);
+        for (const n of layerNames) add("layerName", n);
+        for (const [member, value] of searchedValues(roots)) add(member as SearchHit["field"], value);
+
+        issues = validateProduct(co, p);
+      } catch (err) {
+        // One product must not take the whole index down: record it and go on.
+        const message = `Indexing this product failed: ${err instanceof Error ? err.message : String(err)}`;
+        issues = [{ severity: "error", code: "index-failed", message, file: p.file }];
+        pp.failure = message;
+      }
+      for (const i of issues) {
         if (i.severity === "error") pp.errors++;
         else if (i.severity === "warning") pp.warnings++;
         else pp.infos++;
@@ -104,6 +117,9 @@ export async function buildCheckoutIndex(
       if (done % batch === 0) await opts.pause?.();
     }
   }
+
+  // Duplicate groups are part of the index, so no request hashes the checkout later.
+  await builder.hashAll({ pause: opts.pause, batch });
 
   return {
     usage: builder.finish(),

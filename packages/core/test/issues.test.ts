@@ -42,6 +42,7 @@ describe("IssueCode", () => {
     "path-rejected": true,
     "style-qid-unmatched": true,
     "style-aborted": true,
+    "index-failed": true,
     "scale-inverted": true,
     "scale-gap": true,
     "scale-overlap": true,

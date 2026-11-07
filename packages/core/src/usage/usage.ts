@@ -21,7 +21,8 @@ export interface UsageIndex {
  * One pass over every product of every root: the include graph is recorded while the product is
  * resolved as the server does (expandWmsLayers for wms, every variant; resolveProduct otherwise),
  * and every `css` string of the resolved trees is resolved like Plugin::getStyle ("/layers/").
- * Hashes (SHA-256, pure JavaScript: see sha256Hex) and duplicate groups are computed on first use.
+ * Hashes (SHA-256, pure JavaScript: see sha256Hex) and duplicate groups are computed on first use,
+ * or up front with UsageBuilder.hashAll.
  *
  * Files are hashed from `Fs.readBytes` when the Fs has it (the exact bytes); otherwise from the
  * UTF-8 encoding of `Fs.readText`, which equals the bytes for any file it can read (readText
@@ -44,6 +45,8 @@ export interface ProductResolution {
 export interface UsageBuilder {
   /** Resolve the product like the server, record its includes and `css` files, return the trees. */
   addProduct(p: ProductRef): ProductResolution;
+  /** Hashes every data file and groups the duplicates now, awaiting `pause` after every `batch` files. */
+  hashAll(opts?: { pause?: () => Promise<void>; batch?: number }): Promise<void>;
   finish(): UsageIndex;
 }
 
@@ -86,30 +89,52 @@ export function createUsageBuilder(co: Checkout): UsageBuilder {
   const hash = (file: string) => {
     const f = normPath(file);
     if (!hashes.has(f)) {
-      const bytes = readBytes(co.fs, f);
+      let bytes: Uint8Array | undefined;
+      try {
+        bytes = readBytes(co.fs, f);
+      } catch {
+        bytes = undefined; // an unreadable file has no hash
+      }
       hashes.set(f, bytes === undefined ? undefined : sha256Hex(bytes));
     }
     return hashes.get(f);
   };
 
+  const groups = (files: string[]): string[][] => {
+    const byHash = new Map<string, string[]>();
+    for (const f of files) {
+      const h = hashes.get(normPath(f));
+      if (h === undefined) continue;
+      const g = byHash.get(h);
+      if (g === undefined) byHash.set(h, [f]);
+      else g.push(f);
+    }
+    return [...byHash.values()]
+      .filter((g) => g.length >= 2)
+      .map((g) => g.sort(compareBytes))
+      .sort((a, b) => compareBytes(a[0], b[0]));
+  };
+  const allDataFiles = () => co.roots.flatMap((root) => dataFiles(co, rootDir(co, root)));
+
   let dups: string[][] | undefined;
   const duplicates = () => {
     if (dups === undefined) {
-      const byHash = new Map<string, string[]>();
-      for (const root of co.roots)
-        for (const f of dataFiles(co, rootDir(co, root))) {
-          const h = hash(f);
-          if (h === undefined) continue;
-          const g = byHash.get(h);
-          if (g === undefined) byHash.set(h, [f]);
-          else g.push(f);
-        }
-      dups = [...byHash.values()]
-        .filter((g) => g.length >= 2)
-        .map((g) => g.sort(compareBytes))
-        .sort((a, b) => compareBytes(a[0], b[0]));
+      const files = allDataFiles();
+      for (const f of files) hash(f);
+      dups = groups(files);
     }
     return dups.map((g) => [...g]);
+  };
+
+  const hashAll = async (opts: { pause?: () => Promise<void>; batch?: number } = {}) => {
+    const batch = Math.max(1, opts.batch ?? 10);
+    const files = allDataFiles();
+    let n = 0;
+    for (const f of files) {
+      hash(f);
+      if (++n % batch === 0) await opts.pause?.();
+    }
+    dups = groups(files);
   };
 
   const finish = (): UsageIndex => ({
@@ -118,7 +143,7 @@ export function createUsageBuilder(co: Checkout): UsageBuilder {
     hash,
   });
 
-  return { addProduct, finish };
+  return { addProduct, hashAll, finish };
 }
 
 function readBytes(fs: Fs, file: string): Uint8Array | undefined {
