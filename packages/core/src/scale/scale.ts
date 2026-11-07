@@ -5,6 +5,7 @@ import { resolveFilePath } from "../resolve/lookup.js";
 import { sortedKeys, toJson, type RNode, type RObject } from "../resolve/rnode.js";
 import { rootDir, type Checkout, type RootKind } from "../tree/tree.js";
 import { dedupeIssues, issueAt } from "../util/issues.js";
+import { asString, fmiToString } from "../util/strings.js";
 
 export interface Band {
   qid?: string;
@@ -117,16 +118,6 @@ function formatAutoValue(pattern: string, value: number): string {
 
 const isObj = (n: RNode | undefined): n is RObject => n?.kind === "object";
 
-/** jsoncpp asString for the scalar types it accepts; undefined where it would throw. */
-function asString(n: RNode | undefined): string | undefined {
-  if (n?.kind !== "scalar") return undefined;
-  const v = n.value;
-  if (v === null) return "";
-  if (typeof v === "string") return v;
-  if (typeof v === "boolean") return v ? "true" : "false";
-  return Number.isInteger(v) ? String(v) : formatFmtDouble(v);
-}
-
 /** jsoncpp asDouble: null → 0, bool → 0/1; undefined where it would throw. */
 function asDouble(n: RNode | undefined): number | undefined {
   if (n?.kind !== "scalar") return undefined;
@@ -136,14 +127,17 @@ function asDouble(n: RNode | undefined): number | undefined {
   return typeof v === "number" ? v : undefined;
 }
 
-/** Attributes::init: scalars become strings, null is skipped. */
+/**
+ * Attributes::init: scalars become strings, null is skipped. Integers Fmi::to_string(int), reals
+ * Fmi::to_string(double) ("%g"), strings and booleans asString.
+ */
 function readAttributes(n: RNode | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   if (!isObj(n)) return out;
   for (const k of sortedKeys(n)) {
     const c = n.entries.get(k)!;
     if (c.kind !== "scalar" || c.value === null) continue;
-    out[k] = asString(c)!;
+    out[k] = typeof c.value === "number" && !Number.isInteger(c.value) ? fmiToString(c.value) : asString(c)!;
   }
   return out;
 }

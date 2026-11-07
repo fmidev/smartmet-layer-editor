@@ -8,7 +8,8 @@ import { checkScale, readScale } from "../scale/scale.js";
 import { rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { compareBytes } from "../util/compare.js";
 import { dedupeIssuesByLocation, issueAt, withLines } from "../util/issues.js";
-import { asString, expandWmsLayers } from "../variants/variants.js";
+import { asString } from "../util/strings.js";
+import { expandWmsLayers } from "../variants/variants.js";
 
 /**
  * Everything wrong with one product: the resolution issues (resolveProduct stage 5, or

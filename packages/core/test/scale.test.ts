@@ -75,6 +75,18 @@ function scaleOf(layer: Record<string, JsonValue>, extra: Record<string, string 
 const codes = (s: Scale) => checkScale(s, s.cssDoc).map((i) => i.code).sort();
 
 describe("readScale", () => {
+  it("a numeric qid is jsoncpp asString (%.17g); numeric attributes are Fmi::to_string (%g)", () => {
+    // collect_qids rejects a non-string qid in a product, so the layer is built directly.
+    const { co } = layerOf({ layer_type: "map" });
+    const layer = fromJson(
+      { layer_type: "isoband", isobands: [{ qid: 0.1, lolimit: 0, hilimit: 1, attributes: { "stroke-width": 0.1, opacity: 0.123456789, x: 2 } }] },
+      { file: PF, path: [] },
+    );
+    const s = readScale(co, "wms", "fmi", layer)!;
+    expect(s.bands[0].qid).toBe("0,10000000000000001");
+    expect(s.bands[0].attributes).toEqual({ "stroke-width": "0.1", opacity: "0.123457", x: "2" });
+  });
+
   it("returns undefined for other layer types", () => {
     const { co, layer } = layerOf({ layer_type: "map" });
     expect(readScale(co, "wms", "fmi", layer)).toBeUndefined();

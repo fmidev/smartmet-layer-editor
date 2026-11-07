@@ -3,6 +3,7 @@ import { compareBytes } from "../util/compare.js";
 import { layersDir, rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { dereference, loadJsonFile, preprocess, type PreprocessContext } from "../resolve/preprocess.js";
 import { dedupeIssues, withLines } from "../util/issues.js";
+import { asString } from "../util/strings.js";
 import { cloneNode, toJson, type RNode, type RObject } from "../resolve/rnode.js";
 import { asciiLower, collectQids, expand, replaceReferences, splitPath, type SubstituteOptions, type Substitutions } from "../resolve/substitute.js";
 
@@ -183,24 +184,6 @@ function expandVariant(raw: RNode, v: RNode, index: number, file: string, ctx: P
   expand(root, subs, origin, issues, opts);
   result.root = root;
   return finish();
-}
-
-/**
- * Json::Value::asString(): null or absent → "", strings as is, booleans "true"/"false", numbers
- * formatted; undefined where jsoncpp throws (array, object). jsoncpp keeps integers and reals
- * apart, JSON.parse does not: an integral number is printed as an integer ("3", where a real
- * 3.0 would give "3.0"), other numbers with 17 significant digits and trailing zeros removed
- * ("%.17g" as jsoncpp's valueToString; exponent notation may differ in form).
- */
-export function asString(n: RNode | undefined): string | undefined {
-  if (n === undefined) return "";
-  if (n.kind !== "scalar") return undefined;
-  const v = n.value;
-  if (v === null) return "";
-  if (typeof v === "string") return v;
-  if (typeof v === "boolean") return v ? "true" : "false";
-  if (Number.isInteger(v)) return String(v);
-  return v.toPrecision(17).replace(/(\.\d*?)0+(?=$|e)/, "$1").replace(/\.(?=$|e)/, ".0");
 }
 
 /**
