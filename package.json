@@ -8,7 +8,8 @@
     "build": "npm run build -w @tessera/core && npm run build -w @tessera/server && npm run build -w @tessera/ui",
     "start": "node packages/server/dist/cli.js",
     "test": "npm test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test:checkout": "npm run test:checkout -w @tessera/core && npm run test:checkout -w @tessera/server"
   },
   "bin": {
     "tessera": "packages/server/dist/cli.js"
