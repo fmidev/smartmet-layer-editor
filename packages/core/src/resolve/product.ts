@@ -26,7 +26,7 @@ export function resolveProduct(
 ): ResolvedProduct {
   const stage = opts.stage ?? 5;
   const found: Issue[] = [];
-  const done = (root?: RNode): ResolvedProduct => ({ product: p, root, issues: dedupe(found) });
+  const done = (root?: RNode): ResolvedProduct => ({ product: p, root, issues: dedupeIssues(found) });
 
   let root = loadJsonFile(co.fs, p.file, found);
   if (root === undefined || stage === 1) return done(root);
@@ -86,7 +86,7 @@ function decodeQuoted(v: string): string {
 }
 
 /** The same issue can be seen at stages 2 and 5 (collect_qids runs in both). */
-function dedupe(issues: Issue[]): Issue[] {
+export function dedupeIssues(issues: Issue[]): Issue[] {
   const seen = new Set<string>();
   return issues.filter((i) => {
     const k = JSON.stringify([i.code, i.severity, i.file, i.path, i.message]);

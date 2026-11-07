@@ -12,6 +12,14 @@ export type Substitutions = Map<string, JsonValue>;
 export interface SubstituteOptions {
   /** theCaseIsInsensitive; defaults to true as in spine Json.h. Plugin stage 5 passes false. */
   caseInsensitive?: boolean;
+  /** Origin for the issues and stored nodes of one key; defaults to the `origin` argument. */
+  keyOrigin?: (key: string) => Origin;
+  /**
+   * Called just before a key's value is stored, with the qid it addresses (undefined for a
+   * top-level key), the object it is stored into and the path below that object (lower-cased
+   * when case-insensitive), as store_value receives them.
+   */
+  onStore?: (key: string, qid: string | undefined, target: RNode, path: string) => void;
 }
 
 /** Fmi::ascii_tolower: only A–Z are lower-cased. */
@@ -76,12 +84,12 @@ export function replaceReferences(
   issues: Issue[],
   opts: SubstituteOptions = {},
 ): void {
-  replaceFromJsonMap(n, subs, origin, issues, opts.caseInsensitive ?? true, true);
+  replaceFromJsonMap(n, subs, origin, issues, opts, true);
 }
 
 /** Apply the substitutions whose values are not json: or ref: references. */
 export function expand(n: RNode, subs: Substitutions, origin: Origin, issues: Issue[], opts: SubstituteOptions = {}): void {
-  replaceFromJsonMap(n, subs, origin, issues, opts.caseInsensitive ?? true, false);
+  replaceFromJsonMap(n, subs, origin, issues, opts, false);
 }
 
 /** extract_qid: the part until the first dot. */
@@ -95,14 +103,16 @@ function replaceFromJsonMap(
   subs: Substitutions,
   origin: Origin,
   issues: Issue[],
-  caseInsensitive: boolean,
+  opts: SubstituteOptions,
   references: boolean,
 ): void {
+  const caseInsensitive = opts.caseInsensitive ?? true;
   const qids = collectQids(root, issues, caseInsensitive);
-  const where = { file: origin.file, path: [...origin.path] };
   for (const key of [...subs.keys()].sort(compareBytes)) {
     const value = subs.get(key)!;
     if (isReference(value) !== references) continue;
+    const keyOrigin = opts.keyOrigin?.(key) ?? origin;
+    const where = { file: keyOrigin.file, path: [...keyOrigin.path] };
     const name = caseInsensitive ? asciiLower(key) : key;
     const qid = extractQid(name);
     let target: RNode = root;
@@ -121,7 +131,8 @@ function replaceFromJsonMap(
       target = q;
       path = name.slice(qid.length + 1);
     }
-    if (!storeValue(target, path, value, origin)) {
+    opts.onStore?.(key, q === undefined ? undefined : qid, target, path);
+    if (!storeValue(target, path, value, keyOrigin)) {
       issues.push({
         severity: "error",
         code: "subst-not-object",
