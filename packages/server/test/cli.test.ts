@@ -46,6 +46,19 @@ describe("tessera CLI", () => {
     expect(r2.status).toBe(2);
   });
 
+  it("rejects a bad --port", () => {
+    const fx = writeFixture();
+    try {
+      for (const bad of ["65536", "-1", "1e3", "0x50", " 80", "80.0", "", "abc"]) {
+        const r = spawnSync("node", [cli, "--conf", fx.conf, "--no-watch", `--port=${bad}`], { encoding: "utf8" });
+        expect(r.status, bad).toBe(2);
+        expect(r.stderr, bad).toContain(`Invalid --port ${bad}`);
+      }
+    } finally {
+      fx.cleanup();
+    }
+  });
+
   it("rejects a conf without roots", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tessera-empty-"));
     try {

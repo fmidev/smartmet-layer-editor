@@ -111,7 +111,8 @@ describe("securityHook", () => {
       await fetch(`${base}/`, { headers: { origin: "http://evil.example" } }),
       await fetch(`${base}/missing`),
     ]) {
-      expect(r.headers.get("content-security-policy")).toBe("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
+      expect(r.headers.get("content-security-policy")).toBe("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
+      expect(r.headers.get("x-frame-options")).toBe("DENY");
       expect(r.headers.get("x-content-type-options")).toBe("nosniff");
       expect(r.headers.get("referrer-policy")).toBe("no-referrer");
       expect([...r.headers.keys()].filter((k) => k.startsWith("access-control-"))).toEqual([]);

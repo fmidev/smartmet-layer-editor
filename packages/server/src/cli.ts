@@ -35,8 +35,9 @@ function parse() {
 
 const values = parse();
 if (values.conf === undefined) fail(2, `--conf is required. ${USAGE}`);
-const port = Number(values.port);
-if (!Number.isInteger(port) || port < 0 || port > 65535) fail(2, `Invalid --port ${values.port}`);
+// Decimal digits only (Number() would take "1e3", "0x50" or " 80"); 0 picks a free port.
+const port = /^\d+$/.test(values.port) ? Number(values.port) : NaN;
+if (!(port >= 0 && port <= 65535)) fail(2, `Invalid --port ${values.port}; expected 0–65535`);
 
 let conf: string;
 try {
