@@ -93,9 +93,9 @@ describe("resolveFilePath", () => {
   });
   it("attack names: no file, nothing tested past the throw", () => {
     const { fs } = fixture({});
-    expect(resolveFilePath(fs, R, "..", "/layers/", "a.css")).toEqual({ file: undefined, tested: [] });
-    expect(resolveFilePath(fs, R, "fmi", "/layers/", "x/../a.css")).toEqual({ file: undefined, tested: [] });
-    expect(resolveFilePath(fs, R, "fmi", "/layers/", "/../a.css")).toEqual({ file: undefined, tested: [] });
+    expect(resolveFilePath(fs, R, "..", "/layers/", "a.css")).toEqual({ file: undefined, tested: [], rejected: true });
+    expect(resolveFilePath(fs, R, "fmi", "/layers/", "x/../a.css")).toEqual({ file: undefined, tested: [], rejected: true });
+    expect(resolveFilePath(fs, R, "fmi", "/layers/", "/../a.css")).toEqual({ file: undefined, tested: [], rejected: true });
     // customer is unused for absolute names
     expect(resolveFilePath(fs, R, "..", "/layers/", "/a.css").tested[0]).toBe(`${R}/a.css`);
   });
@@ -139,7 +139,7 @@ describe("resolveSvgPath", () => {
   });
   it("attack names yield no file", () => {
     const { fs } = fixture({});
-    expect(resolveSvgPath(fs, R, "fmi", "/symbols/", "../s")).toEqual({ file: undefined, tested: [] });
+    expect(resolveSvgPath(fs, R, "fmi", "/symbols/", "../s")).toEqual({ file: undefined, tested: [], rejected: true });
   });
   it("file has repeated slashes collapsed, tested is exact", () => {
     const { fs } = fixture({ "wms/resources/symbols/s.svg": "" });

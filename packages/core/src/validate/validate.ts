@@ -65,7 +65,7 @@ interface Ctx {
   /** resolved CSS by setting value: the file and its parsed document, when found */
   css: Map<string, CssEntry>;
   /** resolveSvgPath results by subDir + NUL + name: the product's customer and root are fixed */
-  svg: Map<string, boolean>;
+  svg: Map<string, "ok" | "missing" | "rejected">;
   /** ids defined in the product (see definedIds) */
   ids: Set<string>;
   /** names of `defs.symbols` / `defs.patterns`: State::getSymbol / getPattern use them first */
@@ -76,6 +76,7 @@ interface Ctx {
 /** A resolved `css` setting: its file, parsed document and the issues of reading and parsing it. */
 interface CssEntry {
   file?: string;
+  rejected?: true;
   doc?: CssDoc;
   issues: Issue[];
 }
@@ -122,22 +123,27 @@ function checkCss(ctx: Ctx, cssNode: RNode | undefined): void {
   const css = str(cssNode);
   if (cssNode === undefined || css === undefined || css === "" || ctx.p.customer === "") return;
   const found = resolveCss(ctx, css);
-  if (found.file === undefined) {
+  if (found.rejected) {
+    ctx.issues.push({ severity: "error", code: "path-rejected", message: rejectedMessage(css), ...at(cssNode) });
+  } else if (found.file === undefined) {
     ctx.issues.push({ severity: "error", code: "css-missing", message: `CSS file '${css}' not found`, ...at(cssNode) });
   } else {
     ctx.issues.push(...found.issues);
   }
 }
 
+const rejectedMessage = (name: string) =>
+  `File name '${name}' is rejected by the server (it contains "./" or "..")`;
+
 function resolveCss(ctx: Ctx, css: string): CssEntry {
   let r = ctx.css.get(css);
   if (r === undefined) {
     const { co, p } = ctx;
-    const { file } = resolveFilePath(co.fs, rootDir(co, p.root), p.customer, "/layers/", css);
+    const { file, rejected } = resolveFilePath(co.fs, rootDir(co, p.root), p.customer, "/layers/", css);
     const issues: Issue[] = [];
     const text = file === undefined ? undefined : readTextFile(co.fs, file, issues);
     const doc = text !== undefined ? parseCssDoc(text, file) : undefined;
-    r = { file, ...(doc !== undefined ? { doc } : {}), issues: doc?.issues ?? issues };
+    r = { file, ...(rejected ? { rejected } : {}), ...(doc !== undefined ? { doc } : {}), issues: doc?.issues ?? issues };
     ctx.css.set(css, r);
   }
   return r;
@@ -168,13 +174,16 @@ const normalizeIri = (iri: string) => (iri.startsWith("data:") ? iri : iri.repla
 function lookSvg(ctx: Ctx, n: RNode, subDir: string, name: string, skip: boolean): void {
   if (name === "" || skip) return;
   const key = `${subDir}\0${name}`;
-  let ok = ctx.svg.get(key);
-  if (ok === undefined) {
+  let state = ctx.svg.get(key);
+  if (state === undefined) {
     const { co, p } = ctx;
-    ok = resolveSvgPath(co.fs, rootDir(co, p.root), p.customer, subDir, name).file !== undefined;
-    ctx.svg.set(key, ok);
+    const r = resolveSvgPath(co.fs, rootDir(co, p.root), p.customer, subDir, name);
+    state = r.rejected ? "rejected" : r.file !== undefined ? "ok" : "missing";
+    ctx.svg.set(key, state);
   }
-  if (!ok)
+  if (state === "rejected")
+    ctx.issues.push({ severity: "error", code: "path-rejected", message: rejectedMessage(name), ...at(n) });
+  else if (state === "missing")
     ctx.issues.push({
       severity: "error",
       code: "svg-missing",

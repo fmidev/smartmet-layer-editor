@@ -84,12 +84,12 @@ export function resolveFilePath(
   customer: string,
   subDir: string,
   fileName: string,
-): { file?: string; tested: string[] } {
+): { file?: string; tested: string[]; rejected?: true } {
   const tested: string[] = [];
   try {
     return { file: clean(resolveInto(fs, rootPath, customer, subDir, fileName, tested)), tested };
   } catch (e) {
-    if (e instanceof AttackError) return { file: undefined, tested };
+    if (e instanceof AttackError) return { file: undefined, tested, rejected: true };
     throw e;
   }
 }
@@ -101,7 +101,7 @@ export function resolveSvgPath(
   customer: string,
   subDir: string,
   name: string,
-): { file?: string; tested: string[] } {
+): { file?: string; tested: string[]; rejected?: true } {
   const tested: string[] = [];
   if (customer === "" || name === "") return { file: undefined, tested };
   try {
@@ -109,7 +109,7 @@ export function resolveSvgPath(
     if (file === undefined) file = resolveInto(fs, rootPath, customer, subDir, name, tested);
     return { file: clean(file), tested };
   } catch (e) {
-    if (e instanceof AttackError) return { file: undefined, tested };
+    if (e instanceof AttackError) return { file: undefined, tested, rejected: true };
     throw e;
   }
 }

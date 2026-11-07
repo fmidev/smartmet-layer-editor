@@ -7,13 +7,16 @@
 export type { Issue, IssueCode, JsonPath, JsonValue, Origin, Severity } from "./types.js";
 
 // File access
-export { memFs, type Fs } from "./fs.js";
+export { decodeUtf8, memFs, readTextFile, type Fs } from "./fs.js";
 
 // Checkout layout (spec §3.2 tree)
 export {
   layersDir,
   listCustomers,
+  listLayerFiles,
   listProducts,
+  listResourceFiles,
+  looksValidFilename,
   openCheckout,
   rootDir,
   wmsLayerName,
@@ -23,7 +26,7 @@ export {
 } from "./tree/tree.js";
 
 // Lossless documents and edits (jsondoc, cssdoc)
-export { locatePath, parseJsonDoc, type JsonDoc } from "./jsondoc/parse.js";
+export { locatePath, offsetToLine, parseJsonDoc, type JsonDoc } from "./jsondoc/parse.js";
 export { applyJsonEdits, type EditResult, type JsonEdit } from "./jsondoc/edit.js";
 export { applyCssEdits, parseCssDoc, type CssDoc, type CssEdit, type CssRuleInfo } from "./cssdoc/cssdoc.js";
 

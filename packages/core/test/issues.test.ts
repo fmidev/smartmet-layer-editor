@@ -39,6 +39,7 @@ describe("IssueCode", () => {
     "variant-failed": true,
     "css-missing": true,
     "svg-missing": true,
+    "path-rejected": true,
     "style-qid-unmatched": true,
     "style-aborted": true,
     "scale-inverted": true,

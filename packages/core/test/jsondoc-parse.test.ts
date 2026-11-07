@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { offsetToLine, parseJsonDoc } from "../src/jsondoc/parse.js";
+import { locatePath, offsetToLine, parseJsonDoc } from "../src/jsondoc/parse.js";
 
 describe("parseJsonDoc", () => {
   it("parses line and block comments", () => {
     const d = parseJsonDoc('{ "a": 1, // c\n "b": /* x */ 2 }');
     expect(d.value).toEqual({ a: 1, b: 2 });
     expect(d.issues).toEqual([]);
+  });
+
+  it("a leading BOM is accepted", () => {
+    const text = '\uFEFF{"a":1}';
+    const d = parseJsonDoc(text);
+    expect(d.value).toEqual({ a: 1 });
+    expect(d.issues).toEqual([]);
+    expect(d.tree?.offset).toBe(1);
+    expect(locatePath(d, ["a"])).toMatchObject({ offset: 6, length: 1 });
+    expect(text.slice(6, 7)).toBe("1");
   });
 
   it("accepts tabs", () => {

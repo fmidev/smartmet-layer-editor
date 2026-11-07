@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
 import { openCheckout } from "../src/tree/tree.js";
 import { buildUsageIndex } from "../src/usage/usage.js";
+import { sha256Hex } from "../src/util/sha256.js";
 
 const C = "wms/customers/fmi";
 const P = `/conf/${C}/products`;
@@ -72,6 +73,15 @@ describe("buildUsageIndex", () => {
   it("hash is the sha256 of the file", () => {
     expect(index.hash(`${L}/temp.css`)).toBe(createHash("sha256").update(".a { fill: red; }\n").digest("hex"));
     expect(index.hash(`/conf/missing.css`)).toBeUndefined();
+  });
+
+  it("hash uses the file bytes", () => {
+    const bytes = new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d]);
+    const { fs } = fixture({ [`${C}/layers/bom.json`]: bytes, [`${C}/layers/bad.json`]: new Uint8Array([0x7b, 0xe4]) });
+    const idx = buildUsageIndex(openCheckout(fs, "/conf"));
+    expect(idx.hash(`${L}/bom.json`)).toBe(sha256Hex(bytes));
+    expect(idx.hash(`${L}/bad.json`)).toBeDefined();
+    expect(idx.usedBy(`${L}/bad.json`)).toEqual([]);
   });
 
   it("a file that is not valid UTF-8 is hashed from its exact bytes", () => {

@@ -72,6 +72,22 @@ describe("validateProduct", () => {
     expect(i).toMatchObject({ severity: "error", file: PF, path: ["views", 0, "layers", 0, "css"] });
   });
 
+  it("css name with .. reports path-rejected", () => {
+    const { co, p } = setup({ views: [{ layers: [{ layer_type: "map", css: "../secret.css" }] }] });
+    const issues = validateProduct(co, p);
+    expect(codes(issues)).toEqual(["path-rejected"]);
+    expect(issues[0].message).toContain("'../secret.css'");
+    expect(issues[0].message).toContain('"./" or ".."');
+    expect(issues[0].severity).toBe("error");
+  });
+
+  it("symbol name containing ./ reports path-rejected", () => {
+    const { co, p } = setup({ views: [{ layers: [{ layer_type: "symbol", symbol: "a/./dot" }] }] });
+    const issues = validateProduct(co, p);
+    expect(codes(issues)).toEqual(["path-rejected"]);
+    expect(issues[0].message).toContain("'a/./dot'");
+  });
+
   it("a CSS file that is not valid UTF-8 → file-not-utf8 at the file, not css-missing", () => {
     const { co, p } = setup(
       { views: [{ layers: [{ layer_type: "map", css: "latin1.css" }] }] },

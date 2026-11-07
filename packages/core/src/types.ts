@@ -28,6 +28,7 @@ export type IssueCode =
   // product validation
   | "css-missing"
   | "svg-missing"
+  | "path-rejected"
   | "style-qid-unmatched"
   | "style-aborted"
   // colour scales

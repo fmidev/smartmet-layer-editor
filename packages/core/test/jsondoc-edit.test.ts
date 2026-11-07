@@ -7,6 +7,12 @@ function ok(r: ReturnType<typeof applyJsonEdits>) {
 }
 
 describe("applyJsonEdits", () => {
+  it("a file with a leading BOM round-trips and keeps the BOM", () => {
+    const t = '\uFEFF{"a": 1, "b": 2}';
+    const r = ok(applyJsonEdits(t, [{ op: "set", path: ["b"], value: 3 }]));
+    expect(r.text).toBe('\uFEFF{"a": 1, "b": 3}');
+    expect(ok(applyJsonEdits(t, [{ op: "set", path: ["a"], value: 1 }])).text).toBe(t);
+  });
   it("set to identical value changes nothing", () => {
     const t = '{"a": 1, "b": [1, 2]}';
     const r = ok(applyJsonEdits(t, [{ op: "set", path: ["a"], value: 1 }]));

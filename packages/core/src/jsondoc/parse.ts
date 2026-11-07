@@ -40,8 +40,10 @@ export function parseJsonDoc(text: string, file?: string): JsonDoc {
   const issues: Issue[] = [];
   const withFile = (i: Issue): Issue => (file === undefined ? i : { ...i, file });
 
+  // jsoncpp skips a leading BOM; a space of the same length keeps every offset valid.
+  const src = text.startsWith("\uFEFF") ? " " + text.slice(1) : text;
   const errors: ParseError[] = [];
-  const tree = parseTree(text, errors, { allowTrailingComma: true, disallowComments: false });
+  const tree = parseTree(src, errors, { allowTrailingComma: true, disallowComments: false });
   if (errors.length > 0) {
     for (const e of errors) {
       issues.push(
@@ -58,7 +60,7 @@ export function parseJsonDoc(text: string, file?: string): JsonDoc {
   }
 
   const strict: ParseError[] = [];
-  parseTree(text, strict, { allowTrailingComma: false, disallowComments: false });
+  parseTree(src, strict, { allowTrailingComma: false, disallowComments: false });
   // One document-level warning, pointing at the first trailing comma.
   for (const e of strict) {
     if (e.error !== ParseErrorCode.ValueExpected && e.error !== ParseErrorCode.PropertyNameExpected) continue;

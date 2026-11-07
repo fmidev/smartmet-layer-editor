@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { nodeFs } from "../src/node.js";
 import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
-import { layersDir, listCustomers, listProducts, openCheckout, rootDir, wmsLayerName } from "../src/tree/tree.js";
+import { layersDir, listCustomers, listLayerFiles, listResourceFiles, listProducts, openCheckout, rootDir, wmsLayerName } from "../src/tree/tree.js";
 
 describe("tree", () => {
   const { fs, root } = fixture({
@@ -83,5 +83,30 @@ describe("tree", () => {
     } finally {
       nfs.rmSync(d, { recursive: true, force: true });
     }
+  });
+});
+
+describe("layer and resource listing", () => {
+  const { fs, root } = fixture({
+    "wms/customers/fmi/layers/isobands/b.json": "{}",
+    "wms/customers/fmi/layers/a.css": "",
+    "wms/customers/fmi/layers/isobands/A.json": "{}",
+    "wms/resources/symbols/s.svg": "",
+    "wms/resources/r.json": "{}",
+  });
+  const co = openCheckout(fs, root);
+  it("listLayerFiles lists nested files in byte order", () => {
+    expect(listLayerFiles(co, "wms", "fmi")).toEqual([
+      "/conf/wms/customers/fmi/layers/a.css",
+      "/conf/wms/customers/fmi/layers/isobands/A.json",
+      "/conf/wms/customers/fmi/layers/isobands/b.json",
+    ]);
+    expect(listLayerFiles(co, "wms", "nobody")).toEqual([]);
+  });
+  it("listResourceFiles lists resources", () => {
+    expect(listResourceFiles(co, "wms")).toEqual(["/conf/wms/resources/r.json", "/conf/wms/resources/symbols/s.svg"]);
+  });
+  it("openCheckout rejects relative paths", () => {
+    expect(() => openCheckout(fs, "conf")).toThrow("Checkout path must be absolute");
   });
 });

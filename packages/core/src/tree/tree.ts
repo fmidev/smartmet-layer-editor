@@ -22,6 +22,7 @@ const ROOT_KINDS: RootKind[] = ["wms", "dali", "csection"];
 
 /** The path is normalised once (repeated and trailing slashes removed) so derived paths compare equal. */
 export function openCheckout(fs: Fs, path: string): Checkout {
+  if (!path.startsWith("/")) throw new Error(`Checkout path must be absolute: ${path}`);
   const p = normPath(path).replace(/\/$/, "");
   return { fs, path: p, roots: ROOT_KINDS.filter((r) => fs.isDir(`${p}/${r}`)) };
 }
@@ -42,7 +43,7 @@ export function listCustomers(co: Checkout, root: RootKind): string[] {
 }
 
 /** Port of looks_valid_filename (wms/Config.cpp). */
-function looksValidFilename(name: string): boolean {
+export function looksValidFilename(name: string): boolean {
   return name !== "" && !name.startsWith(".") && !name.endsWith("~") && name.endsWith(".json");
 }
 
@@ -76,4 +77,29 @@ export function listProducts(co: Checkout, root: RootKind, customer?: string): P
     out.push(...mine);
   }
   return out;
+}
+
+/** Every regular file below `dir`, recursive, byte order; directory symlinks are not followed. */
+function listFilesUnder(co: Checkout, dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const e of co.fs.list(d)) {
+      const p = `${d}/${e.name}`;
+      if (e.isDir) {
+        if (!e.isSymlink) walk(p);
+      } else if (co.fs.isFile(p)) out.push(p);
+    }
+  };
+  walk(dir);
+  return out.sort(compareBytes);
+}
+
+/** Absolute paths of every file under customers/<customer>/layers/. */
+export function listLayerFiles(co: Checkout, root: RootKind, customer: string): string[] {
+  return listFilesUnder(co, layersDir(co, root, customer));
+}
+
+/** Absolute paths of every file under <root>/resources/. */
+export function listResourceFiles(co: Checkout, root: RootKind): string[] {
+  return listFilesUnder(co, `${rootDir(co, root)}/resources`);
 }
