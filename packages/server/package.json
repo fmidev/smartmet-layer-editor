@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./dto": {
+      "source": "./src/dto.ts",
+      "default": "./dist/dto.js"
+    }
+  },
   "dependencies": {
     "@fastify/static": "10.1.7",
     "@tessera/core": "0.1.0",

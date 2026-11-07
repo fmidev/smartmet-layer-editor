@@ -1,0 +1,330 @@
+// The read-only HTTP API (GET only) and the mapping of core's results to DTOs. Core reports
+// absolute paths everywhere; every one is made checkout-relative here, and file references that
+// are not below the checkout are dropped rather than sent.
+import * as fs from "node:fs";
+import { Readable } from "node:stream";
+import type { FastifyInstance, FastifyReply } from "fastify";
+import {
+  expandWmsLayers,
+  formatCompactMapped,
+  formatResolved,
+  listCustomers,
+  listLayerFiles,
+  listProducts,
+  listResourceFiles,
+  looksValidFilename,
+  parseJsonDoc,
+  productOutline,
+  readTextFile,
+  resolveProduct,
+  toJson,
+  validateProduct,
+  wmsLayerName,
+  type Checkout,
+  type CheckoutIndex,
+  type Issue,
+  type JsonValue,
+  type OutlineNode,
+  type Origin,
+  type ProductRef,
+  type RNode,
+  type RootKind,
+} from "@tessera/core";
+import type {
+  EventDto,
+  FileDto,
+  IssueDto,
+  LayerDto,
+  OutlineDto,
+  ProblemsDto,
+  ProductDto,
+  ProductEntry,
+  RelPath,
+  ResolvedText,
+  SearchDto,
+  SourceRef,
+  StatusDto,
+  TreeDto,
+} from "./dto.js";
+import { toAbs, toRel } from "./paths.js";
+import type { CheckoutState } from "./state.js";
+
+/** Files larger than this are not sent (FileDto.tooLarge). */
+export const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const PING_MS = 25_000;
+const DEFAULT_SEARCH_LIMIT = 50;
+const MAX_SEARCH_LIMIT = 500;
+
+/** Path and message mapping for one checkout. */
+function mapper(co: Checkout) {
+  const rel = (abs: string): RelPath | undefined => {
+    try {
+      return toRel(co, abs);
+    } catch {
+      return undefined;
+    }
+  };
+  // Messages quote file names (e.g. "File '/…/x.json' is missing"): shown relative.
+  const message = (m: string) => m.split(`${co.path}/`).join("").split(co.path).join(".");
+  const issue = (i: Issue): IssueDto => {
+    const file = i.file === undefined ? undefined : rel(i.file);
+    return {
+      severity: i.severity,
+      code: i.code,
+      message: message(i.message),
+      ...(file !== undefined ? { file } : {}),
+      ...(i.path !== undefined ? { path: i.path } : {}),
+      ...(i.line !== undefined ? { line: i.line } : {}),
+    };
+  };
+  const entry = (p: ProductRef, index: CheckoutIndex | undefined): ProductEntry => {
+    const e: ProductEntry = { file: toRel(co, p.file), name: p.name };
+    if (p.layerName !== undefined) e.layerName = p.layerName;
+    if (index !== undefined) {
+      const pp = index.problemsOf(p.file);
+      e.errors = pp?.errors ?? 0;
+      e.warnings = pp?.warnings ?? 0;
+    }
+    return e;
+  };
+  return { rel, issue, entry };
+}
+
+/** Line lookup for origins, reading each file once (per request). */
+function lineFinder(co: Checkout) {
+  const starts = new Map<string, number[] | undefined>();
+  return (file: string, offset: number): number | undefined => {
+    if (!starts.has(file)) {
+      const text = co.fs.readText(file);
+      let s: number[] | undefined;
+      if (text !== undefined) {
+        s = [];
+        for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) s.push(i);
+      }
+      starts.set(file, s);
+    }
+    const nl = starts.get(file);
+    if (nl === undefined) return undefined;
+    // 1 + the number of newlines before offset (offsetToLine).
+    let lo = 0;
+    let hi = nl.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (nl[mid] < offset) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo + 1;
+  };
+}
+
+/** The product a checkout-relative path names: <root>/customers/<c>/products/…/<name>.json. */
+function productAt(co: Checkout, rel: RelPath, abs: string): ProductRef | undefined {
+  const segs = rel.split("/");
+  if (segs.length < 5 || segs[1] !== "customers" || segs[3] !== "products") return undefined;
+  if (!looksValidFilename(segs[segs.length - 1]) || !co.fs.isFile(abs)) return undefined;
+  const root = segs[0] as RootKind;
+  const customer = segs[2];
+  const name = segs.slice(4).join("/").slice(0, -".json".length);
+  return { root, customer, file: abs, name, ...(root === "wms" ? { layerName: wmsLayerName(customer, name) } : {}) };
+}
+
+function fileKind(rel: RelPath): FileDto["kind"] {
+  const m = /\.([^./]+)$/.exec(rel);
+  const ext = m?.[1].toLowerCase();
+  return ext === "json" || ext === "css" || ext === "svg" ? ext : "other";
+}
+
+export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutState): void {
+  const m = mapper(co);
+
+  /** The absolute path of the `file` query parameter, or a 400 reply. */
+  const fileParam = (query: unknown, reply: FastifyReply): { rel: RelPath; abs: string } | undefined => {
+    const rel = (query as { file?: unknown }).file;
+    const abs = typeof rel === "string" ? toAbs(co, rel) : undefined;
+    if (typeof rel !== "string" || abs === undefined) {
+      void reply.code(400).send({ error: "Bad file parameter" });
+      return undefined;
+    }
+    return { rel, abs };
+  };
+  const notFound = (reply: FastifyReply) => reply.code(404).send({ error: "Not found" });
+
+  app.get("/api/status", async (): Promise<StatusDto> => ({ checkout: co.path, roots: co.roots, index: state.status() }));
+
+  app.get("/api/tree", async (): Promise<TreeDto> => {
+    const index = state.index();
+    const rels = (files: string[]) => files.map((f) => toRel(co, f));
+    return {
+      checkout: co.path,
+      roots: co.roots.map((root) => ({
+        root,
+        resources: rels(listResourceFiles(co, root)),
+        customers: listCustomers(co, root).map((name) => ({
+          name,
+          products: listProducts(co, root, name).map((p) => m.entry(p, index)),
+          layerFiles: rels(listLayerFiles(co, root, name)),
+        })),
+      })),
+    };
+  });
+
+  app.get("/api/product", async (request, reply) => {
+    const f = fileParam(request.query, reply);
+    if (f === undefined) return reply;
+    const p = productAt(co, f.rel, f.abs);
+    if (p === undefined) return notFound(reply);
+
+    const lineOf = lineFinder(co);
+    const source = (o: Origin): SourceRef | undefined => {
+      const file = m.rel(o.file);
+      if (file === undefined) return undefined;
+      const line = o.offset !== undefined ? lineOf(o.file, o.offset) : undefined;
+      return { file, ...(line !== undefined ? { line } : {}), ...(o.via !== undefined ? { via: o.via } : {}) };
+    };
+    // An origin outside the checkout cannot occur with the confined Fs; point at the product then.
+    const productSource: SourceRef = { file: f.rel };
+
+    const layer = (index: number, name: string | undefined, title: JsonValue | undefined, root: RNode | undefined): LayerDto => {
+      const dto: LayerDto = { index, ...(name !== undefined ? { name } : {}), ...(title !== undefined ? { title } : {}), outline: [] };
+      if (root === undefined) return dto;
+      const r = formatResolved(root);
+      const resolved: ResolvedText = { text: r.text, spans: [] };
+      const spanOf = new Map<string, [number, number]>();
+      for (const s of r.spans) {
+        const key = JSON.stringify(s.path);
+        if (!spanOf.has(key)) spanOf.set(key, [s.from, s.to]);
+        const src = source(s.origin);
+        if (src !== undefined) resolved.spans.push({ from: s.from, to: s.to, source: src });
+      }
+      const outline = (n: OutlineNode): OutlineDto => {
+        const span = spanOf.get(JSON.stringify(n.path));
+        return {
+          kind: n.kind,
+          path: n.path,
+          ...(n.layerType !== undefined ? { layerType: n.layerType } : {}),
+          ...(n.tag !== undefined ? { tag: n.tag } : {}),
+          ...(n.qid !== undefined ? { qid: n.qid } : {}),
+          ...(n.parameter !== undefined ? { parameter: n.parameter } : {}),
+          source: source(n.origin) ?? productSource,
+          ...(span !== undefined ? { span } : {}),
+          children: n.children.map(outline),
+        };
+      };
+      dto.resolved = resolved;
+      dto.outline = productOutline(root).map(outline);
+      return dto;
+    };
+
+    let hasVariants = false;
+    const layers: LayerDto[] = [];
+    if (p.root === "wms") {
+      const w = expandWmsLayers(co, p);
+      hasVariants = w.hasVariants;
+      for (const v of w.layers) layers.push(layer(v.index, v.name, v.title, v.root));
+    } else {
+      const r = resolveProduct(co, p);
+      const title = r.root?.kind === "object" ? r.root.entries.get("title") : undefined;
+      layers.push(layer(0, undefined, title === undefined ? undefined : toJson(title), r.root));
+    }
+
+    const issues = validateProduct(co, p);
+    const text = co.fs.readText(p.file);
+    if (text === undefined) {
+      // validateProduct reports an unreadable product file already; make sure the reason is shown.
+      const read: Issue[] = [];
+      readTextFile(co.fs, p.file, read);
+      for (const i of read) if (!issues.some((j) => j.code === i.code && j.file === i.file)) issues.push(i);
+    }
+    const dto: ProductDto = {
+      product: { ...m.entry(p, state.index()), root: p.root, customer: p.customer },
+      raw: text === undefined ? { text: "", sourceLines: [] } : formatCompactMapped(text),
+      hasVariants,
+      layers,
+      issues: issues.map(m.issue),
+    };
+    return dto;
+  });
+
+  app.get("/api/file", async (request, reply) => {
+    const f = fileParam(request.query, reply);
+    if (f === undefined) return reply;
+    if (!co.fs.isFile(f.abs)) return notFound(reply);
+    const dto: FileDto = { file: f.rel, kind: fileKind(f.rel), issues: [] };
+    // Only the size is looked at here; the confined Fs (isFile above) has admitted the path.
+    let size: number;
+    try {
+      size = fs.statSync(f.abs).size;
+    } catch {
+      return notFound(reply);
+    }
+    if (size > MAX_FILE_BYTES) dto.tooLarge = true;
+    else {
+      const issues: Issue[] = [];
+      const text = readTextFile(co.fs, f.abs, issues);
+      if (text !== undefined) {
+        dto.text = text;
+        if (dto.kind === "json") {
+          dto.compact = formatCompactMapped(text);
+          issues.push(...parseJsonDoc(text, f.abs).issues);
+        }
+      }
+      dto.issues = issues.map(m.issue);
+    }
+    const index = state.index();
+    if (index !== undefined) {
+      dto.usedBy = index.usage.usedBy(f.abs).map((p) => m.entry(p, index));
+      const group = index.usage.duplicates().find((g) => g.includes(f.abs)) ?? [];
+      dto.duplicates = group.filter((g) => g !== f.abs).flatMap((g) => m.rel(g) ?? []);
+    }
+    return dto;
+  });
+
+  app.get("/api/search", async (request): Promise<SearchDto> => {
+    const { q, limit } = request.query as { q?: unknown; limit?: unknown };
+    const indexing = state.status().state === "building";
+    const index = state.index();
+    if (index === undefined || typeof q !== "string") return { hits: [], indexing };
+    const n = typeof limit === "string" && /^\d+$/.test(limit) ? Math.min(Math.max(1, Number(limit)), MAX_SEARCH_LIMIT) : DEFAULT_SEARCH_LIMIT;
+    const hits = index.search(q, n).map(({ file, ...h }) => {
+      const r = file === undefined ? undefined : m.rel(file);
+      return { ...h, ...(r !== undefined ? { file: r } : {}) };
+    });
+    return { hits, indexing };
+  });
+
+  app.get("/api/problems", async (): Promise<ProblemsDto> => {
+    const indexing = state.status().state === "building";
+    const index = state.index();
+    const products = (index?.problems() ?? []).map((pp) => ({
+      ...m.entry(pp.product, index),
+      root: pp.product.root,
+      customer: pp.product.customer,
+      infos: pp.infos,
+      codes: pp.codes,
+    }));
+    return { products, indexing };
+  });
+
+  // Server-sent events: one `data:` line per EventDto, a comment ping every 25 s.
+  const streams = new Set<() => void>();
+  app.get("/api/events", (_request, reply) => {
+    const stream = new Readable({ read() {} });
+    const send = (e: EventDto) => void stream.push(`data: ${JSON.stringify(e)}\n\n`);
+    const unsubscribe = state.subscribe(send);
+    const ping = setInterval(() => stream.push(": ping\n\n"), PING_MS);
+    const end = () => {
+      if (!streams.delete(end)) return;
+      clearInterval(ping);
+      unsubscribe();
+      stream.push(null);
+    };
+    streams.add(end);
+    reply.raw.on("close", end);
+    // An opening comment so the response headers go out at once.
+    stream.push(": connected\n\n");
+    return reply.header("content-type", "text/event-stream; charset=utf-8").header("cache-control", "no-cache").send(stream);
+  });
+  app.addHook("preClose", async () => {
+    for (const end of [...streams]) end();
+  });
+}

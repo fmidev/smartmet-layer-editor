@@ -1,0 +1,58 @@
+// The Fastify application: request security, the read-only API over one checkout, and
+// optionally the UI's static files.
+import fastifyStatic from "@fastify/static";
+import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { openCheckout } from "@tessera/core";
+import { registerApi } from "./api.js";
+import { confinedFs } from "./confine.js";
+import { securityHook } from "./security.js";
+import { CheckoutState } from "./state.js";
+
+export interface AppOptions {
+  /** the checkout directory (realpath'd) */
+  conf: string;
+  token: string;
+  /** the port the server listens on (for the Host check) */
+  port: () => number;
+  /** directory of the built UI, served at / */
+  uiDir?: string;
+  /** watch the checkout for changes (default true) */
+  watch?: boolean;
+  /** passed to buildCheckoutIndex (ruling R1); default: yield to the event loop */
+  pause?: () => Promise<void>;
+  debounceMs?: number;
+  /** where server-side errors are reported (default console.error) */
+  log?: (err: unknown) => void;
+}
+
+export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstance; state: CheckoutState }> {
+  const real = fs.realpathSync.native(opts.conf);
+  const co = openCheckout(confinedFs(real), real);
+  const log = opts.log ?? ((err: unknown) => console.error(err));
+
+  const app = Fastify();
+  app.addHook("onRequest", securityHook({ token: opts.token, port: opts.port }));
+  // Error messages can hold absolute paths (Node's fs errors do): log them, never send them.
+  app.setErrorHandler((err: FastifyError, _request, reply) => {
+    const status = err.statusCode !== undefined && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
+    if (status === 500) {
+      log(err);
+      return reply.code(500).send({ error: "Internal error" });
+    }
+    return reply.code(status).send({ error: "Bad request" });
+  });
+
+  const state = new CheckoutState(co, {
+    watch: opts.watch ?? true,
+    log,
+    ...(opts.pause !== undefined ? { pause: opts.pause } : {}),
+    ...(opts.debounceMs !== undefined ? { debounceMs: opts.debounceMs } : {}),
+  });
+  registerApi(app, co, state);
+  if (opts.uiDir !== undefined) await app.register(fastifyStatic, { root: path.resolve(opts.uiDir), prefix: "/" });
+  app.addHook("onClose", async () => state.close());
+  state.start();
+  return { app, state };
+}
