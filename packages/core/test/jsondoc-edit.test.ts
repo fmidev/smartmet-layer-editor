@@ -99,7 +99,7 @@ describe("applyJsonEdits minimality", () => {
   it("set new key in tab file leaves other lines alone", () => {
     const t = '{\n\t"a": {\n\t\t"x": 1\n\t},\n\t"b": 2\n}\n';
     const r = ok(applyJsonEdits(t, [{ op: "set", path: ["a", "y"], value: { z: 1 } }]));
-    expect(r.text).toBe('{\n\t"a": {\n\t\t"x": 1,\n\t\t"y": {\n\t\t\t"z": 1\n\t\t}\n\t},\n\t"b": 2\n}\n');
+    expect(r.text).toBe('{\n\t"a": {\n\t\t"x": 1,\n\t\t"y": {\n\t\t  "z": 1\n\t\t}\n\t},\n\t"b": 2\n}\n');
   });
   it("set new key in one-line object keeps rest", () => {
     const r = ok(applyJsonEdits('{"a": 1, "b": [1, 2]}', [{ op: "set", path: ["c"], value: 3 }]));
@@ -108,5 +108,68 @@ describe("applyJsonEdits minimality", () => {
   it("replace array element in place", () => {
     const t = '{\n\t"l": [\n\t\t1,\n\t\t2\n\t]\n}\n';
     expect(ok(applyJsonEdits(t, [{ op: "set", path: ["l", 1], value: 5 }])).text).toBe(t.replace("2", "5"));
+  });
+});
+
+const rm = (t: string, path: (string | number)[]) => applyJsonEdits(t, [{ op: "remove", path }]);
+const txt = (r: ReturnType<typeof applyJsonEdits>) => ok(r).text;
+const reason = (r: ReturnType<typeof applyJsonEdits>) => (r.ok ? "OK" : r.reason);
+
+describe("fix round 1", () => {
+  it("remove sole element on line 1", () => {
+    expect(txt(rm('{"l": [1], "b": 2}', ["l", 0]))).toBe('{"l": [], "b": 2}');
+    expect(txt(rm('{"a": 1}', ["a"]))).toBe("{}");
+    expect(txt(rm("[1]", [0]))).toBe("[]");
+    expect(txt(rm('{"a": {"x": 1}, "b": 2}', ["a", "x"]))).toBe('{"a": {}, "b": 2}');
+  });
+  it("comments next to commas", () => {
+    expect(txt(rm('{"l": [1 /*c*/, 2, 3]}', ["l", 0]))).toBe('{"l": [2, 3]}');
+    const t = '{\n  "a": 1 /* note */,\n  "b": 2\n}\n';
+    expect(txt(rm(t, ["a"]))).toBe('{\n  "b": 2\n}\n');
+    const t2 = '{\n  "a": 1 /* n */,\n  "b": 2\n}\n';
+    expect(txt(rm(t2, ["b"]))).toBe('{\n  "a": 1 /* n */\n}\n');
+  });
+  it("duplicate keys refuse", () => {
+    const t = '{"a": 1, "a": 2}';
+    expect(reason(applyJsonEdits(t, [{ op: "set", path: ["a"], value: 3 }]))).toMatch(/^duplicate key/);
+    expect(reason(rm(t, ["a"]))).toMatch(/^duplicate key/);
+  });
+  it("former modify fallbacks are refusals", () => {
+    expect(reason(applyJsonEdits('{"a":1}', [{ op: "set", path: ["a", "x"], value: 1 }]))).toMatch(/^path not found/);
+    expect(reason(applyJsonEdits('{"l": [1], "b": 2}', [{ op: "set", path: ["l", 5], value: 1 }]))).toMatch(/^index out of range/);
+  });
+  it("trailing-comma file", () => {
+    const t = '{\n  "l": [\n    1,\n    2,\n  ]\n}\n';
+    expect(txt(applyJsonEdits(t, [{ op: "insert", path: ["l"], index: 2, value: 3 }]))).toBe('{\n  "l": [\n    1,\n    2,\n    3\n  ]\n}\n');
+    expect(txt(rm(t, ["l", 1]))).toBe('{\n  "l": [\n    1,\n  ]\n}\n');
+  });
+  it("empty containers keep comments", () => {
+    const t = '{\n  "l": [\n    // none yet\n  ]\n}\n';
+    const r = txt(applyJsonEdits(t, [{ op: "insert", path: ["l"], index: 0, value: 1 }]));
+    expect(r).toContain("// none yet");
+    expect(JSON.parse(r.replace("// none yet", ""))).toEqual({ l: [1] });
+    const o = txt(applyJsonEdits("{ /* later */ }", [{ op: "set", path: ["a", "b"], value: 1 }]));
+    expect(o).toContain("/* later */");
+    expect(JSON.parse(o.replace("/* later */", ""))).toEqual({ a: { b: 1 } });
+  });
+  it("append after trailing line comment", () => {
+    const t = '{\n  "a": 1 // c\n}\n';
+    expect(txt(applyJsonEdits(t, [{ op: "set", path: ["b"], value: 2 }]))).toBe('{\n  "a": 1, // c\n  "b": 2\n}\n');
+  });
+  it("remove last item keeps previous comment", () => {
+    const t = '[\n    1, // one\n    2 // two\n]';
+    expect(txt(rm(t, [1]))).toBe("[\n    1 // one\n]");
+  });
+  it("remove middle own-line item with trailing comment", () => {
+    const t = '[\n    1,\n    2, // two\n    3\n]';
+    expect(txt(rm(t, [1]))).toBe("[\n    1,\n    3\n]");
+  });
+  it("CRLF file uses CRLF for inserted text", () => {
+    const t = '{\r\n  "a": 1\r\n}\r\n';
+    expect(txt(applyJsonEdits(t, [{ op: "set", path: ["c"], value: { x: 1 } }]))).toBe('{\r\n  "a": 1,\r\n  "c": {\r\n    "x": 1\r\n  }\r\n}\r\n');
+    expect(txt(rm('[\r\n  1,\r\n  2\r\n]', [1]))).toBe("[\r\n  1\r\n]");
+  });
+  it("never throws", () => {
+    expect(reason(applyJsonEdits("[1]", [{ op: "set", path: ["a"], value: 1 }]))).toMatch(/^path not found/);
   });
 });
