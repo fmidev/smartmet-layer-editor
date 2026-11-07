@@ -7,25 +7,42 @@ describe("resolveJsonInclude", () => {
   const L = `${R}/customers/fmi/layers`;
   it("customer layers hit", () => {
     const { fs } = fixture({ "wms/customers/fmi/layers/x.json": "{}", "wms/x.json": "{}" });
-    expect(resolveJsonInclude(fs, R, L, "x.json")).toBe(`${L}/x.json`);
+    expect(resolveJsonInclude(fs, R, L, "x.json").file).toBe(`${L}/x.json`);
   });
   it("fallback to root", () => {
     const { fs } = fixture({ "wms/x.json": "{}" });
-    expect(resolveJsonInclude(fs, R, L, "x.json")).toBe(`${R}/x.json`);
+    expect(resolveJsonInclude(fs, R, L, "x.json").file).toBe(`${R}/x.json`);
   });
   it("resources/layers then resources", () => {
     let { fs } = fixture({ "wms/resources/layers/isobands/t.json": "{}", "wms/resources/isobands/t.json": "{}" });
-    expect(resolveJsonInclude(fs, R, L, "isobands/t.json")).toBe(`${R}/resources/layers/isobands/t.json`);
+    expect(resolveJsonInclude(fs, R, L, "isobands/t.json").file).toBe(`${R}/resources/layers/isobands/t.json`);
     ({ fs } = fixture({ "wms/resources/isobands/t.json": "{}" }));
-    expect(resolveJsonInclude(fs, R, L, "isobands/t.json")).toBe(`${R}/resources/isobands/t.json`);
+    expect(resolveJsonInclude(fs, R, L, "isobands/t.json").file).toBe(`${R}/resources/isobands/t.json`);
   });
   it("absolute skips customer dir", () => {
     const { fs } = fixture({ "wms/customers/fmi/layers/isobands/t.json": "{}", "wms/resources/isobands/t.json": "{}" });
-    expect(resolveJsonInclude(fs, R, L, "/isobands/t.json")).toBe(`${R}/resources/isobands/t.json`);
+    expect(resolveJsonInclude(fs, R, L, "/isobands/t.json").file).toBe(`${R}/resources/isobands/t.json`);
   });
   it("missing", () => {
     const { fs } = fixture({});
-    expect(resolveJsonInclude(fs, R, L, "nope.json")).toBeUndefined();
+    expect(resolveJsonInclude(fs, R, L, "nope.json").file).toBeUndefined();
+  });
+  it("tested lists the server's raw candidates; file has repeated slashes collapsed", () => {
+    const { fs } = fixture({ "wms/resources/isobands/t.json": "{}" });
+    const r = resolveJsonInclude(fs, R, L + "/", "isobands/t.json");
+    expect(r.file).toBe(`${R}/resources/isobands/t.json`);
+    expect(r.tested).toEqual([
+      `${L}//isobands/t.json`,
+      `${R}/isobands/t.json`,
+      `${R}/resources/layers/isobands/t.json`,
+      `${R}/resources/isobands/t.json`,
+    ]);
+    const hit = resolveJsonInclude(fixture({ "wms/customers/fmi/layers/x.json": "{}" }).fs, R, L + "/", "x.json");
+    expect(hit).toEqual({ file: `${L}/x.json`, tested: [`${L}//x.json`] });
+    expect(resolveJsonInclude(fixture({}).fs, R, L, "/nope.json")).toEqual({
+      file: undefined,
+      tested: [`${R}/nope.json`, `${R}/resources/layers/nope.json`, `${R}/resources/nope.json`],
+    });
   });
 });
 

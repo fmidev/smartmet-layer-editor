@@ -2,7 +2,6 @@ import { readTextFile, type Fs } from "../fs.js";
 import type { Issue } from "../types.js";
 import { parseJsonDoc } from "../jsondoc/parse.js";
 import { resolveJsonInclude } from "./lookup.js";
-import { normPath } from "../util/path.js";
 import { dedupeIssues, issueAt } from "../util/issues.js";
 import { cloneNode, fromParsed, sortedKeys, type RNode } from "./rnode.js";
 
@@ -50,10 +49,9 @@ function walkPre(n: RNode, ctx: PreprocessContext, issues: Issue[], chain: strin
   if (n.kind === "scalar") {
     if (typeof n.value !== "string" || !n.value.startsWith("json:")) return n;
     const name = n.value.slice(5);
-    const found = resolveJsonInclude(ctx.fs, ctx.rootPath, ctx.layersPath, name);
-    // The server passes layersPath with a trailing slash, so candidates contain "//"; the
-    // lookup keeps the server's strings, origins and the include chain use the clean path.
-    const file = found === undefined ? undefined : normPath(found);
+    // The server passes layersPath with a trailing slash, so candidates contain "//"; origins
+    // and the include chain use the clean path the lookup returns.
+    const { file } = resolveJsonInclude(ctx.fs, ctx.rootPath, ctx.layersPath, name);
     if (file === undefined) {
       issues.push({ severity: "error", code: "include-missing", message: `Included JSON file '${name}' not found`, ...at(n) });
       return n;

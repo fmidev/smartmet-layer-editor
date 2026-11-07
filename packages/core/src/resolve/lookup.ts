@@ -3,27 +3,32 @@ import { normPath } from "../util/path.js";
 
 const clean = (f: string | undefined) => (f === undefined ? undefined : normPath(f));
 
-/** Port of resolve_json_include (spine/Json.cpp). Returns the first existing candidate. */
+/**
+ * Port of resolve_json_include (spine/Json.cpp): the first existing candidate. Like
+ * resolveFilePath, `tested` lists the server's candidate strings as it builds them (with the
+ * "//" a trailing-slash layers path gives) and `file` is the hit with repeated slashes collapsed.
+ */
 export function resolveJsonInclude(
   fs: Fs,
   rootPath: string,
   layersPath: string,
   name: string,
-): string | undefined {
+): { file?: string; tested: string[] } {
+  const tested: string[] = [];
+  const hit = (f: string) => {
+    tested.push(f);
+    return fs.isFile(f);
+  };
   let filename = name;
   if (filename[0] !== "/") {
     const f = layersPath + "/" + filename;
-    if (fs.isFile(f)) return f;
+    if (hit(f)) return { file: clean(f), tested };
     filename = "/" + filename;
   }
-  for (const c of [
-    rootPath + filename,
-    rootPath + "/resources/layers" + filename,
-    rootPath + "/resources" + filename,
-  ]) {
-    if (fs.isFile(c)) return c;
+  for (const c of [rootPath + filename, rootPath + "/resources/layers" + filename, rootPath + "/resources" + filename]) {
+    if (hit(c)) return { file: clean(c), tested };
   }
-  return undefined;
+  return { file: undefined, tested };
 }
 
 /** check_attack (Plugin.cpp): the server throws on "./" or ".." in a name. */
