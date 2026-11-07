@@ -17,6 +17,7 @@
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:checkout": "vitest run --mode checkout"
   }
 }
