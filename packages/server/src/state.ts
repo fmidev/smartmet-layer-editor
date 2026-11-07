@@ -154,7 +154,12 @@ export class CheckoutState {
    */
   private watchRoot(root: RootKind): void {
     const abs = rootDir(this.co, root);
-    if (this.co.fs.isDir(abs)) this.watchTree(abs, root, false);
+    if (!this.co.fs.isDir(abs)) return; // missing, or pointing out of the checkout
+    try {
+      this.watchTree(fs.realpathSync.native(abs), root, false); // the root itself may point elsewhere within
+    } catch (err) {
+      this.log(err);
+    }
   }
 
   /** Watches `abs` and every real directory below it; with `report`, each file found is a change. */
