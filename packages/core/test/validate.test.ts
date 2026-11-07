@@ -159,6 +159,84 @@ describe("validateProduct", () => {
     expect(svg.find((i) => i.path?.at(-1) === "marker")?.message).toContain("nomarker");
   });
 
+  it("svg-missing for url(#…) attributes of the product and of views", () => {
+    const { co, p } = setup({
+      attributes: { filter: "url(#nofilter)" },
+      views: [{ attributes: { "marker-start": "url(#nomarker)" }, layers: [] }],
+    });
+    const svg = validateProduct(co, p).filter((i) => i.code === "svg-missing");
+    expect(svg.map((i) => i.path)).toEqual([["attributes", "filter"], ["views", 0, "attributes", "marker-start"]]);
+  });
+
+  it("legend symbols: start / end are symbols, css is a style sheet", () => {
+    const { co, p } = setup({
+      views: [
+        {
+          layers: [
+            { layer_type: "legend", symbols: { symbol: "dot", start: "nostart", end: "noend", css: "nolegend.css" } },
+            { layer_type: "legend", symbols: { symbol: "dot", start: "dot", end: "dot", css: "temp.css" } },
+          ],
+        },
+      ],
+    });
+    const issues = validateProduct(co, p);
+    expect(issues.filter((i) => i.code === "svg-missing").map((i) => i.path)).toEqual([
+      ["views", 0, "layers", 0, "symbols", "start"],
+      ["views", 0, "layers", 0, "symbols", "end"],
+    ]);
+    expect(one(issues, "css-missing").path).toEqual(["views", 0, "layers", 0, "symbols", "css"]);
+  });
+
+  it("names already defined in the document are not looked up", () => {
+    const { co, p } = setup({
+      defs: {
+        symbols: { mysym: "data:,<svg/>" },
+        patterns: { mypat: "data:,<svg/>" },
+        layers: [{ tag: "filter", attributes: { id: "myfilter" } }],
+      },
+      views: [
+        {
+          layers: [
+            // defs.symbols / defs.patterns: State::getSymbol / getPattern use them first
+            { layer_type: "symbol", symbol: "mysym" },
+            { layer_type: "frame", pattern: "mypat" },
+            // an id defined in the document: addId fails, nothing is included
+            { layer_type: "map", attributes: { filter: "url(#myfilter)" } },
+            // symbols are compared as the normalised IRI ('/' → '_')
+            { qid: "w_x", layer_type: "symbol", symbol: "w/x" },
+            { layer_type: "symbol", symbol: "y/z" },
+            // url(#…) attributes go to the plugin directly: defs.patterns does not help
+            { layer_type: "map", attributes: { fill: "url(#mypat)" } },
+          ],
+        },
+      ],
+    });
+    const svg = validateProduct(co, p).filter((i) => i.code === "svg-missing");
+    expect(svg.map((i) => i.path)).toEqual([
+      ["views", 0, "layers", 4, "symbol"],
+      ["views", 0, "layers", 5, "attributes", "fill"],
+    ]);
+  });
+
+  it("an id attribute short-circuits a url(#…) lookup", () => {
+    const { co, p } = setup({
+      views: [{ layers: [{ layer_type: "map", attributes: { id: "rect", filter: "url(#rect)" } }] }],
+    });
+    expect(codes(validateProduct(co, p))).not.toContain("svg-missing");
+  });
+
+  it("qid-invalid for an object or array qid when styles are matched", () => {
+    const { co, p } = setup({
+      views: [{ layers: [{ qid: { a: 1 }, layer_type: "map" }, { qid: "b", layer_type: "map" }] }],
+      styles: [{ name: "s", layers: [{ qid: ["x"] }, { qid: "b" }] }],
+    });
+    const bad = validateProduct(co, p).filter((i) => i.code === "qid-invalid" && i.message.includes("style"));
+    expect(bad.map((i) => [i.severity, i.path])).toEqual([
+      ["error", ["views", 0, "layers", 0, "qid"]],
+      ["error", ["styles", 0, "layers", 0, "qid"]],
+    ]);
+  });
+
   it("style-qid-unmatched for a style layer qid not among the view qids", () => {
     const { co, p } = setup({
       views: [{ layers: [{ qid: "a", layer_type: "map", layers: [{ qid: "nested", layer_type: "map" }] }] }],
@@ -223,11 +301,12 @@ describe("validateProduct", () => {
 });
 
 describe("dedupeIssuesByLocation", () => {
-  it("keeps the first issue per (code, file, path); path-less issues also by message", () => {
+  it("keeps the first issue per (code, file, path, message); severity is not in the key", () => {
     const a: Issue = { severity: "error", code: "x", message: "one", file: "f", path: [1] };
-    const b: Issue = { severity: "warning", code: "x", message: "two", file: "f", path: [1] };
+    const a2: Issue = { severity: "warning", code: "x", message: "one", file: "f", path: [1] };
+    const b: Issue = { severity: "error", code: "x", message: "two", file: "f", path: [1] };
     const c: Issue = { severity: "info", code: "u", message: "class a", file: "f.css" };
     const d: Issue = { severity: "info", code: "u", message: "class b", file: "f.css" };
-    expect(dedupeIssuesByLocation([a, b, c, d, c])).toEqual([a, c, d]);
+    expect(dedupeIssuesByLocation([a, a2, b, c, d, c])).toEqual([a, b, c, d]);
   });
 });

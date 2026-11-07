@@ -236,7 +236,14 @@ function readIsoline(n: RObject): Omit<Band, keyof BandColours> {
  * autoqid then autoclass are applied as the server does; every qid gets `.` → `,`. The layer's
  * `css` is resolved like Plugin::getStyle (subDir "/layers/") and read to compute effective colours.
  */
-export function readScale(co: Checkout, root: RootKind, customer: string, layer: RNode): Scale | undefined {
+export function readScale(
+  co: Checkout,
+  root: RootKind,
+  customer: string,
+  layer: RNode,
+  /** optional cache: resolves and parses a `css` value as below (the caller memoises it) */
+  loadCss?: (css: string) => { file?: string; doc?: CssDoc },
+): Scale | undefined {
   if (!isObj(layer)) return undefined;
   const type = asString(layer.entries.get("layer_type"));
   if (type !== "isoband" && type !== "isoline") return undefined;
@@ -245,11 +252,17 @@ export function readScale(co: Checkout, root: RootKind, customer: string, layer:
   const css = layer.entries.get("css");
   if (css?.kind === "scalar" && typeof css.value === "string" && css.value !== "") {
     scale.css = css.value;
-    const { file } = resolveFilePath(co.fs, rootDir(co, root), customer, "/layers/", css.value);
-    if (file !== undefined) {
-      scale.cssFile = file;
-      const text = co.fs.readText(file);
-      if (text !== undefined) scale.cssDoc = parseCssDoc(text, file);
+    if (loadCss !== undefined) {
+      const r = loadCss(css.value);
+      if (r.file !== undefined) scale.cssFile = r.file;
+      if (r.doc !== undefined) scale.cssDoc = r.doc;
+    } else {
+      const { file } = resolveFilePath(co.fs, rootDir(co, root), customer, "/layers/", css.value);
+      if (file !== undefined) {
+        scale.cssFile = file;
+        const text = co.fs.readText(file);
+        if (text !== undefined) scale.cssDoc = parseCssDoc(text, file);
+      }
     }
   }
 

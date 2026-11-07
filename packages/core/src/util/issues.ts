@@ -12,14 +12,15 @@ export function dedupeIssues(issues: Issue[]): Issue[] {
 }
 
 /**
- * Drop issues repeated at the same location: one per (code, file, path), the first kept (the
- * same problem reached through several variants, includes or styles). An issue without a path
- * (e.g. one about a CSS file) has no location to tell it apart, so its message is part of the key.
+ * Drop the same issue reached again (through several variants, includes or styles): one per
+ * (code, file, path, message), the first kept. Severity is not part of the key. The message is,
+ * so distinct problems at one location (two missing class tokens, two styles aborting at one
+ * layer, several unused classes of one CSS file) are all kept.
  */
 export function dedupeIssuesByLocation(issues: Issue[]): Issue[] {
   const seen = new Set<string>();
   return issues.filter((i) => {
-    const k = JSON.stringify([i.code, i.file, i.path ?? { message: i.message }]);
+    const k = JSON.stringify([i.code, i.file, i.path, i.message]);
     if (seen.has(k)) return false;
     seen.add(k);
     return true;

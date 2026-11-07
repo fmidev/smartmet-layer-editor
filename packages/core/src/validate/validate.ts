@@ -14,10 +14,11 @@ import { asString, expandWmsLayers } from "../variants/variants.js";
  * expandWmsLayers for every variant of a wms product), and for every layer found in each resolved
  * root (`views[].layers`, `defs.layers` and each style's `layers`, recursively through nested
  * `layers`): `css-missing` / the CSS file's own issues, the scale checks (readScale + checkScale),
- * and `svg-missing` for the SVG resources the server looks up. For wms products also the style
- * checks of StyleSelection.cpp: `style-qid-unmatched`, `style-aborted`, and a check of every view
- * layer as a style changes it. Issues carry the origin of the offending value and are de-duplicated
- * by (code, file, path).
+ * and `svg-missing` for the SVG resources the server looks up (also in the product's and views'
+ * `attributes`). For wms products also the style checks of StyleSelection.cpp: `qid-invalid`,
+ * `style-qid-unmatched`, `style-aborted`, and a check of every view layer as a style changes it.
+ * Issues carry the origin of the offending value and are de-duplicated by (code, file, path,
+ * message).
  */
 export function validateProduct(co: Checkout, p: ProductRef): Issue[] {
   const issues: Issue[] = [];
@@ -35,9 +36,20 @@ export function validateProduct(co: Checkout, p: ProductRef): Issue[] {
     if (r.root !== undefined) roots.push(r.root);
   }
 
-  const ctx: Ctx = { co, p, issues, css: new Map(), ids: new Set() };
+  const ctx: Ctx = { co, p, issues, css: new Map(), svg: new Map(), ids: new Set(), defSymbols: new Set(), defPatterns: new Set() };
   for (const root of roots) {
     ctx.ids = definedIds(root);
+    const defs = isObj(root) ? root.entries.get("defs") : undefined;
+    const names = (n: RNode | undefined) => new Set(isObj(n) ? n.entries.keys() : []);
+    ctx.defSymbols = names(isObj(defs) ? defs.entries.get("symbols") : undefined);
+    ctx.defPatterns = names(isObj(defs) ? defs.entries.get("patterns") : undefined);
+    // Product::generate and View::generate add the product's and each view's attributes.
+    if (isObj(root)) {
+      checkIriAttributes(ctx, root.entries.get("attributes"));
+      const views = root.entries.get("views");
+      if (views?.kind === "array")
+        for (const v of views.items) if (isObj(v)) checkIriAttributes(ctx, v.entries.get("attributes"));
+    }
     for (const layer of productLayers(root)) checkLayer(ctx, layer);
     if (p.root === "wms") checkStyles(ctx, root);
   }
@@ -50,8 +62,13 @@ interface Ctx {
   issues: Issue[];
   /** resolved CSS by setting value: the file and its parsed document, when found */
   css: Map<string, { file?: string; doc?: CssDoc }>;
+  /** resolveSvgPath results by subDir + NUL + name: the product's customer and root are fixed */
+  svg: Map<string, boolean>;
   /** ids defined in the product (see definedIds) */
   ids: Set<string>;
+  /** names of `defs.symbols` / `defs.patterns`: State::getSymbol / getPattern use them first */
+  defSymbols: Set<string>;
+  defPatterns: Set<string>;
 }
 
 const isObj = (n: RNode | undefined): n is RObject => n?.kind === "object";
@@ -83,22 +100,24 @@ function productLayers(root: RNode): RObject[] {
 
 function checkLayer(ctx: Ctx, layer: RObject): void {
   const { co, p, issues } = ctx;
-  const cssNode = layer.entries.get("css");
-  const css = str(cssNode);
-  // Plugin::getStyle: an empty customer or css means no style sheet; a missing file throws.
-  if (cssNode !== undefined && css !== undefined && css !== "" && p.customer !== "") {
-    const found = resolveCss(ctx, css);
-    if (found.file === undefined) {
-      issues.push({ severity: "error", code: "css-missing", message: `CSS file '${css}' not found`, ...at(cssNode) });
-    } else if (found.doc !== undefined) {
-      issues.push(...found.doc.issues);
-    }
-  }
+  checkCss(ctx, layer.entries.get("css"));
 
-  const scale = readScale(co, p.root, p.customer, layer);
+  const scale = readScale(co, p.root, p.customer, layer, (css) => resolveCss(ctx, css));
   if (scale !== undefined) issues.push(...checkScale(scale, scale.cssDoc));
 
   checkSvg(ctx, layer);
+}
+
+/** Plugin::getStyle: an empty customer or css means no style sheet; a missing file throws. */
+function checkCss(ctx: Ctx, cssNode: RNode | undefined): void {
+  const css = str(cssNode);
+  if (cssNode === undefined || css === undefined || css === "" || ctx.p.customer === "") return;
+  const found = resolveCss(ctx, css);
+  if (found.file === undefined) {
+    ctx.issues.push({ severity: "error", code: "css-missing", message: `CSS file '${css}' not found`, ...at(cssNode) });
+  } else if (found.doc !== undefined) {
+    ctx.issues.push(...found.doc.issues);
+  }
 }
 
 function resolveCss(ctx: Ctx, css: string): { file?: string; doc?: CssDoc } {
@@ -128,45 +147,83 @@ const IRI_ATTRIBUTES: Record<string, string> = {
   radialGradient: "/gradients/",
 };
 
+/** Iri::normalize: '/' → '_' unless the IRI is a data: URL. */
+const normalizeIri = (iri: string) => (iri.startsWith("data:") ? iri : iri.replaceAll("/", "_"));
+
 /**
- * SVG resources of one layer (its own settings, not its nested `layers`):
- * - `symbol` anywhere in the layer outside `attributes` (the layer's own symbol and the `symbol`
- *   of AttributeSelection / LegendSymbols / Station entries) → getSymbol, "/symbols/";
- * - the layer's `pattern` (FrameLayer, IceMapLayer) → getPattern, "/patterns/";
- * - in every `attributes` object, the IRI_ATTRIBUTES whose value is `url(#name[?params])`.
- * The server includes the file only when the name is not already an id in the document
- * (State::addId), so names equal to a qid or an `id` attribute of the product are skipped.
+ * Report `svg-missing` when resolveSvgPath finds nothing. `skip` is true when the server would
+ * not look the file up (the name is already an id in the document, or a defs cache has it).
  */
-function checkSvg(ctx: Ctx, layer: RObject): void {
-  const look = (n: RNode, subDir: string, name: string) => {
-    if (name === "" || ctx.ids.has(name)) return;
+function lookSvg(ctx: Ctx, n: RNode, subDir: string, name: string, skip: boolean): void {
+  if (name === "" || skip) return;
+  const key = `${subDir}\0${name}`;
+  let ok = ctx.svg.get(key);
+  if (ok === undefined) {
     const { co, p } = ctx;
-    if (resolveSvgPath(co.fs, rootDir(co, p.root), p.customer, subDir, name).file !== undefined) return;
+    ok = resolveSvgPath(co.fs, rootDir(co, p.root), p.customer, subDir, name).file !== undefined;
+    ctx.svg.set(key, ok);
+  }
+  if (!ok)
     ctx.issues.push({
       severity: "error",
       code: "svg-missing",
       message: `SVG file '${name}' not found in ${subDir.slice(1, -1)}`,
       ...at(n),
     });
-  };
-  const attributes = (a: RNode) => {
-    if (!isObj(a)) return;
-    for (const [k, v] of a.entries) {
-      const sub = Object.hasOwn(IRI_ATTRIBUTES, k) ? IRI_ATTRIBUTES[k] : undefined;
-      const s = str(v);
-      if (sub === undefined || s === undefined || !s.startsWith("url(#") || !s.endsWith(")")) continue;
-      look(v, sub, s.slice(5, -1).split("?")[0]);
+}
+
+/** getSymbol: State's defs.symbols first; addId compares the normalised IRI. */
+const lookSymbol = (ctx: Ctx, n: RNode, name: string) =>
+  lookSvg(ctx, n, "/symbols/", name, ctx.defSymbols.has(name) || ctx.ids.has(normalizeIri(name)));
+
+/**
+ * State::addAttributes: the IRI_ATTRIBUTES whose value is `url(#name[?params])`. These go to the
+ * plugin directly (no defs cache); addId(name) skips names already used as ids.
+ */
+function checkIriAttributes(ctx: Ctx, a: RNode | undefined): void {
+  if (!isObj(a)) return;
+  for (const [k, v] of a.entries) {
+    const sub = Object.hasOwn(IRI_ATTRIBUTES, k) ? IRI_ATTRIBUTES[k] : undefined;
+    const s = str(v);
+    if (sub === undefined || s === undefined || !s.startsWith("url(#") || !s.endsWith(")")) continue;
+    const name = s.slice(5, -1).split("?")[0];
+    lookSvg(ctx, v, sub, name, ctx.ids.has(name));
+  }
+}
+
+/**
+ * SVG resources of one layer (its own settings, not its nested `layers`):
+ * - `symbol` anywhere in the layer outside `attributes` (the layer's own symbol and the `symbol`
+ *   of AttributeSelection / LegendSymbols / Station entries) → getSymbol, "/symbols/";
+ * - for a legend layer, `symbols.start` / `symbols.end` (getSymbol) and `symbols.css` (getStyle);
+ * - the layer's `pattern` (FrameLayer, IceMapLayer) → State::getPattern, "/patterns/";
+ * - in every `attributes` object, the url(#…) IRI attributes (checkIriAttributes).
+ * The server includes a file only when the name is not already an id in the document
+ * (State::addId), so names equal to a qid or an `id` attribute of the product are skipped.
+ */
+function checkSvg(ctx: Ctx, layer: RObject): void {
+  if (str(layer.entries.get("layer_type")) === "legend") {
+    const symbols = layer.entries.get("symbols");
+    if (isObj(symbols)) {
+      for (const k of ["start", "end"]) {
+        const v = symbols.entries.get(k);
+        const s = str(v);
+        if (v !== undefined && s !== undefined) lookSymbol(ctx, v, s);
+      }
+      checkCss(ctx, symbols.entries.get("css"));
     }
-  };
+  }
   const walk = (n: RNode, top: boolean) => {
     if (n.kind === "array") {
       for (const x of n.items) walk(x, false);
     } else if (n.kind === "object") {
       for (const [k, v] of n.entries) {
         if (top && k === "layers") continue;
-        if (k === "attributes") attributes(v);
-        else if (k === "symbol" && str(v) !== undefined) look(v, "/symbols/", str(v)!);
-        else if (top && k === "pattern" && str(v) !== undefined) look(v, "/patterns/", str(v)!);
+        const s = str(v);
+        if (k === "attributes") checkIriAttributes(ctx, v);
+        else if (k === "symbol" && s !== undefined) lookSymbol(ctx, v, s);
+        else if (top && k === "pattern" && s !== undefined)
+          lookSvg(ctx, v, "/patterns/", s, ctx.defPatterns.has(s) || ctx.ids.has(s));
         else walk(v, false);
       }
     }
@@ -190,11 +247,22 @@ function definedIds(root: RNode): Set<string> {
   return ids;
 }
 
-/** getKey (StyleSelection.cpp): qid.asString(), "" when absent or null (or where asString throws). */
-function styleKey(layer: RObject): string {
+/**
+ * getKey (StyleSelection.cpp): qid.asString(), "" when absent or null. An object or array qid
+ * makes asString throw, so the server fails to apply the style: `qid-invalid`, treated as "".
+ */
+function styleKey(ctx: Ctx, layer: RObject): string {
   const q = layer.entries.get("qid");
   if (q === undefined || (q.kind === "scalar" && q.value === null)) return "";
-  return asString(q) ?? "";
+  const key = asString(q);
+  if (key === undefined)
+    ctx.issues.push({
+      severity: "error",
+      code: "qid-invalid",
+      message: "The qid must be a string, number or boolean: the server throws when it applies a style to this product",
+      ...at(q),
+    });
+  return key ?? "";
 }
 
 /**
@@ -205,10 +273,13 @@ function styleKey(layer: RObject): string {
  */
 function checkStyles(ctx: Ctx, root: RNode): void {
   if (!isObj(root)) return;
+  const styles = root.entries.get("styles");
+  // useStyle collects the view layers only for a style that has `layers`.
+  if (styles?.kind !== "array" || !styles.items.some((x) => isObj(x) && x.entries.get("layers")?.kind === "array")) return;
   const viewL = new Map<string, RObject>();
   const addView = (l: RNode) => {
     if (!isObj(l)) return;
-    const key = styleKey(l);
+    const key = styleKey(ctx, l);
     if (key !== "" && !viewL.has(key)) viewL.set(key, l);
     const sub = l.entries.get("layers");
     if (sub?.kind === "array") sub.items.forEach(addView);
@@ -221,8 +292,6 @@ function checkStyles(ctx: Ctx, root: RNode): void {
     }
   const viewKeys = [...viewL.keys()].sort(compareBytes);
 
-  const styles = root.entries.get("styles");
-  if (styles?.kind !== "array") return;
   for (const style of styles.items) {
     if (!isObj(style)) continue;
     const layers = style.entries.get("layers");
@@ -232,7 +301,7 @@ function checkStyles(ctx: Ctx, root: RNode): void {
     const styleL = new Map<string, RObject>();
     for (const l of layers.items) {
       if (!isObj(l)) continue;
-      const key = styleKey(l);
+      const key = styleKey(ctx, l);
       if (key === "") continue;
       if (!styleL.has(key)) styleL.set(key, l);
       if (!viewL.has(key))

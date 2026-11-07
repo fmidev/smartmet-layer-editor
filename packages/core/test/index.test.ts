@@ -17,6 +17,8 @@ function setup() {
       variants: [{ name: "fmi:c1", title: "C1" }, { name: "fmi:c2", title: "C2", "l1.layers": "json:only-variant.json" }],
     },
     [`${C}/products/d.json`]: { views: [{ layers: [{ layer_type: "map", css: "/resources/shared.css" }] }] },
+    [`${C}/products/f.json`]: { views: [{ layers: [{ layer_type: "legend", symbols: { symbol: "dot", css: "legend.css" } }] }] },
+    [`${C}/layers/legend.css`]: ".l { fill: green; }\n",
     [`${C}/layers/common.json`]: { layer_type: "map", layers: "json:inner.json" },
     [`${C}/layers/inner.json`]: [],
     [`${C}/layers/only-variant.json`]: [],
@@ -50,6 +52,7 @@ describe("buildIndex", () => {
     expect(names(index.usedBy(`${L}/temp.css`))).toEqual(["wms:sub/b"]);
     expect(names(index.usedBy(`/conf/wms/resources/shared.css`))).toEqual(["wms:d"]);
     expect(names(index.usedBy(`/conf//wms/resources/shared.css`))).toEqual(["wms:d"]);
+    expect(names(index.usedBy(`${L}/legend.css`))).toEqual(["wms:f"]);
   });
 
   it("usedBy is empty for an unused or unknown file", () => {
