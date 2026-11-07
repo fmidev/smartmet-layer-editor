@@ -1,6 +1,7 @@
 // Request security (spec §7.4): the server is local, so every request must be addressed to it
-// (Host), come from its own pages (Origin, Sec-Fetch-Site), and every /api call must carry the
-// per-session token. The API is read-only (GET and HEAD) and no CORS header is ever sent.
+// (Host) and come from its own pages (Origin); every /api call must also not be cross-site
+// (Sec-Fetch-Site) and must carry the per-session token. The API is read-only (GET and HEAD) and
+// no CORS header is ever sent.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyReply, FastifyRequest, onRequestHookHandler } from "fastify";
 
@@ -43,7 +44,6 @@ export function securityHook(opts: { token: string; port: () => number }): onReq
     const origin = request.headers.origin;
     if (origin !== undefined && !hosts.some((h) => origin === `http://${h}`))
       return reply.code(403).send({ error: "Forbidden origin" });
-    if (request.headers["sec-fetch-site"] === "cross-site") return reply.code(403).send({ error: "Cross-site request" });
 
     const q = request.url.indexOf("?");
     const rawPath = q < 0 ? request.url : request.url.slice(0, q);
@@ -51,6 +51,8 @@ export function securityHook(opts: { token: string; port: () => number }): onReq
     // The matched route counts too, so no spelling of an /api path that the router accepts escapes.
     if (!isApiPath(rawPath) && !isApiPath(pathname) && !isApiPath(request.routeOptions.url ?? "")) return;
 
+    // Only the API refuses cross-site requests: the UI page is public and opens from links elsewhere.
+    if (request.headers["sec-fetch-site"] === "cross-site") return reply.code(403).send({ error: "Cross-site request" });
     if (request.method !== "GET" && request.method !== "HEAD") return reply.code(405).send({ error: "Method not allowed" });
     const auth = request.headers.authorization;
     let given = auth?.startsWith("Bearer ") ? auth.slice("Bearer ".length) : undefined;

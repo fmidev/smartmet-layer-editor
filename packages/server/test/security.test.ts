@@ -81,8 +81,13 @@ describe("securityHook", () => {
     expect((await fetch(`${base}/api/ping`, { headers: { ...auth, origin: base } })).status).toBe(200);
   });
 
-  it("rejects cross-site fetches", async () => {
+  it("rejects cross-site fetches on /api only", async () => {
     expect((await fetch(`${base}/api/ping`, { headers: { ...auth, "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    expect((await fetch(`${base}/%61pi/ping`, { headers: { ...auth, "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    // Opening the UI from a link elsewhere is a cross-site top-level navigation (no Origin on GET).
+    const page = await fetch(`${base}/`, { headers: { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate" } });
+    expect(page.status).toBe(200);
+    expect(await page.text()).toBe("index");
     expect((await fetch(`${base}/api/ping`, { headers: { ...auth, "sec-fetch-site": "same-origin" } })).status).toBe(200);
   });
 
