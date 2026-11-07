@@ -21,13 +21,16 @@ export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   const [status, setStatus] = useState<StatusDto>();
   const [tree, setTree] = useState<TreeDto>();
-  const [error, setError] = useState<string>();
+  // Load errors by source; a later successful load of the same source clears its error.
+  const [errors, setErrors] = useState<{ tree?: string; status?: string }>({});
+  const error = errors.tree ?? errors.status;
   const [connection, setConnection] = useState<Connection>("open");
   const [change, setChange] = useState<Change>({ seq: 0 });
   const [width, setWidth] = useState(320);
   const dragging = useRef(false);
 
-  const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+  const fail = (key: "tree" | "status") => (e: unknown) => setErrors((x) => ({ ...x, [key]: e instanceof Error ? e.message : String(e) }));
+  const ok = (key: "tree" | "status") => setErrors((x) => (x[key] === undefined ? x : { ...x, [key]: undefined }));
   const treeSeq = useRef(0);
   const statusSeq = useRef(0);
   const hasStatus = useRef(false);
@@ -36,11 +39,13 @@ export function App() {
   // Only the latest request may apply its result.
   const loadTree = useCallback(() => {
     const n = ++treeSeq.current;
-    api<TreeDto>("/api/tree").then((t) => { if (n === treeSeq.current) setTree(t); }, fail);
+    api<TreeDto>("/api/tree").then((t) => { if (n === treeSeq.current) { ok("tree"); setTree(t); } },
+      (e: unknown) => { if (n === treeSeq.current) fail("tree")(e); });
   }, []);
   const loadStatus = useCallback(() => {
     const n = ++statusSeq.current;
-    api<StatusDto>("/api/status").then((s) => { if (n === statusSeq.current) { hasStatus.current = true; setStatus(s); } }, fail);
+    api<StatusDto>("/api/status").then((s) => { if (n === statusSeq.current) { ok("status"); hasStatus.current = true; setStatus(s); } },
+      (e: unknown) => { if (n === statusSeq.current) fail("status")(e); });
   }, []);
 
   useEffect(() => {
@@ -55,8 +60,8 @@ export function App() {
     return events((e) => {
       if (e.type === "index") {
         if (!hasStatus.current) loadStatus();
-        else setStatus((s) => s && { ...s, index: { ...s.index, state: e.state, done: e.done, total: e.total } });
-        if (e.state === "ready") { loadTree(); setChange((c) => ({ seq: c.seq + 1 })); }
+        else setStatus((s) => s && { ...s, index: { ...s.index, state: e.state, done: e.done, total: e.total, ...(e.builtAt !== undefined ? { builtAt: e.builtAt } : {}) } });
+        if (e.state !== "building") { loadTree(); setChange((c) => ({ seq: c.seq + 1 })); }
       } else { loadTree(); setChange((c) => ({ seq: c.seq + 1, files: e.files })); }
     }, (c) => {
       setConnection(c);

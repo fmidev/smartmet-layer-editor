@@ -7,9 +7,10 @@ type Hit = SearchDto["hits"][number];
 const KINDS: Hit["kind"][] = ["customer", "product", "file"];
 const TITLES = { customer: "Customers", product: "Products", file: "Files" };
 
+const routeOf = (h: Hit & { file: string }) => formatRoute(h.kind === "product" ? { view: "product", file: h.file } : { view: "file", file: h.file });
+
 function open(h: Hit) {
-  if (!h.file) return;
-  window.location.hash = formatRoute(h.kind === "product" ? { view: "product", file: h.file } : { view: "file", file: h.file });
+  if (h.file) window.location.hash = routeOf({ ...h, file: h.file });
 }
 
 export function Search({ index }: { index: StatusDto["index"] | undefined }) {
@@ -17,12 +18,14 @@ export function Search({ index }: { index: StatusDto["index"] | undefined }) {
   const [hits, setHits] = useState<Hit[]>([]);
   const [active, setActive] = useState(0);
   const [error, setError] = useState<string>();
-  const building = !index || index.state === "building";
+  // Usable once the first index exists; a rebuild serves the previous one meanwhile (ruling R5).
+  const unavailable = index?.builtAt === undefined;
+  const updating = !unavailable && index?.state === "building";
   const openable = (i: number) => hits[i]?.file !== undefined;
   const first = hits.findIndex((h) => h.file !== undefined);
 
   useEffect(() => {
-    if (building || !q.trim()) { setHits([]); setError(undefined); return; }
+    if (unavailable || !q.trim()) { setHits([]); setError(undefined); return; }
     let stale = false;
     const t = setTimeout(() => {
       api<SearchDto>("/api/search", { q: q.trim(), limit: "50" }).then(
@@ -31,7 +34,7 @@ export function Search({ index }: { index: StatusDto["index"] | undefined }) {
       );
     }, 200);
     return () => { stale = true; clearTimeout(t); };
-  }, [q, building]);
+  }, [q, unavailable, index?.builtAt]); // a finished rebuild refreshes the hits
 
   const onKey = (e: React.KeyboardEvent) => {
     const step = (d: 1 | -1) => {
@@ -45,9 +48,11 @@ export function Search({ index }: { index: StatusDto["index"] | undefined }) {
 
   return (
     <div className="search">
-      <input type="search" role="searchbox" placeholder="Search products, layers, files" value={q} disabled={building}
+      <input type="search" role="searchbox" placeholder="Search products, layers, files" value={q} disabled={unavailable}
         onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} />
-      {building && <div className="note">Search is available when indexing finishes ({index?.done ?? 0} / {index?.total ?? 0})</div>}
+      {unavailable && (index?.state === "failed" ? <div className="note error">Indexing failed; see the server log</div>
+        : <div className="note">Search is available when indexing finishes ({index?.done ?? 0} / {index?.total ?? 0})</div>)}
+      {updating && <div className="note">updating…</div>}
       {error && <div className="note error">{error}</div>}
       {hits.length > 0 && (
         <div className="hits">
@@ -56,11 +61,12 @@ export function Search({ index }: { index: StatusDto["index"] | undefined }) {
             return group.length === 0 ? null : (
               <section key={k}>
                 <h3>{TITLES[k]}</h3>
-                {group.map(({ h, i }) => (
-                  <div key={i} className={`hit${i === active ? " active" : ""}${h.file ? "" : " static"}`} onClick={h.file ? () => open(h) : undefined}>
-                    <span className="label">{h.label}</span> <span className="field">{h.field}</span> <span className="value">{h.value}</span>
-                  </div>
-                ))}
+                {group.map(({ h, i }) => {
+                  const body = <><span className="label">{h.label}</span> <span className="field">{h.field}</span> <span className="value">{h.value}</span></>;
+                  return h.file
+                    ? <a key={i} className={`hit${i === active ? " active" : ""}`} href={routeOf({ ...h, file: h.file })}>{body}</a>
+                    : <div key={i} className="hit static">{body}</div>;
+                })}
               </section>
             );
           })}

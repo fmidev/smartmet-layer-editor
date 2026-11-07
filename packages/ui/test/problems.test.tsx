@@ -55,4 +55,20 @@ describe("ProblemsView", () => {
     expect(names().sort()).toEqual(["alpha", "gamma"]);
     expect(screen.queryByText(/Indexing is not finished/)).toBeNull();
   });
+
+  it("says updating while a rebuild serves the previous results", async () => {
+    apiMock.mockResolvedValue({ ...data, indexing: true, updating: true });
+    await show();
+    expect(screen.getByText("Updating; showing the previous results.")).toBeTruthy();
+    expect(screen.queryByText(/Indexing is not finished/)).toBeNull();
+    expect(names()).toHaveLength(3);
+  });
+
+  it("says when indexing failed, and shows a product's indexing failure", async () => {
+    apiMock.mockResolvedValue({ indexing: false, failed: true, products: [
+      { ...p("delta", 1, 0, { "index-failed": 1 }), failure: "Indexing this product failed: boom" }] });
+    await show();
+    expect(screen.getByText(/Indexing failed; see the server log/)).toBeTruthy();
+    expect(screen.getByText("Indexing this product failed: boom")).toBeTruthy();
+  });
 });

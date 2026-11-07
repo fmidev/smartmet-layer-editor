@@ -98,5 +98,30 @@ describe("App resync", () => {
     expect(screen.queryByText("older")).toBeNull();
     expect(screen.getByText("newer")).toBeTruthy();
   });
-});
 
+  it("a load error is cleared when a later load succeeds", async () => {
+    vi.resetModules();
+    let failTree = true;
+    const api = vi.fn((path: string) => path === "/api/status" ? Promise.resolve(status("ready"))
+      : failTree ? Promise.reject(new Error("Request failed (500)")) : Promise.resolve(tree));
+    vi.doMock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()), api }));
+    const { App } = await import("../src/App");
+    render(<App />);
+    await act(async () => {});
+    expect(screen.getByRole("alert").textContent).toBe("Request failed (500)");
+    failTree = false;
+    await act(async () => { FakeES.last.onmessage!({ data: JSON.stringify({ type: "changed", files: ["x"] }) }); });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.querySelector(".home")).toBeTruthy();
+  });
+
+  it("index events carry builtAt; a failed build is shown", async () => {
+    await setup();
+    await act(async () => { FakeES.last.onmessage!({ data: JSON.stringify({ type: "index", state: "failed", done: 1, total: 2 }) }); });
+    expect(screen.getByText("Index failed; see the server log")).toBeTruthy();
+    expect((screen.getByRole("searchbox") as HTMLInputElement).disabled).toBe(true);
+    await act(async () => { FakeES.last.onmessage!({ data: JSON.stringify({ type: "index", state: "ready", done: 2, total: 2, builtAt: "2026-11-07T10:00:00.000Z" }) }); });
+    expect(screen.getByText("Index ready")).toBeTruthy();
+    expect((screen.getByRole("searchbox") as HTMLInputElement).disabled).toBe(false);
+  });
+});

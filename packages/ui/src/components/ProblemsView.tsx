@@ -56,7 +56,9 @@ export function ProblemsView({ change }: { change: Change }) {
   return (
     <div className="problems">
       <h2>Problems</h2>
-      {dto.indexing && <p className="note">Indexing is not finished; the list is incomplete.</p>}
+      {dto.updating ? <p className="note">Updating; showing the previous results.</p>
+        : dto.indexing && <p className="note">Indexing is not finished; the list is incomplete.</p>}
+      {dto.failed && <p className="note error">Indexing failed; see the server log. The list may be out of date.</p>}
       <label>Code{" "}
         <select value={activeCode} onChange={(e) => setCode(e.target.value)}>
           <option value="">All</option>
@@ -71,7 +73,7 @@ export function ProblemsView({ change }: { change: Change }) {
               <td><a href={formatRoute({ view: "product", file: r.file, mode: "resolved" })}>{r.name}</a></td>
               <td>{r.errors ?? 0}</td>
               <td>{r.warnings ?? 0}</td>
-              <td>{topCodes(r).map(([c, n]) => `${c} (${n})`).join(", ")}</td>
+              <td>{topCodes(r).map(([c, n]) => `${c} (${n})`).join(", ")}{r.failure && <div className="note error">{r.failure}</div>}</td>
             </tr>
           ))}
         </tbody>
