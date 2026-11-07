@@ -54,7 +54,10 @@ export const nodeFs: Fs = {
 export function memFs(files: Record<string, string>): Fs {
   const norm = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
   return {
-    readText: (abs) => files[norm(abs)],
+    readText: (abs) => {
+      const k = norm(abs);
+      return Object.hasOwn(files, k) ? files[k] : undefined;
+    },
     isFile: (abs) => Object.hasOwn(files, norm(abs)),
     isDir(abs) {
       const prefix = norm(abs) === "/" ? "/" : norm(abs) + "/";

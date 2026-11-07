@@ -26,6 +26,7 @@ describe("memFs", () => {
   it("answers queries", () => {
     const files = Object.fromEntries(Object.entries(layout).map(([k, v]) => [`/conf/${k}`, v]));
     check(memFs(files), "/conf");
+    expect(memFs(files).readText("/conf/constructor")).toBeUndefined();
   });
 });
 
