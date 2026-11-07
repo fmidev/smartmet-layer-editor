@@ -46,3 +46,6 @@ export { expandWmsLayers, type VariantResult, type WmsLayers } from "./variants/
 export { checkScale, readScale, type Band, type BandColours, type ColourSource, type Scale } from "./scale/scale.js";
 export { validateProduct } from "./validate/validate.js";
 export { buildUsageIndex, type UsageIndex } from "./usage/usage.js";
+
+// Product outline (views and layers of a resolved product)
+export { productOutline, type OutlineNode } from "./outline/outline.js";
