@@ -55,7 +55,18 @@ describe("formatColour", () => {
     const c = parseColour("rgba(1,2,3,0.35)");
     if (c.kind !== "rgba") throw new Error();
     expect(formatColour({ ...c, r: 9 }, "keep")).toBe("rgba(9,2,3,0.35)");
-    expect(formatColour({ ...c, a: 0.123456 }, "keep")).toBe("rgba(1,2,3,0.12)");
+    expect(formatColour({ ...c, a: 0.123456 }, "keep")).toBe("rgba(1,2,3,0.123)");
+    expect(formatColour({ ...c, a: 0.4 }, "keep")).toBe("rgba(1,2,3,0.40)");
+    for (const [src, a, out] of [
+      ["rgba(1,2,3,1)", 0.5, "rgba(1,2,3,0.5)"],
+      ["rgba(1,2,3,1)", 0.3, "rgba(1,2,3,0.3)"],
+      ["rgba(1,2,3,0)", 0.35, "rgba(1,2,3,0.35)"],
+      ["rgba(255,248,115,1.00)", 0.5, "rgba(255,248,115,0.50)"],
+    ] as const) {
+      const x = parseColour(src);
+      if (x.kind !== "rgba") throw new Error();
+      expect(formatColour({ ...x, a }, "keep")).toBe(out);
+    }
     const d = parseColour("rgba(1,2,3,1.00)");
     if (d.kind !== "rgba") throw new Error();
     expect(formatColour({ ...d, a: 0.5 }, "keep")).toBe("rgba(1,2,3,0.50)");
@@ -74,6 +85,11 @@ describe("formatColour", () => {
     expect(formatColour(n, "hex")).toBe("#ff0000");
     expect(formatColour(n, "rgb")).toBe("rgb(255,0,0)");
   });
+  it("writes hex for a changed hsl source", () => {
+    const h = parseColour("hsl(0, 100%, 50%)");
+    if (h.kind !== "rgba") throw new Error();
+    expect(formatColour({ ...h, a: 0.5 }, "keep")).toBe("#ff000080");
+  });
   it("hex/rgb styles for others return source for non-rgba", () => {
     expect(formatColour(parseColour("none"), "rgb")).toBe("none");
   });
@@ -85,5 +101,25 @@ describe("interpolatePalette", () => {
     expect(p).toHaveLength(5);
     expect(rgba(p[0]!)).toEqual([0, 0, 255, 1]);
     expect(rgba(p[4]!)).toEqual([255, 0, 0, 1]);
+  });
+  it("has a grey midpoint", () => {
+    const p = interpolatePalette([parseColour("black"), parseColour("white")], 3);
+    const m = rgba(p[1]!);
+    expect(m[0]).toBe(m[1]);
+    expect(m[1]).toBe(m[2]);
+    expect(m[0]).toBeGreaterThan(0);
+    expect(m[0]).toBeLessThan(255);
+  });
+  it("accepts transparent and returns new objects", () => {
+    const stops = [parseColour("transparent"), parseColour("red")];
+    const p = interpolatePalette(stops, 2);
+    expect(rgba(p[0]!)).toEqual([0, 0, 0, 0]);
+    expect(p[1]).not.toBe(stops[1]);
+  });
+  it("throws on bad input", () => {
+    const b = parseColour("blue");
+    expect(() => interpolatePalette([b, b], 1)).toThrow(/n >= 2/);
+    expect(() => interpolatePalette([b], 3)).toThrow(/2 stops/);
+    expect(() => interpolatePalette([b, parseColour("none")], 3)).toThrow(/rgba/);
   });
 });

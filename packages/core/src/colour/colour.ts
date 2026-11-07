@@ -52,7 +52,8 @@ function rgbOf(c: { r: number; g: number; b: number; a: number }, opts: { sep?: 
   const sep = opts.sep ?? ",";
   const vals = [Math.round(c.r), Math.round(c.g), Math.round(c.b)].join(sep);
   if (c.a >= 1 && opts.fn !== "rgba") return `rgb(${vals})`;
-  const alpha = opts.alphaDecimals !== undefined ? c.a.toFixed(opts.alphaDecimals) : trimmed(c.a);
+  const needed = (trimmed(c.a).split(".")[1] ?? "").length;
+  const alpha = c.a.toFixed(Math.max(opts.alphaDecimals ?? 0, needed));
   return `rgba(${vals}${sep}${alpha})`;
 }
 
@@ -81,12 +82,15 @@ export function formatColour(c: Colour, style: "hex" | "rgb" | "keep"): string {
 }
 
 export function interpolatePalette(stops: Colour[], n: number): Colour[] {
+  if (stops.length < 2) throw new Error("interpolatePalette needs at least 2 stops");
+  if (!Number.isInteger(n) || n < 2) throw new Error("interpolatePalette needs n >= 2");
+  stops = stops.map((s) => (s.kind === "transparent" ? { kind: "rgba", r: 0, g: 0, b: 0, a: 0, source: s.source } : s));
   const cols = stops.map((s) => (s.kind === "rgba" ? { mode: "rgb" as const, r: s.r / 255, g: s.g / 255, b: s.b / 255, alpha: s.a } : undefined));
   if (cols.some((x) => !x)) throw new Error("interpolatePalette needs rgba stops");
   const f = interpolate(cols as NonNullable<(typeof cols)[number]>[], "oklch");
   return samples(n).map((t, i) => {
-    if (i === 0 && stops[0]) return stops[0];
-    if (i === n - 1) return stops[stops.length - 1]!;
+    const end = i === 0 ? stops[0] : i === n - 1 ? stops[stops.length - 1] : undefined;
+    if (end && end.kind === "rgba") return { ...end };
     const c = toRgb(f(t));
     const r = Math.round(clamp(c.r * 255, 0, 255));
     const g = Math.round(clamp(c.g * 255, 0, 255));
