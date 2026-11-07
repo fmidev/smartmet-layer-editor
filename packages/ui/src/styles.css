@@ -37,3 +37,30 @@ body { background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-s
 .badge.warnings { background: var(--warn); }
 .hit.static { cursor: default; }
 .hit.static:hover { background: none; }
+.product { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.phead { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.phead h2 { margin: 0; font-size: 15px; }
+.toggle button { padding: 1px 8px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: pointer; }
+.toggle button[aria-pressed="true"] { background: var(--sel); }
+.pbody { display: flex; flex: 1; min-height: 200px; gap: 8px; }
+.outline-pane { width: 260px; overflow: auto; border-right: 1px solid var(--border); }
+.code-pane { flex: 1; min-width: 0; overflow: auto; }
+.codeview .cm-editor { height: 100%; font-size: 12px; background: var(--bg); color: var(--fg); }
+.codeview .cm-gutters { background: var(--bg); color: var(--muted); border-right: 1px solid var(--border); }
+.outline, .outline ul { list-style: none; margin: 0; padding-left: 12px; }
+.outline-row { display: flex; gap: 6px; cursor: pointer; white-space: nowrap; padding: 0 2px; }
+.outline-row:hover { background: var(--hover); }
+.oqid, .oparam { color: var(--muted); }
+.omark { font-size: 10px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--accent); color: var(--accent); }
+.src-include { background: rgba(26, 95, 180, 0.12); }
+.src-ref { background: rgba(178, 106, 0, 0.14); }
+.src-substitution { background: rgba(120, 120, 120, 0.15); }
+.cm-issue-marker.error { color: var(--err); }
+.cm-issue-marker.warning { color: var(--warn); }
+.cm-issue-marker.info { color: var(--accent); }
+.issues { list-style: none; padding: 0; margin: 8px 0 0; max-height: 25vh; overflow: auto; }
+.issue .sev { text-transform: uppercase; font-size: 11px; }
+.issue.error .sev { color: var(--err); }
+.issue.warning .sev { color: var(--warn); }
+.issue .code { color: var(--muted); }
+.cm-issues { min-width: 14px; }

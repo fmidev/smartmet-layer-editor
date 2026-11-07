@@ -3,18 +3,20 @@ import type { StatusDto, TreeDto } from "@tessera/server/dto";
 import { api, events, type Connection } from "./api";
 import { Search } from "./components/Search";
 import { StatusBar } from "./components/StatusBar";
+import { ProductView, type Change } from "./components/ProductView";
 import { Tree } from "./components/Tree";
 import { parseRoute, type Route } from "./route";
 
-// Placeholders: Tasks 10-11 replace these with the real views.
-function View({ route, tree }: { route: Route; tree?: TreeDto }) {
+// Placeholders: Task 11 replaces the file and problems views.
+function View({ route, tree, change }: { route: Route; tree?: TreeDto; change: Change }) {
   if (route.view === "home") {
     const roots = tree?.roots ?? [];
     const products = roots.reduce((n, r) => n + r.customers.reduce((m, c) => m + c.products.length, 0), 0);
     return <p>{roots.length} roots, {products} products. Pick one on the left.</p>;
   }
   if (route.view === "problems") return <p>Problems</p>;
-  return <p>{route.view === "product" ? "Product" : "File"}: {route.file}</p>;
+  if (route.view === "product") return <ProductView route={route} change={change} />;
+  return <p>File: {route.file}</p>;
 }
 
 export function App() {
@@ -23,6 +25,7 @@ export function App() {
   const [tree, setTree] = useState<TreeDto>();
   const [error, setError] = useState<string>();
   const [connection, setConnection] = useState<Connection>("open");
+  const [change, setChange] = useState<Change>({ seq: 0 });
   const [width, setWidth] = useState(320);
   const dragging = useRef(false);
 
@@ -56,11 +59,11 @@ export function App() {
         if (!hasStatus.current) loadStatus();
         else setStatus((s) => s && { ...s, index: { ...s.index, state: e.state, done: e.done, total: e.total } });
         if (e.state === "ready") loadTree();
-      } else loadTree();
+      } else { loadTree(); setChange((c) => ({ seq: c.seq + 1, files: e.files })); }
     }, (c) => {
       setConnection(c);
       if (c !== "open") wasDown.current = true;
-      else if (wasDown.current) { wasDown.current = false; loadStatus(); loadTree(); } // events may have been missed
+      else if (wasDown.current) { wasDown.current = false; loadStatus(); loadTree(); setChange((c) => ({ seq: c.seq + 1 })); } // events may have been missed
     });
   }, [loadTree, loadStatus]);
 
@@ -80,7 +83,7 @@ export function App() {
         <div className="splitter" role="separator" onPointerDown={startDrag} onPointerMove={onDrag}
           onPointerUp={() => { dragging.current = false; }} />
         <main className="centre">
-          {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} />}
+          {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} change={change} />}
         </main>
       </div>
       <StatusBar status={status} connection={connection} />

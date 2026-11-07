@@ -1,0 +1,160 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { IssueDto, OutlineDto, ProductDto } from "@tessera/server/dto";
+import { api, ApiError } from "../api";
+import { formatRoute, type Route } from "../route";
+import { CodeView, type Mark } from "./CodeView";
+import { IssueList } from "./IssueList";
+import { Outline } from "./Outline";
+
+export interface Change { seq: number; /** absent: anything may have changed (reconnect) */ files?: string[] }
+type ProductRoute = Extract<Route, { view: "product" }>;
+
+function sourceFiles(d: ProductDto): Set<string> {
+  const s = new Set<string>([d.product.file]);
+  const walk = (n: OutlineDto) => { s.add(n.source.file); n.children.forEach(walk); };
+  for (const l of d.layers) {
+    l.outline.forEach(walk);
+    l.resolved?.spans.forEach((sp) => s.add(sp.source.file));
+  }
+  d.issues.forEach((i) => i.file && s.add(i.file));
+  return s;
+}
+
+const VIA = { include: "include", ref: "ref", substitution: "substitution" } as const;
+const lineOf = (starts: number[], pos: number): number => {
+  let lo = 0, hi = starts.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= pos) lo = mid; else hi = mid - 1; }
+  return lo + 1;
+};
+
+export function ProductView({ route, change, onScrolled }: { route: ProductRoute; change: Change; onScrolled?: (pos: number) => void }) {
+  const file = route.file;
+  const mode = route.mode === "raw" ? "raw" : "resolved";
+  const [dto, setDto] = useState<ProductDto>();
+  const [problem, setProblem] = useState<string>();
+  const [scrollTo, setScrollTo] = useState<{ line?: number; pos?: number }>();
+  const seq = useRef(0);
+  const shown = useRef<Set<string>>(new Set());
+  const loadedFor = useRef<string | undefined>(undefined);
+
+  const load = () => {
+    const n = ++seq.current;
+    api<ProductDto>("/api/product", { file }).then((d) => {
+      if (n !== seq.current) return;
+      shown.current = sourceFiles(d);
+      setProblem(undefined);
+      setDto(d);
+    }, (e: unknown) => {
+      if (n !== seq.current) return;
+      setDto(undefined);
+      setProblem(e instanceof ApiError && e.status === 404 ? `Product not found: ${file}` : e instanceof Error ? e.message : String(e));
+    });
+  };
+
+  useEffect(() => { // new file: start clean
+    loadedFor.current = file;
+    setDto(undefined); setProblem(undefined); setScrollTo(undefined);
+    shown.current = new Set([file]);
+    load();
+    return () => { seq.current++; };
+  }, [file]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const lastSeq = useRef(change.seq);
+  useEffect(() => {
+    if (change.seq === lastSeq.current) return;
+    lastSeq.current = change.seq;
+    if (!change.files || change.files.some((f) => shown.current.has(f))) load();
+  }, [change]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const layerIndex = dto ? Math.max(0, Math.min(route.layer ?? 0, dto.layers.length - 1)) : 0;
+  const layer = dto?.layers[layerIndex];
+  const go = (r: ProductRoute) => { window.location.hash = formatRoute(r); };
+
+  const resolved = layer?.resolved;
+  const resolvedStarts = useMemo(() => lineStarts(resolved?.text ?? ""), [resolved]);
+
+  const marks = useMemo<Mark[] | undefined>(() => mode !== "resolved" || !resolved ? undefined : resolved.spans
+    .filter((s) => s.source.via)
+    .map((s) => ({ from: s.from, to: s.to, className: `src-${s.source.via}`,
+      title: `${s.source.file}${s.source.line ? `:${s.source.line}` : ""} (via ${VIA[s.source.via!]})` })), [mode, resolved]);
+
+  const issueLines = useMemo(() => {
+    const m = new Map<number, IssueDto[]>();
+    if (!dto) return m;
+    const add = (line: number, i: IssueDto) => { const l = m.get(line); if (l) l.push(i); else m.set(line, [i]); };
+    for (const i of dto.issues) {
+      if (i.line === undefined) continue;
+      if (mode === "raw") {
+        if ((i.file ?? file) !== file) continue;
+        const idx = dto.raw.sourceLines.indexOf(i.line);
+        if (idx >= 0) add(idx + 1, i);
+      } else if (resolved) {
+        const f = i.file ?? file;
+        for (const s of resolved.spans) if (s.source.file === f && s.source.line === i.line) add(lineOf(resolvedStarts, s.from), i);
+      }
+    }
+    return m;
+  }, [dto, mode, resolved, resolvedStarts, file]);
+
+  const tooltip = useMemo(() => mode !== "resolved" || !resolved ? undefined : (pos: number) => {
+    let best: (typeof resolved.spans)[number] | undefined;
+    for (const s of resolved.spans) if (s.from <= pos && pos < s.to && (!best || s.to - s.from <= best.to - best.from)) best = s;
+    if (!best) return undefined;
+    const { file: f, line, via } = best.source;
+    return { text: `from ${f}${line ? `:${line}` : ""}${via ? ` (via ${VIA[via]})` : ""}`,
+      link: formatRoute({ view: "file", file: f, ...(line === undefined ? {} : { line }) }) };
+  }, [mode, resolved]);
+
+  if (problem) return <p className="error" role="alert">{problem}</p>;
+  if (!dto) return <p className="note">Loading…</p>;
+
+  const pick = (n: OutlineDto) => {
+    if (mode === "resolved" && n.span) { setScrollTo({ pos: n.span[0] }); return; }
+    const { file: f, line } = n.source;
+    if (mode === "raw" && f === file && line !== undefined) {
+      let best = -1;
+      dto.raw.sourceLines.forEach((s, i) => { if (s <= line && (best < 0 || s >= dto.raw.sourceLines[best])) best = i; });
+      setScrollTo({ line: best + 1 || 1 });
+    } else go2(f, line);
+  };
+  const go2 = (f: string, line?: number) => { window.location.hash = formatRoute({ view: "file", file: f, ...(line === undefined ? {} : { line }) }); };
+
+  const p = dto.product;
+  const text = mode === "raw" ? dto.raw.text : resolved?.text;
+  return (
+    <div className="product">
+      <header className="phead">
+        <h2>{p.name}</h2>
+        <span className="note">{p.root} / {p.customer}</span>
+        {p.layerName && <span>layer <span className="layer-name">{p.layerName}</span></span>}
+        <span className="toggle">
+          <button aria-pressed={mode === "resolved"} onClick={() => go({ ...route, mode: "resolved" })}>Resolved</button>
+          <button aria-pressed={mode === "raw"} onClick={() => go({ ...route, mode: "raw" })}>Raw</button>
+        </span>
+      </header>
+      {dto.hasVariants && (
+        <p className="note">This file publishes only its variants ({dto.layers.length} layers){" "}
+          <select value={layerIndex} onChange={(e) => go({ ...route, layer: Number(e.target.value) })}>
+            {dto.layers.map((l) => <option key={l.index} value={l.index}>{l.name ?? `Layer ${l.index + 1}`}</option>)}
+          </select>
+        </p>
+      )}
+      <div className="pbody">
+        {layer && <aside className="outline-pane"><Outline nodes={layer.outline} onPick={pick} /></aside>}
+        <div className="code-pane">
+          {text === undefined ? <p className="note">No resolved text for this layer.</p> : (
+            <CodeView text={text} lineNumbers={mode === "raw" ? dto.raw.sourceLines : undefined} marks={marks}
+              issueLines={issueLines} tooltip={tooltip} scrollTo={scrollTo} onScrolled={onScrolled} />
+          )}
+        </div>
+      </div>
+      <IssueList issues={dto.issues} productFile={file} />
+    </div>
+  );
+}
+
+function lineStarts(text: string): number[] {
+  const s = [0];
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) s.push(i + 1);
+  return s;
+}
