@@ -30,10 +30,29 @@ function collectComments(text: string): Comment[] {
  * comment, no multi-line child, and fit in `width`; otherwise one member per line.
  */
 export function formatCompact(text: string, opts: CompactOptions = {}): string {
+  return formatCompactMapped(text, opts).text;
+}
+
+/** A display line (its text may hold newlines from a block comment) and the source offset it starts at. */
+interface Line {
+  text: string;
+  off: number;
+}
+
+/**
+ * Like formatCompact, also returning for each display line the 1-based source line of its first
+ * token or comment. Unparseable text is returned unchanged with the identity mapping.
+ */
+export function formatCompactMapped(
+  text: string,
+  opts: CompactOptions = {}
+): { text: string; sourceLines: number[] } {
   const width = opts.width ?? 100;
   const indentSize = opts.indent ?? 2;
   const doc = parseJsonDoc(text);
-  if (!doc.tree || doc.issues.some((i) => i.code === "json-syntax")) return text;
+  if (!doc.tree || doc.issues.some((i) => i.code === "json-syntax")) {
+    return { text, sourceLines: text.split("\n").map((_, i) => i + 1) };
+  }
   const comments = collectComments(text);
 
   const raw = (n: Node) => text.slice(n.offset, n.offset + n.length);
@@ -64,11 +83,12 @@ export function formatCompact(text: string, opts: CompactOptions = {}): string {
     return f(k);
   }
 
-  function print(n: Node, level: number, headLen: number, tail: number): string {
-    if (n.type !== "object" && n.type !== "array") return raw(n);
+  /** Lines of a node; the first is not indented (the caller prefixes it), later ones are. */
+  function print(n: Node, level: number, headLen: number, tail: number): Line[] {
+    if (n.type !== "object" && n.type !== "array") return [{ text: raw(n), off: n.offset }];
     const ind = " ".repeat(level * indentSize);
     const s = single(n);
-    if (s !== undefined && ind.length + headLen + s.length + tail <= width) return s;
+    if (s !== undefined && ind.length + headLen + s.length + tail <= width) return [{ text: s, off: n.offset }];
 
     const kids = n.children ?? [];
     const open = n.type === "object" ? "{" : "[";
@@ -100,33 +120,64 @@ export function formatCompact(text: string, opts: CompactOptions = {}): string {
       else dangling.push(c);
     }
 
-    const lines: string[] = [];
+    const lines: Line[] = [];
     kids.forEach((k, i) => {
-      for (const c of leading[i]) lines.push(innerInd + c.text);
+      for (const c of leading[i]) lines.push({ text: innerInd + c.text, off: c.start });
       const comma = i < kids.length - 1 ? "," : "";
-      let body: string;
+      let sub: Line[];
+      let head = "";
       if (k.type === "property") {
-        const head = `${raw(k.children![0])}: `;
-        body = head + print(k.children![1], level + 1, head.length, comma.length);
-      } else body = print(k, level + 1, 0, comma.length);
+        head = `${raw(k.children![0])}: `;
+        sub = print(k.children![1], level + 1, head.length, comma.length);
+      } else sub = print(k, level + 1, 0, comma.length);
       const tr = trailing[i].map((c) => " " + c.text).join("");
-      lines.push(innerInd + body + comma + tr);
+      const last = sub.length - 1;
+      sub.forEach((l, j) => {
+        let t = l.text;
+        if (j === 0) t = innerInd + head + t;
+        if (j === last) t += comma + tr;
+        lines.push({ text: t, off: j === 0 ? k.offset : l.off });
+      });
     });
-    for (const c of dangling) lines.push(innerInd + c.text);
-    if (lines.length === 0) return open + close;
-    return `${open}\n${lines.join("\n")}\n${ind}${close}`;
+    for (const c of dangling) lines.push({ text: innerInd + c.text, off: c.start });
+    if (lines.length === 0) return [{ text: open + close, off: n.offset }];
+    return [
+      { text: open, off: n.offset },
+      ...lines,
+      { text: ind + close, off: n.offset + n.length - 1 },
+    ];
   }
 
   const root = doc.tree;
   const rootEnd = root.offset + root.length;
-  const head = comments.filter((c) => c.end <= root.offset).map((c) => c.text + "\n");
-  const after = comments.filter((c) => c.start >= rootEnd);
-  let out = head.join("") + print(root, 0, 0, 0);
+  const out: Line[] = [];
+  for (const c of comments) if (c.end <= root.offset) out.push({ text: c.text, off: c.start });
+  const body = print(root, 0, 0, 0);
+  out.push(...body);
   let prevEnd = rootEnd;
-  for (const c of after) {
+  for (const c of comments.filter((c) => c.start >= rootEnd)) {
     const sameLine = /^[ \t]*$/.test(text.slice(prevEnd, c.start));
-    out += (sameLine ? " " : "\n") + c.text;
+    if (sameLine) out[out.length - 1].text += " " + c.text;
+    else out.push({ text: c.text, off: c.start });
     prevEnd = c.end;
   }
-  return out;
+
+  const lineStarts = [0];
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) lineStarts.push(i + 1);
+  const lineOf = (off: number) => {
+    let lo = 0;
+    let hi = lineStarts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (lineStarts[mid] <= off) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo + 1;
+  };
+  const sourceLines: number[] = [];
+  for (const l of out) {
+    const first = lineOf(l.off);
+    l.text.split("\n").forEach((_, k) => sourceLines.push(first + k));
+  }
+  return { text: out.map((l) => l.text).join("\n"), sourceLines };
 }

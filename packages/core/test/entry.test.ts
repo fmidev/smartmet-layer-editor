@@ -52,6 +52,8 @@ describe("package entries", () => {
         "expandWmsLayers",
         "formatColour",
         "formatCompact",
+        "formatCompactMapped",
+        "formatResolved",
         "decodeUtf8",
         "interpolatePalette",
         "layersDir",

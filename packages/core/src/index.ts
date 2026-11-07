@@ -31,7 +31,8 @@ export { applyJsonEdits, type EditResult, type JsonEdit } from "./jsondoc/edit.j
 export { applyCssEdits, parseCssDoc, type CssDoc, type CssEdit, type CssRuleInfo } from "./cssdoc/cssdoc.js";
 
 // Display
-export { formatCompact, type CompactOptions } from "./format/compact.js";
+export { formatCompact, formatCompactMapped, type CompactOptions } from "./format/compact.js";
+export { formatResolved, type ResolvedSpan } from "./format/resolved.js";
 export { formatColour, interpolatePalette, parseColour, type Colour } from "./colour/colour.js";
 
 // Resolution as the server does it (spec §3.3)

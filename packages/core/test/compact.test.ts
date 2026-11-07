@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createScanner, SyntaxKind } from "jsonc-parser";
-import { formatCompact } from "../src/format/compact.js";
+import { formatCompact, formatCompactMapped } from "../src/format/compact.js";
 import { parseJsonDoc } from "../src/jsondoc/parse.js";
 
 const countComments = (t: string) => {
@@ -95,5 +95,25 @@ describe("formatCompact", () => {
       keepsComments(src, out);
       same(src, out);
     }
+  });
+});
+
+describe("formatCompactMapped", () => {
+  it("sourceLines maps display lines to source lines", () => {
+    const r = formatCompactMapped('{\n  "a": 1,\n  // note\n  "b": [\n    1,\n    2\n  ]\n}\n');
+    expect(r.text).toBe('{\n  "a": 1,\n  // note\n  "b": [ 1, 2 ]\n}');
+    expect(r.sourceLines).toEqual([1, 2, 3, 4, 8]);
+  });
+  it("unparseable text maps to itself", () => {
+    const r = formatCompactMapped('{\n  "a": \n');
+    expect(r.text).toBe('{\n  "a": \n');
+    expect(r.sourceLines).toEqual([1, 2, 3]);
+  });
+  it("CRLF source lines are counted once", () => {
+    const r = formatCompactMapped('// c\r\n{\r\n  "a": 1,\r\n  "b": {\r\n // x\r\n"c": 2 }\r\n}\r\n', { width: 5 });
+    expect(r.sourceLines.length).toBe(r.text.split("\n").length);
+    expect(r.sourceLines[0]).toBe(1);
+    expect(r.sourceLines[1]).toBe(2);
+    expect(r.sourceLines.at(-1)).toBe(7);
   });
 });
