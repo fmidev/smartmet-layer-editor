@@ -1,0 +1,8 @@
+{
+  "name": "wms-editor",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "test": "npm test -w @wms-editor/core"
+  }
+}
