@@ -7,3 +7,5 @@ export * from "./colour/colour.js";
 export * from "./format/compact.js";
 export * from "./tree/tree.js";
 export * from "./resolve/lookup.js";
+export * from "./resolve/rnode.js";
+export * from "./resolve/preprocess.js";
