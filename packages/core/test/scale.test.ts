@@ -220,7 +220,49 @@ describe("checkScale", () => {
 
   it("no gap next to a point band (categorical value scales)", () => {
     expect(codes(isobandScale([{ value: 0 }, { value: 1 }, { value: 2 }, { lolimit: 5 }]))).toEqual([]);
-    expect(codes(isobandScale([{ value: 0 }, { value: 0 }]))).toEqual([]); // zero-width: not reported as an overlap
+  });
+
+  it("identical point bands are an overlap (R-minor 3)", () => {
+    const issues = checkScale(isobandScale([{ value: 1, qid: "a" }, { value: 2 }, { value: 1, qid: "b" }]), undefined);
+    expect(issues.map((i) => [i.code, i.severity])).toEqual([["scale-overlap", "warning"]]);
+    expect(issues[0].message).toContain("'a'");
+    expect(issues[0].message).toContain("'b'");
+  });
+
+  it("an inverted band (lo > hi) is scale-inverted and takes no part in gap/overlap (R20)", () => {
+    const issues = checkScale(
+      isobandScale([{ hilimit: -44 }, { lolimit: -44, hilimit: -42 }, { lolimit: -40, hilimit: -42 }, { lolimit: -42 }]),
+      undefined,
+    );
+    expect(issues).toEqual([
+      expect.objectContaining({ code: "scale-inverted", severity: "error", path: ["views", 0, "layers", 0, "isobands", 2] }),
+    ]);
+    expect(issues[0].message).toContain("-40");
+    expect(issues[0].message).toContain("-42");
+  });
+
+  it("one wide band over several later bands is one overlap issue on the wide band", () => {
+    const bands: JsonValue[] = [
+      { qid: "wide", lolimit: 0, hilimit: 100 },
+      ...[1, 2, 3, 4, 5].map((i) => ({ qid: `b${i}`, lolimit: i * 10, hilimit: i * 10 + 10 })),
+      { qid: "top", lolimit: 100 },
+    ];
+    const issues = checkScale(isobandScale(bands), undefined);
+    expect(issues).toEqual([
+      expect.objectContaining({ code: "scale-overlap", severity: "warning", path: ["views", 0, "layers", 0, "isobands", 0] }),
+    ]);
+    expect(issues[0].message).toContain("'wide'");
+    expect(issues[0].message).toContain("5 following bands");
+  });
+
+  it("gap severity: info when narrower than 1% of the narrower adjacent band (R23), else warning", () => {
+    const hair = checkScale(isobandScale([{ lolimit: 0, hilimit: 4.99 }, { lolimit: 5, hilimit: 10 }]), undefined);
+    expect(hair.map((i) => [i.code, i.severity])).toEqual([["scale-gap", "info"]]);
+    const real = checkScale(isobandScale([{ lolimit: 0, hilimit: 4.9 }, { lolimit: 5, hilimit: 10 }]), undefined);
+    expect(real.map((i) => [i.code, i.severity])).toEqual([["scale-gap", "warning"]]);
+    // open-ended neighbours have no finite width: warning
+    const open = checkScale(isobandScale([{ hilimit: 0 }, { lolimit: 0.001 }]), undefined);
+    expect(open.map((i) => [i.code, i.severity])).toEqual([["scale-gap", "warning"]]);
   });
 
   it("a band nested in a wider one does not create a false gap", () => {

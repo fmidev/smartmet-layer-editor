@@ -162,6 +162,9 @@ function classRules(css: CssDoc | undefined): Map<string, CssRuleInfo[]> {
 
 const classTokens = (className: string | undefined) => (className ?? "").split(/\s+/).filter((t) => t !== "");
 
+// Not modelled: an inline `style` attribute (which would beat the stylesheet), `!important`,
+// selectors other than a single top-level class, and class rules from the product's
+// `defs.styles` or from other layers' CSS (the server merges all of them into one <style>).
 export type ColourSource = "css" | "inline" | "layer" | "none";
 export type BandColours = Pick<Band, "fill" | "stroke" | "colourSource" | "strokeSource">;
 
@@ -293,11 +296,91 @@ function at(b: Band, extra: JsonPath = []): Pick<Issue, "file" | "path"> {
   return { file: b.origin.file, path: [...b.origin.path, ...extra] };
 }
 
+const width = (b: Band) => (b.hi ?? Infinity) - (b.lo ?? -Infinity);
+const range = (b: Band) => `${show(b.lo, "-inf")}…${show(b.hi, "inf")}`;
+const plural = (n: number, w: string) => `${n} following ${w}${n === 1 ? "" : "s"}`;
+
 /**
- * Checks of a scale. Isobands with at least one limit are sorted by `lo` (undefined = −∞) and
- * each is compared with the band reaching highest so far (so a band nested in a wider one causes
- * no false gap): `scale-gap` / `scale-overlap` warnings with an absolute tolerance of 1e-9. A band
- * without limits (the missing-value band) is not checked; no gap is reported next to a point band.
+ * Gap / overlap / inverted checks of an isoband scale (see checkScale).
+ *
+ * A band with neither limit is skipped. On the querydata path the Contour Engine contours it as
+ * the missing values (NaN…NaN, contour Engine.cpp:905-918), which is how wms-conf uses it
+ * (`*_missing` classes). On the grid path IsobandLayer contour_limits (IsobandLayer.cpp:100-117,
+ * used at :663) replaces missing limits with -1e9…1e9, so there it paints all values; either way
+ * it is not part of the colour scale proper.
+ *
+ * Point bands (lo == hi, usually `value`) are taken as categorical: no gap is reported next to
+ * one. This is a heuristic: a categorical scale written with half-width ranges (e.g. 0.5…1.5)
+ * is not recognised and its spaces are still reported, and a real gap next to a point band in a
+ * continuous scale is missed. Two identical point bands are reported as an overlap.
+ */
+function sweepIsobands(bands: Band[], issues: Issue[]): void {
+  const inverted = bands.filter((b) => b.lo !== undefined && b.hi !== undefined && b.lo - b.hi > TOL);
+  for (const b of inverted)
+    issues.push({
+      severity: "error",
+      code: "scale-inverted",
+      message: `Band ${bandName(b)} has lolimit ${show(b.lo, "-inf")} above hilimit ${show(b.hi, "inf")}: it covers nothing`,
+      ...at(b),
+    });
+
+  const ranged = bands.filter((b) => (b.lo !== undefined || b.hi !== undefined) && !inverted.includes(b));
+  if (ranged.length < 2) return;
+  const cmp = (x: number, y: number) => (x < y ? -1 : x > y ? 1 : 0);
+  const point = (b: Band) => b.lo !== undefined && b.lo === b.hi;
+  const sorted = [...ranged].sort((a, b) => cmp(a.lo ?? -Infinity, b.lo ?? -Infinity) || cmp(a.hi ?? Infinity, b.hi ?? Infinity));
+
+  // Overlaps are grouped per band reaching furthest so far, so one wide (typo) band gives one issue.
+  const swallowed = new Map<Band, Band[]>();
+  let top = sorted[0];
+  let prev = sorted[0];
+  for (const cur of sorted.slice(1)) {
+    const reach = top.hi ?? Infinity;
+    const lo = cur.lo ?? -Infinity;
+    if (lo - reach > TOL) {
+      if (!point(top) && !point(cur)) {
+        const gap = lo - reach;
+        const finite = [width(top), width(cur)].filter((w) => Number.isFinite(w));
+        const hairline = finite.length > 0 && gap < 0.01 * Math.min(...finite);
+        issues.push({
+          severity: hairline ? "info" : "warning",
+          code: "scale-gap",
+          message: `Gap in the scale: no band covers ${show(top.hi, "inf")} … ${show(cur.lo, "-inf")} (between ${bandName(top)} and ${bandName(cur)})`,
+          ...at(cur),
+        });
+      }
+    } else if (reach - lo > TOL) {
+      swallowed.set(top, [...(swallowed.get(top) ?? []), cur]);
+    } else if (point(cur) && point(prev) && Math.abs((prev.lo as number) - lo) <= TOL) {
+      issues.push({
+        severity: "warning",
+        code: "scale-overlap",
+        message: `Point band ${bandName(cur)} repeats the value ${show(cur.lo, "-inf")} of ${bandName(prev)}`,
+        ...at(cur),
+      });
+    }
+    if ((cur.hi ?? Infinity) > reach) top = cur;
+    prev = cur;
+  }
+  for (const [wide, list] of swallowed) {
+    const from = list[0].lo ?? -Infinity;
+    const to = Math.min(wide.hi ?? Infinity, Math.max(...list.map((b) => b.hi ?? Infinity)));
+    const names = list.length === 1 ? bandName(list[0]) : `${bandName(list[0])} … ${bandName(list[list.length - 1])}`;
+    issues.push({
+      severity: "warning",
+      code: "scale-overlap",
+      message: `Band ${bandName(wide)}${wide.qid ? ` (${range(wide)})` : ""} overlaps ${plural(list.length, "band")} (${names}): values ${show(Number.isFinite(from) ? from : undefined, "-inf")} … ${show(Number.isFinite(to) ? to : undefined, "inf")} are covered twice`,
+      ...at(wide),
+    });
+  }
+}
+
+/**
+ * Checks of a scale. Isobands: `scale-inverted` (error) for lo > hi; the other bands with at least
+ * one limit are sorted by `lo` (undefined = −∞) and each is compared with the band reaching
+ * highest so far (so a band nested in a wider one causes no false gap), absolute tolerance 1e-9:
+ * `scale-gap` (warning; info when narrower than 1% of the narrower finite adjacent band, R23) and
+ * `scale-overlap` (warning, one per band that extends over its successors). See sweepIsobands.
  * `scale-duplicate-qid` (error) for repeated non-empty qids. With a CSS document (that parsed): `scale-class-missing` (error), `css-duplicate-class`
  * (warning, R17) and `scale-css-unused` (info). A generator scale gets no band checks.
  */
@@ -305,37 +388,7 @@ export function checkScale(s: Scale, css: CssDoc | undefined): Issue[] {
   const issues: Issue[] = [];
   if (s.kind === "isoline-generator") return issues;
 
-  // A band with neither limit contours the missing values (Contour Engine: NaN…NaN), not a range.
-  const ranged = s.bands.filter((b) => b.lo !== undefined || b.hi !== undefined);
-  if (s.kind === "isoband" && ranged.length > 1) {
-    const cmp = (x: number, y: number) => (x < y ? -1 : x > y ? 1 : 0);
-    const point = (b: Band) => b.lo !== undefined && b.lo === b.hi;
-    const sorted = [...ranged].sort(
-      (a, b) => cmp(a.lo ?? -Infinity, b.lo ?? -Infinity) || cmp(a.hi ?? Infinity, b.hi ?? Infinity),
-    );
-    let top = sorted[0];
-    for (const cur of sorted.slice(1)) {
-      const reach = top.hi ?? Infinity;
-      const lo = cur.lo ?? -Infinity;
-      // Point bands (`value`) form categorical scales: the space between categories is no gap.
-      if (lo - reach > TOL && !point(top) && !point(cur)) {
-        issues.push({
-          severity: "warning",
-          code: "scale-gap",
-          message: `Gap in the scale: no band covers ${show(top.hi, "inf")} … ${show(cur.lo, "-inf")} (between ${bandName(top)} and ${bandName(cur)})`,
-          ...at(cur),
-        });
-      } else if (reach - lo > TOL) {
-        issues.push({
-          severity: "warning",
-          code: "scale-overlap",
-          message: `Band ${bandName(cur)} overlaps ${bandName(top)}: both cover ${show(cur.lo, "-inf")} … ${show(Math.min(reach, cur.hi ?? Infinity), "inf")}`,
-          ...at(cur),
-        });
-      }
-      if ((cur.hi ?? Infinity) > reach) top = cur;
-    }
-  }
+  if (s.kind === "isoband") sweepIsobands(s.bands, issues);
 
   const seen = new Set<string>();
   for (const b of s.bands) {
