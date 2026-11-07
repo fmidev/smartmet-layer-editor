@@ -27,9 +27,16 @@ const lineOf = (starts: number[], pos: number): number => {
   return lo + 1;
 };
 
+/** Display line (1-based) whose source line is the greatest <= line; the first one on ties. */
+export function displayLineFor(sourceLines: number[], line: number): number {
+  let best = -1;
+  sourceLines.forEach((s, i) => { if (s <= line && (best < 0 || s > sourceLines[best])) best = i; });
+  return best + 1 || 1;
+}
+
 export function ProductView({ route, change, onScrolled }: { route: ProductRoute; change: Change; onScrolled?: (pos: number) => void }) {
   const file = route.file;
-  const mode = route.mode === "raw" ? "raw" : "resolved";
+  const wanted = route.mode === "raw" ? "raw" : "resolved";
   const [dto, setDto] = useState<ProductDto>();
   const [problem, setProblem] = useState<string>();
   const [scrollTo, setScrollTo] = useState<{ line?: number; pos?: number }>();
@@ -71,12 +78,13 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const go = (r: ProductRoute) => { window.location.hash = formatRoute(r); };
 
   const resolved = layer?.resolved;
+  const mode = resolved ? wanted : "raw"; // nothing to resolve (e.g. unparseable): show the raw text
+  useEffect(() => { setScrollTo(undefined); }, [mode, layerIndex]); // positions differ per text
   const resolvedStarts = useMemo(() => lineStarts(resolved?.text ?? ""), [resolved]);
 
   const marks = useMemo<Mark[] | undefined>(() => mode !== "resolved" || !resolved ? undefined : resolved.spans
     .filter((s) => s.source.via)
-    .map((s) => ({ from: s.from, to: s.to, className: `src-${s.source.via}`,
-      title: `${s.source.file}${s.source.line ? `:${s.source.line}` : ""} (via ${VIA[s.source.via!]})` })), [mode, resolved]);
+    .map((s) => ({ from: s.from, to: s.to, className: `src-${s.source.via}` })), [mode, resolved]); // hover tooltip carries the source
 
   const issueLines = useMemo(() => {
     const m = new Map<number, IssueDto[]>();
@@ -86,11 +94,12 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
       if (i.line === undefined) continue;
       if (mode === "raw") {
         if ((i.file ?? file) !== file) continue;
-        const idx = dto.raw.sourceLines.indexOf(i.line);
-        if (idx >= 0) add(idx + 1, i);
+        add(displayLineFor(dto.raw.sourceLines, i.line), i);
       } else if (resolved) {
         const f = i.file ?? file;
-        for (const s of resolved.spans) if (s.source.file === f && s.source.line === i.line) add(lineOf(resolvedStarts, s.from), i);
+        const lines = new Set<number>();
+        for (const s of resolved.spans) if (s.source.file === f && s.source.line === i.line) lines.add(lineOf(resolvedStarts, s.from));
+        lines.forEach((l) => add(l, i));
       }
     }
     return m;
@@ -112,9 +121,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     if (mode === "resolved" && n.span) { setScrollTo({ pos: n.span[0] }); return; }
     const { file: f, line } = n.source;
     if (mode === "raw" && f === file && line !== undefined) {
-      let best = -1;
-      dto.raw.sourceLines.forEach((s, i) => { if (s <= line && (best < 0 || s >= dto.raw.sourceLines[best])) best = i; });
-      setScrollTo({ line: best + 1 || 1 });
+      setScrollTo({ line: displayLineFor(dto.raw.sourceLines, line) });
     } else go2(f, line);
   };
   const go2 = (f: string, line?: number) => { window.location.hash = formatRoute({ view: "file", file: f, ...(line === undefined ? {} : { line }) }); };

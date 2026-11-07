@@ -84,9 +84,32 @@ describe("ProductView", () => {
     expect(spy).toHaveBeenLastCalledWith(2);
   });
 
+  it("outline click in raw mode uses the greatest source line <= target, first on ties", async () => {
+    const spy = vi.fn();
+    const d = dto({ raw: { text, sourceLines: [1, 2, 2, 7] } });
+    d.layers[0].outline[0].source = { file: F, line: 4 };
+    apiMock.mockResolvedValue(d);
+    render(<ProductView route={route({ mode: "raw" })} change={noChange} onScrolled={spy} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByText("wms"));
+    expect(spy).toHaveBeenLastCalledWith(2); // display line 2 starts at offset 2
+  });
+
+  it("does not re-scroll when the mode is toggled after an outline click", async () => {
+    const spy = vi.fn();
+    apiMock.mockResolvedValue(dto());
+    const { rerender } = render(<ProductView route={route()} change={noChange} onScrolled={spy} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByText("child"));
+    expect(spy).toHaveBeenCalledTimes(1);
+    rerender(<ProductView route={route({ mode: "raw" })} change={noChange} onScrolled={spy} />);
+    await act(async () => {});
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
   it("shows issues of an unparseable product", async () => {
     await show(dto({ layers: [], raw: { text: "{ oops", sourceLines: [1] },
-      issues: [{ severity: "error", code: "json-syntax", message: "bad json", file: F, line: 1 }] }), route({ mode: "raw" }));
+      issues: [{ severity: "error", code: "json-syntax", message: "bad json", file: F, line: 1 }] }));
     expect(document.querySelector(".cm-content")!.textContent).toContain("{ oops");
     expect(screen.getByText("bad json")).toBeTruthy();
     expect(document.querySelector(".outline")).toBeNull();

@@ -28,4 +28,16 @@ describe("CodeView", () => {
     rerender(<CodeView text={"a\nb\nc"} scrollTo={{ line: 3 }} onScrolled={(p) => got.push(p)} />);
     expect(got).toEqual([4]);
   });
+
+  it("keeps the view state when rerendered with equal text", () => {
+    const { container, rerender } = render(<CodeView text={"a\nb\nc"} lineNumbers={[1, 2, 3]} marks={[]} />);
+    const content = container.querySelector(".cm-content")!;
+    rerender(<CodeView text={"a\nb\nc"} lineNumbers={[4, 5, 6]} marks={[{ from: 0, to: 1, className: "m" }]} />);
+    expect(container.querySelector(".cm-content")).toBe(content); // same view, not recreated
+    expect(container.querySelector(".m")).toBeTruthy();
+    const nums = [...container.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].filter((e) => (e as HTMLElement).style.visibility !== "hidden").map((e) => e.textContent);
+    expect(nums).toEqual(["4", "5", "6"]);
+    rerender(<CodeView text={"x\ny"} />);
+    expect(container.querySelector(".cm-content")!.textContent).toContain("x");
+  });
 });

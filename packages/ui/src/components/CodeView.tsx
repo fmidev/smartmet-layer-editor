@@ -1,5 +1,5 @@
 import { json } from "@codemirror/lang-json";
-import { EditorState, RangeSet, StateEffect, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, RangeSet, StateEffect, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, gutter, hoverTooltip, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "react";
 import type { IssueDto } from "@tessera/server/dto";
@@ -43,9 +43,16 @@ function issueGutter(doc: EditorState["doc"], issueLines: Map<number, IssueDto[]
 
 const scrollEffect = (pos: number) => EditorView.scrollIntoView(pos, { y: "center" });
 
+const buildMarks = (doc: EditorState["doc"], marks?: Mark[]): Extension => !marks?.length ? [] : EditorView.decorations.of(Decoration.set(
+  marks.filter((m) => m.from < m.to && m.to <= doc.length)
+    .map((m) => Decoration.mark({ class: m.className, attributes: m.title ? { title: m.title } : undefined }).range(m.from, m.to)),
+  true,
+));
+
 export function CodeView(props: CodeViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
+  const comps = useRef({ nums: new Compartment(), marks: new Compartment(), issues: new Compartment() });
   const tooltipRef = useRef(props.tooltip);
   tooltipRef.current = props.tooltip;
   const scrolled = useRef(props.onScrolled);
@@ -53,13 +60,14 @@ export function CodeView(props: CodeViewProps) {
 
   const { text, lineNumbers: nums, marks, issueLines } = props;
 
+  // One view for the component's lifetime, so a refetch with equal text keeps selection and scroll.
   useEffect(() => {
-    const doc = EditorState.create({ doc: text }).doc;
-    const ext: Extension[] = [
+    const c = comps.current;
+    const state = EditorState.create({ doc: text, extensions: [
       json(),
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
-      lineNumbers({ formatNumber: (n) => String(nums?.[n - 1] ?? n) }),
+      c.nums.of([]), c.marks.of([]), c.issues.of([]),
       hoverTooltip((_v, pos) => {
         const t = tooltipRef.current?.(pos);
         if (!t) return null;
@@ -76,22 +84,27 @@ export function CodeView(props: CodeViewProps) {
           return { dom };
         } };
       }),
-    ];
-    if (issueLines?.size) ext.push(issueGutter(doc, issueLines));
-    if (marks?.length) {
-      const deco = Decoration.set(
-        marks.filter((m) => m.from < m.to && m.to <= doc.length)
-          .map((m) => Decoration.mark({ class: m.className, attributes: m.title ? { title: m.title } : undefined }).range(m.from, m.to)),
-        true,
-      );
-      ext.push(EditorView.decorations.of(deco));
-    }
-    const state = EditorState.create({ doc: text, extensions: ext });
-    if (!view.current) view.current = new EditorView({ state, parent: host.current! });
-    else view.current.setState(state);
-  }, [text, nums, marks, issueLines]);
+    ] });
+    const v = new EditorView({ state, parent: host.current! });
+    view.current = v;
+    return () => { v.destroy(); view.current = undefined; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => () => { view.current?.destroy(); view.current = undefined; }, []);
+  useEffect(() => {
+    const v = view.current;
+    if (v && v.state.doc.toString() !== text) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
+  }, [text]);
+
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    const c = comps.current;
+    v.dispatch({ effects: [
+      c.nums.reconfigure(lineNumbers({ formatNumber: (n) => String(nums?.[n - 1] ?? n) })),
+      c.marks.reconfigure(buildMarks(v.state.doc, marks)),
+      c.issues.reconfigure(issueLines?.size ? issueGutter(v.state.doc, issueLines) : []),
+    ] });
+  }, [text, nums, marks, issueLines]);
 
   const { scrollTo } = props;
   useEffect(() => {
@@ -105,7 +118,7 @@ export function CodeView(props: CodeViewProps) {
     pos = Math.min(pos, v.state.doc.length);
     v.dispatch({ selection: { anchor: pos }, effects: scrollEffect(pos) as StateEffect<unknown> });
     scrolled.current?.(pos);
-  }, [scrollTo, text]);
+  }, [scrollTo]);
 
   return <div className="codeview" ref={host} />;
 }
