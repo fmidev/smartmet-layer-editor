@@ -225,6 +225,14 @@ describe("validateProduct", () => {
     expect(codes(validateProduct(co, p))).not.toContain("svg-missing");
   });
 
+  it("qid-invalid for a numeric qid in a wms product without variants, as in dali", () => {
+    const product = { title: "T", views: [{ layers: [{ qid: 12, layer_type: "text" }] }] };
+    for (const root of ["wms", "dali"] as const) {
+      const { co, p } = setup(product, {}, root);
+      expect(codes(validateProduct(co, p)).filter((c) => c === "qid-invalid")).toEqual(["qid-invalid"]);
+    }
+  });
+
   it("qid-invalid for an object or array qid when styles are matched", () => {
     const { co, p } = setup({
       views: [{ layers: [{ qid: { a: 1 }, layer_type: "map" }, { qid: "b", layer_type: "map" }] }],

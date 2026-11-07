@@ -4,7 +4,7 @@ import { layersDir, rootDir, type Checkout, type ProductRef } from "../tree/tree
 import { dereference, loadJsonFile, preprocess, type PreprocessContext } from "../resolve/preprocess.js";
 import { dedupeIssues } from "../util/issues.js";
 import { cloneNode, toJson, type RNode, type RObject } from "../resolve/rnode.js";
-import { asciiLower, expand, replaceReferences, splitPath, type SubstituteOptions, type Substitutions } from "../resolve/substitute.js";
+import { asciiLower, collectQids, expand, replaceReferences, splitPath, type SubstituteOptions, type Substitutions } from "../resolve/substitute.js";
 
 export interface VariantResult {
   /** index in the `variants` array; 0 for a product without variants */
@@ -28,9 +28,9 @@ export interface WmsLayers {
 
 /**
  * Port of LayerFactory::createLayers: the WMS layers a product file publishes. Without
- * `variants` the product is one layer named `p.layerName` (preprocess + dereference, no
- * substitutions). With `variants` each element is one layer: `name` and `title` are taken out,
- * `title` replaces the top-level title of a fresh copy of the product, all other members are
+ * `variants` the product is one layer named `p.layerName` (preprocess + dereference, then the
+ * qid check of GetMap's final expand; no substitutions). With `variants` each element is one
+ * layer: `name` and `title` are taken out, `title` replaces the top-level title of a fresh copy of the product, all other members are
  * substitutions applied in the two phases (replaceReferences → preprocess → dereference →
  * expand), case-insensitively as the server calls them.
  *
@@ -61,6 +61,9 @@ export function expandWmsLayers(co: Checkout, p: ProductRef, opts: { onInclude?:
     const issues: Issue[] = [];
     let root = preprocess(raw, ctx, issues);
     root = dereference(root, issues);
+    // GetMap (wms/Handler.cpp wmsPreprocessJSON) always ends with Spine::JSON::expand(json,
+    // params, "", false), whose collect_qids throws on an invalid qid even without substitutions.
+    collectQids(root, issues, false);
     const title = root.kind === "object" ? root.entries.get("title") : undefined;
     out.layers.push({
       index: 0,

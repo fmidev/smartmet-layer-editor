@@ -112,6 +112,16 @@ describe("expandWmsLayers", () => {
     expect(json(r.layers[0].root).y).toBe(1);
   });
 
+  it("no variants: an invalid qid → qid-invalid (GetMap's expand runs collect_qids), once", () => {
+    const { co, p } = setup({ title: "T", views: [{ qid: 12, layers: [{ qid: "a.b" }] }], x: "ref:views" });
+    const r = expandWmsLayers(co, p);
+    const bad = r.layers[0].issues.filter((i) => i.code === "qid-invalid");
+    expect(bad.map((i) => [i.file, i.path])).toEqual([
+      [PF, ["views", 0, "qid"]],
+      [PF, ["views", 0, "layers", 0, "qid"]],
+    ]);
+  });
+
   it("missing title → variant-no-title + variant-failed", () => {
     const { co, p } = setup({ ...qidProduct, variants: [{ name: "a", title: "A" }, { name: "b" }] });
     const r = expandWmsLayers(co, p);
