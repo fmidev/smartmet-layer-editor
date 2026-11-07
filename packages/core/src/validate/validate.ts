@@ -7,7 +7,7 @@ import { toJson, type RNode, type RObject } from "../resolve/rnode.js";
 import { checkScale, readScale } from "../scale/scale.js";
 import { rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { compareBytes } from "../util/compare.js";
-import { dedupeIssuesByLocation, issueAt, withLines } from "../util/issues.js";
+import { dedupeIssues, issueAt, withLines } from "../util/issues.js";
 import { asString } from "../util/strings.js";
 import { expandWmsLayers } from "../variants/variants.js";
 
@@ -55,7 +55,7 @@ export function validateProduct(co: Checkout, p: ProductRef): Issue[] {
     for (const layer of productLayers(root)) checkLayer(ctx, layer);
     if (p.root === "wms") checkStyles(ctx, root);
   }
-  return withLines(dedupeIssuesByLocation(issues), co.fs);
+  return withLines(dedupeIssues(issues), co.fs);
 }
 
 interface Ctx {

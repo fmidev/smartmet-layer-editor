@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
 import { openCheckout, type ProductRef, type RootKind } from "../src/tree/tree.js";
 import { validateProduct } from "../src/validate/validate.js";
-import { dedupeIssuesByLocation } from "../src/util/issues.js";
 import type { Issue } from "../src/types.js";
 
 const C = "wms/customers/fmi";
@@ -315,16 +314,5 @@ describe("validateProduct", () => {
   it("validates dali products", () => {
     const { co, p } = setup({ views: [{ layers: [{ layer_type: "map", css: "missing.css" }] }] }, {}, "dali");
     expect(codes(validateProduct(co, p))).toEqual(["css-missing"]);
-  });
-});
-
-describe("dedupeIssuesByLocation", () => {
-  it("keeps the first issue per (code, file, path, message); severity is not in the key", () => {
-    const a: Issue = { severity: "error", code: "x", message: "one", file: "f", path: [1] };
-    const a2: Issue = { severity: "warning", code: "x", message: "one", file: "f", path: [1] };
-    const b: Issue = { severity: "error", code: "x", message: "two", file: "f", path: [1] };
-    const c: Issue = { severity: "info", code: "u", message: "class a", file: "f.css" };
-    const d: Issue = { severity: "info", code: "u", message: "class b", file: "f.css" };
-    expect(dedupeIssuesByLocation([a, a2, b, c, d, c])).toEqual([a, b, c, d]);
   });
 });

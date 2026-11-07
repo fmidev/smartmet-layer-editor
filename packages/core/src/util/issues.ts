@@ -2,24 +2,18 @@ import type { Fs } from "../fs.js";
 import { offsetToLine } from "../jsondoc/parse.js";
 import type { Issue, Origin } from "../types.js";
 
-/** Drop repeated issues (e.g. collect_qids runs in both substitution phases). Keeps the first. */
-export function dedupeIssues(issues: Issue[]): Issue[] {
-  const seen = new Set<string>();
-  return issues.filter((i) => {
-    const k = JSON.stringify([i.code, i.severity, i.file, i.path, i.message]);
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-}
-
 /**
- * Drop the same issue reached again (through several variants, includes or styles): one per
- * (code, file, path, message), the first kept. Severity is not part of the key. The message is,
- * so distinct problems at one location (two missing class tokens, two styles aborting at one
- * layer, several unused classes of one CSS file) are all kept.
+ * Drop repeated issues, keeping the first: one per (code, file, path, message). The same issue is
+ * reached again when collect_qids runs in both substitution phases, a file is included several
+ * times, a template is shared by several variants or styles, or a CSS file serves several layers.
+ *
+ * The message is part of the key, so distinct problems at one location (two missing class tokens,
+ * two styles aborting at one layer, several unused classes of one CSS file) are all kept.
+ * Severity is not: every code has one severity for a given message (scale-gap's info / warning
+ * follows from the band widths its message names), so a repeat never differs in it. `line` and
+ * `offset` follow from file and path and are not part of the key either.
  */
-export function dedupeIssuesByLocation(issues: Issue[]): Issue[] {
+export function dedupeIssues(issues: Issue[]): Issue[] {
   const seen = new Set<string>();
   return issues.filter((i) => {
     const k = JSON.stringify([i.code, i.file, i.path, i.message]);

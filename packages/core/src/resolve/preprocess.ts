@@ -3,7 +3,7 @@ import type { Issue } from "../types.js";
 import { parseJsonDoc } from "../jsondoc/parse.js";
 import { resolveJsonInclude } from "./lookup.js";
 import { normPath } from "../util/path.js";
-import { issueAt } from "../util/issues.js";
+import { dedupeIssues, issueAt } from "../util/issues.js";
 import { cloneNode, fromParsed, sortedKeys, type RNode } from "./rnode.js";
 
 /**
@@ -42,13 +42,7 @@ export function preprocess(n: RNode, ctx: PreprocessContext, issues: Issue[]): R
   const found: Issue[] = [];
   const out = walkPre(n, ctx, found, chain);
   // A file included several times would report its own issues once per inclusion.
-  const seen = new Set<string>();
-  for (const i of found) {
-    const key = JSON.stringify([i.code, i.file, i.path, i.message]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    issues.push(i);
-  }
+  issues.push(...dedupeIssues(found));
   return out;
 }
 
