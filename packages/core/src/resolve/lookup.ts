@@ -1,4 +1,7 @@
 import type { Fs } from "../fs.js";
+import { normPath } from "../util/path.js";
+
+const clean = (f: string | undefined) => (f === undefined ? undefined : normPath(f));
 
 /** Port of resolve_json_include (spine/Json.cpp). Returns the first existing candidate. */
 export function resolveJsonInclude(
@@ -66,7 +69,10 @@ function resolveInto(
   return fs.isFile(cur) ? cur : undefined;
 }
 
-/** Port of Plugin::resolveFilePath. `tested` equals the server's candidate list. */
+/**
+ * Port of Plugin::resolveFilePath. `tested` equals the server's candidate list; `file` has
+ * repeated slashes collapsed so origins compare equal to other paths.
+ */
 export function resolveFilePath(
   fs: Fs,
   rootPath: string,
@@ -76,7 +82,7 @@ export function resolveFilePath(
 ): { file?: string; tested: string[] } {
   const tested: string[] = [];
   try {
-    return { file: resolveInto(fs, rootPath, customer, subDir, fileName, tested), tested };
+    return { file: clean(resolveInto(fs, rootPath, customer, subDir, fileName, tested)), tested };
   } catch (e) {
     if (e instanceof AttackError) return { file: undefined, tested };
     throw e;
@@ -96,7 +102,7 @@ export function resolveSvgPath(
   try {
     let file = resolveInto(fs, rootPath, customer, subDir, name + ".svg", tested);
     if (file === undefined) file = resolveInto(fs, rootPath, customer, subDir, name, tested);
-    return { file, tested };
+    return { file: clean(file), tested };
   } catch (e) {
     if (e instanceof AttackError) return { file: undefined, tested };
     throw e;

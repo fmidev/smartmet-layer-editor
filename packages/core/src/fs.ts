@@ -1,4 +1,5 @@
 import * as nodeFsApi from "node:fs";
+import { normPath } from "./util/path.js";
 
 export interface Fs {
   /** undefined if missing or not a file */
@@ -55,7 +56,7 @@ export const nodeFs: Fs = {
 export function memFs(input: Record<string, string>): Fs {
   // Repeated slashes are one separator, as in a POSIX path lookup ("layers//a.json").
   const norm = (p: string) => {
-    const c = p.replace(/\/{2,}/g, "/");
+    const c = normPath(p);
     return c.length > 1 ? c.replace(/\/+$/, "") : c;
   };
   const files: Record<string, string> = Object.create(null);

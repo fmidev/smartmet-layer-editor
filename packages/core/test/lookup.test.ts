@@ -53,13 +53,13 @@ describe("resolveFilePath", () => {
   it("duplicates in tested when an earlier candidate exists (server quirk)", () => {
     const { fs } = fixture({ "wms/resources/layers/layers//a.css": "" });
     const r = resolveFilePath(fs, R, "fmi", "/layers/", "a.css");
-    expect(r.file).toBe(`${R}/resources/layers/layers//a.css`);
+    expect(r.file).toBe(`${R}/resources/layers/layers/a.css`);
     expect(r.tested.slice(2)).toEqual(Array(3).fill(`${R}/resources/layers/layers//a.css`));
   });
   it("resources/subDir hit", () => {
     const { fs } = fixture({ "wms/resources/layers//a.css": "" });
     const r = resolveFilePath(fs, R, "fmi", "/layers/", "a.css");
-    expect(r.file).toBe(`${R}/resources/layers//a.css`);
+    expect(r.file).toBe(`${R}/resources/layers/a.css`);
     expect(r.tested.at(-1)).toBe(`${R}/resources/layers//a.css`);
   });
   it("filters special case", () => {
@@ -123,6 +123,12 @@ describe("resolveSvgPath", () => {
   it("attack names yield no file", () => {
     const { fs } = fixture({});
     expect(resolveSvgPath(fs, R, "fmi", "/symbols/", "../s")).toEqual({ file: undefined, tested: [] });
+  });
+  it("file has repeated slashes collapsed, tested is exact", () => {
+    const { fs } = fixture({ "wms/resources/symbols/s.svg": "" });
+    const r = resolveSvgPath(fs, R, "fmi", "/symbols/", "s");
+    expect(r.file).toBe(`${R}/resources/symbols/s.svg`);
+    expect(r.tested.at(-1)).toBe(`${R}/resources/symbols//s.svg`);
   });
   it("missing", () => {
     expect(resolveSvgPath(fixture({}).fs, R, "fmi", "/symbols/", "s").file).toBeUndefined();

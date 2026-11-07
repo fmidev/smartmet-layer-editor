@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
+import { normPath } from "../src/util/path.js";
 import type { JsonValue } from "../src/types.js";
 import { toJson, type RNode } from "../src/resolve/rnode.js";
-import { openCheckout, type ProductRef } from "../src/tree/tree.js";
+import { listProducts, openCheckout, type ProductRef } from "../src/tree/tree.js";
 import { resolveProduct, type Stage } from "../src/resolve/product.js";
 import type { Substitutions } from "../src/resolve/substitute.js";
 
@@ -134,5 +135,69 @@ describe("resolveProduct", () => {
     });
     const r = resolveProduct(co, p, { substitutions: new Map([["x", 1]]) });
     expect(r.issues.map((i) => i.code).sort()).toEqual(["include-missing", "qid-invalid", "ref-missing"]);
+  });
+
+  describe("subst-upward-path (Plugin.cpp traversal guard, R15)", () => {
+    const bad = (v: JsonValue) =>
+      new Map<string, JsonValue>([
+        ["l1.isobands", v],
+        ["title", "X"],
+      ]);
+    it("a plain json:/ref: value containing '..' is reported and dropped from both phases", () => {
+      const { co, p } = setup();
+      for (const v of ["json:../isobands/b.json", "ref:a..b"]) {
+        const r = resolveProduct(co, p, { substitutions: bad(v) });
+        expect(r.issues.map((i) => [i.code, i.severity])).toEqual([["subst-upward-path", "error"]]);
+        expect(r.issues[0].message).toContain("l1.isobands");
+        const json = toJson(r.root!);
+        expect(layers(json)[0]).toMatchObject({ isobands: [{ lolimit: 0 }] });
+        expect((json as { title: string }).title).toBe("X");
+      }
+    });
+    it("a quoted JSON-string value is decoded before the check", () => {
+      const { co, p } = setup();
+      const r = resolveProduct(co, p, { stage: 2, substitutions: bad('"json:../x.json"') });
+      expect(r.issues.map((i) => i.code)).toEqual(["subst-upward-path"]);
+      expect(layers(toJson(r.root!))[0]).toMatchObject({ isobands: "json:isobands/a.json" });
+      // jsoncpp's Reader ignores what follows the first value.
+      const junk = resolveProduct(co, p, { stage: 2, substitutions: bad('"json:../x.json" junk') });
+      expect(junk.issues.map((i) => i.code)).toEqual(["subst-upward-path"]);
+      // A quoted value that does not decode to a string is checked as written.
+      const ok = resolveProduct(co, p, { stage: 2, substitutions: bad('"json:..') });
+      expect(ok.issues.map((i) => i.code)).toEqual([]);
+    });
+    it("values without '..' or not references pass; non-strings are ignored", () => {
+      const { co, p } = setup();
+      const subs = new Map<string, JsonValue>([
+        ["a", "x/../y"],
+        ["b", ["json:../x"]],
+        ["l1.isobands", "json:isobands/b.json"],
+      ]);
+      expect(resolveProduct(co, p, { substitutions: subs }).issues).toEqual([]);
+    });
+    it("no check at stage 1", () => {
+      const { co, p } = setup();
+      const r = resolveProduct(co, p, { stage: 1, substitutions: bad("json:../x.json") });
+      expect(r.issues).toEqual([]);
+      expect(toJson(r.root!)).toEqual(product);
+    });
+  });
+
+  it("a checkout opened with a trailing slash gives clean, consistent origins", () => {
+    const { co } = setup();
+    const co2 = openCheckout(co.fs, "/conf/");
+    const [p] = listProducts(co2, "wms", "fmi");
+    expect(p.file).toBe(PF);
+    const r = resolveProduct(co2, p, { stage: 3 });
+    expect(r.root!.origin.file).toBe(PF);
+    const files = new Set<string>();
+    const walk = (n: RNode) => {
+      files.add(n.origin.file);
+      if (n.kind === "array") n.items.forEach(walk);
+      else if (n.kind === "object") n.entries.forEach(walk);
+    };
+    walk(r.root!);
+    expect([...files].sort()).toEqual([`/conf/${C}/layers/isobands/a.json`, PF]);
+    expect([...files].every((f) => f === normPath(f))).toBe(true);
   });
 });

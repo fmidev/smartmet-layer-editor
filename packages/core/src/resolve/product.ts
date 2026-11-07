@@ -1,4 +1,4 @@
-import type { Issue } from "../types.js";
+import type { Issue, JsonValue } from "../types.js";
 import { layersDir, rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { dereference, loadJsonFile, preprocess } from "./preprocess.js";
 import type { RNode } from "./rnode.js";
@@ -25,13 +25,13 @@ export function resolveProduct(
   opts: { stage?: Stage; substitutions?: Substitutions } = {},
 ): ResolvedProduct {
   const stage = opts.stage ?? 5;
-  const subs = opts.substitutions ?? new Map();
   const found: Issue[] = [];
   const done = (root?: RNode): ResolvedProduct => ({ product: p, root, issues: dedupe(found) });
 
   let root = loadJsonFile(co.fs, p.file, found);
   if (root === undefined || stage === 1) return done(root);
 
+  const subs = guardUpwardPaths(opts.substitutions ?? new Map(), p.file, found);
   const origin = { file: p.file, path: [] };
   replaceReferences(root, subs, origin, found);
   if (stage === 2) return done(root);
@@ -45,6 +45,44 @@ export function resolveProduct(
 
   expand(root, subs, origin, found, { caseInsensitive: false });
   return done(root);
+}
+
+/**
+ * Plugin.cpp's traversal guard (R15): a `json:` / `ref:` value containing ".." makes the server
+ * throw. A value starting with `"` is first decoded like jsoncpp's Reader (the leading JSON
+ * string; what follows it is ignored). The editor reports `subst-upward-path` and drops the key
+ * from both phases. Only the query-string path has this guard; variants do not.
+ */
+function guardUpwardPaths(subs: Substitutions, file: string, issues: Issue[]): Substitutions {
+  const out: Substitutions = new Map();
+  for (const [key, v] of subs) {
+    if (typeof v === "string" && isUpward(decodeQuoted(v))) {
+      issues.push({
+        severity: "error",
+        code: "subst-upward-path",
+        message: `Substitution '${key}': relative upward paths are not allowed in includes`,
+        file,
+        path: [],
+      });
+    } else {
+      out.set(key, v);
+    }
+  }
+  return out;
+}
+
+const isUpward = (s: string) => (s.startsWith("json:") || s.startsWith("ref:")) && s.includes("..");
+
+function decodeQuoted(v: string): string {
+  if (!v.startsWith('"')) return v;
+  const m = /^"(?:[^"\\]|\\.)*"/.exec(v);
+  if (m === null) return v;
+  try {
+    const d: JsonValue = JSON.parse(m[0]);
+    return typeof d === "string" ? d : v;
+  } catch {
+    return v;
+  }
 }
 
 /** The same issue can be seen at stages 2 and 5 (collect_qids runs in both). */

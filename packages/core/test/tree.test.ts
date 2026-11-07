@@ -25,6 +25,13 @@ describe("tree", () => {
     expect(rootDir(co, "wms")).toBe("/conf/wms");
     expect(layersDir(co, "wms", "fmi")).toBe("/conf/wms/customers/fmi/layers");
   });
+  it("normalises the checkout path (trailing and repeated slashes)", () => {
+    for (const p of ["/conf/", "//conf//", "/conf"]) {
+      const c = openCheckout(fs, p);
+      expect(c.path).toBe("/conf");
+      expect(listProducts(c, "wms", "fmi").map((x) => x.file)).toContain("/conf/wms/customers/fmi/products/top.json");
+    }
+  });
   it("lists customers sorted, directories only", () => {
     expect(listCustomers(co, "wms")).toEqual(["abc", "fmi"]);
     expect(listCustomers(co, "csection")).toEqual([]);

@@ -1,5 +1,6 @@
 import type { Fs } from "../fs.js";
 import { compareBytes } from "../util/compare.js";
+import { normPath } from "../util/path.js";
 
 export type RootKind = "wms" | "dali" | "csection";
 export interface Checkout {
@@ -19,8 +20,10 @@ export interface ProductRef {
 
 const ROOT_KINDS: RootKind[] = ["wms", "dali", "csection"];
 
+/** The path is normalised once (repeated and trailing slashes removed) so derived paths compare equal. */
 export function openCheckout(fs: Fs, path: string): Checkout {
-  return { fs, path, roots: ROOT_KINDS.filter((r) => fs.isDir(`${path}/${r}`)) };
+  const p = normPath(path).replace(/\/$/, "");
+  return { fs, path: p, roots: ROOT_KINDS.filter((r) => fs.isDir(`${p}/${r}`)) };
 }
 
 export function rootDir(co: Checkout, root: RootKind): string {

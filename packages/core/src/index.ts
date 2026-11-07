@@ -12,3 +12,4 @@ export * from "./resolve/preprocess.js";
 export * from "./util/compare.js";
 export * from "./resolve/substitute.js";
 export * from "./resolve/product.js";
+export * from "./util/path.js";
