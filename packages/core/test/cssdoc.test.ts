@@ -140,4 +140,34 @@ describe("other edits", () => {
     const r = ok(applyCssEdits(t, [{ op: "setDecl", className: "a", prop: "fill", value: "green" }, { op: "addRule", className: "n", decls: { fill: "red" } }]));
     expect(r.text).toBe("/* top */\nsvg { }\n@media print {\n  .a { fill: red }\n}\n.a { fill: green } /* tail */\n.n { fill: red; }\n");
   });
+
+  it("setDecl on an important declaration keeps !important exactly once", () => {
+    for (const t of [".a { fill: red !important }\n", ".a { fill: red!important }\n", ".a { fill: red ! important }\n"]) {
+      const r = ok(applyCssEdits(t, [{ op: "setDecl", className: "a", prop: "fill", value: "blue" }]));
+      expect(r.text.match(/important/g)).toHaveLength(1);
+      expect(r.text).toMatch(/fill: blue ?! ?important/);
+    }
+  });
+  it("value containing ! is refused", () => {
+    for (const t of [".a { fill: red !important }\n", ".a { fill: red }\n"]) {
+      expect(refused(applyCssEdits(t, [{ op: "setDecl", className: "a", prop: "fill", value: "blue !important" }]))).toBe("invalid value");
+    }
+    expect(refused(applyCssEdits("", [{ op: "addRule", className: "a", decls: { fill: "blue !important" } }]))).toBe("invalid value");
+  });
+  it("comment inside value refused, same value fine", () => {
+    const t = ".a { fill: red/* c */; }\n";
+    expect(refused(applyCssEdits(t, [{ op: "setDecl", className: "a", prop: "fill", value: "blue" }]))).toBe("comment inside value");
+    expect(ok(applyCssEdits(t, [{ op: "setDecl", className: "a", prop: "fill", value: "red" }])).changed).toBe(false);
+  });
+  it("case-variant duplicate props refused", () => {
+    expect(refused(applyCssEdits("", [{ op: "addRule", className: "a", decls: { fill: "red", FILL: "blue" } }]))).toBe("ambiguous declaration");
+  });
+  it("setDecl with duplicate declarations is ambiguous", () => {
+    expect(refused(applyCssEdits(".a { fill: red; fill: blue }\n", [{ op: "setDecl", className: "a", prop: "fill", value: "x" }]))).toBe("ambiguous declaration");
+  });
+  it("; inside url() or string is refused as invalid value", () => {
+    for (const value of ["url(data:image/png;base64,AA)", '"a;b"']) {
+      expect(refused(applyCssEdits(".a { fill: red }\n", [{ op: "setDecl", className: "a", prop: "fill", value }]))).toBe("invalid value");
+    }
+  });
 });

@@ -53,7 +53,7 @@ const refuse = (reason: string): never => {
 };
 
 function validValue(v: string): boolean {
-  return v.trim() === v && v !== "" && !/[;{}\n\r]/.test(v) && !v.includes("/*") && !v.includes("*/") && balanced(v);
+  return v.trim() === v && v !== "" && !/[;{}!\n\r]/.test(v) && !v.includes("/*") && !v.includes("*/") && balanced(v);
 }
 function balanced(v: string): boolean {
   let depth = 0;
@@ -122,6 +122,7 @@ function applyOne(text: string, edit: CssEdit): string {
       const existing = declsNamed(rule, edit.prop);
       if (existing.length > 1) refuse("ambiguous declaration");
       if (existing.length === 1) {
+        if (existing[0].value !== edit.value && existing[0].raws.value) refuse("comment inside value");
         existing[0].value = edit.value;
       } else {
         const last = lastDecl(rule);
@@ -150,9 +151,12 @@ function applyOne(text: string, edit: CssEdit): string {
       if (!CLASS_NAME.test(className)) refuse("invalid class name");
       if (findRules(root, className).length > 0) refuse("rule exists");
       const parts: string[] = [];
+      const seen = new Set<string>();
       for (const [p, v] of Object.entries(edit.decls)) {
         if (!PROP_NAME.test(p)) refuse("invalid property name");
         if (!validValue(v)) refuse("invalid value");
+        if (seen.has(p.toLowerCase())) refuse("ambiguous declaration");
+        seen.add(p.toLowerCase());
         parts.push(`${p}: ${v};`);
       }
       const eol = eolOf(text);
@@ -174,8 +178,10 @@ function verify(before: string, after: string, edit: CssEdit): void {
   const rules = findRules(root, edit.className);
   switch (edit.op) {
     case "setDecl": {
+      const prev = findRules(parse(before), edit.className)[0];
+      const wasImportant = prev ? (declsNamed(prev, edit.prop)[0]?.important ?? false) : false;
       const d = rules.length === 1 ? declsNamed(rules[0], edit.prop) : [];
-      if (d.length !== 1 || d[0].value !== edit.value) refuse("edit verification failed");
+      if (d.length !== 1 || d[0].value !== edit.value || Boolean(d[0].important) !== wasImportant) refuse("edit verification failed");
       break;
     }
     case "removeDecl":
