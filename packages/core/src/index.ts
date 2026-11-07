@@ -47,5 +47,8 @@ export { checkScale, readScale, type Band, type BandColours, type ColourSource, 
 export { validateProduct } from "./validate/validate.js";
 export { buildUsageIndex, type UsageIndex } from "./usage/usage.js";
 
+// Checkout index: usage, search, problem counts
+export { buildCheckoutIndex, type CheckoutIndex, type ProductProblems, type SearchField, type SearchHit } from "./index/checkout-index.js";
+
 // Product outline (views and layers of a resolved product)
 export { productOutline, type OutlineNode } from "./outline/outline.js";

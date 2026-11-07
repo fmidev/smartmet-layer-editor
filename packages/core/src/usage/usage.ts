@@ -28,6 +28,27 @@ export interface UsageIndex {
  * gives undefined for a file that is not valid UTF-8, which then has no hash).
  */
 export function buildUsageIndex(co: Checkout): UsageIndex {
+  const b = createUsageBuilder(co);
+  for (const root of co.roots) for (const p of listProducts(co, root)) b.addProduct(p);
+  return b.finish();
+}
+
+/** What resolving one product yielded, for callers that look into the resolved trees too. */
+export interface ProductResolution {
+  /** resolved trees: one per wms layer or variant that could be built, one otherwise */
+  roots: RNode[];
+  /** wms layer names of the product (the layer and every variant with a name); empty otherwise */
+  layerNames: string[];
+}
+
+export interface UsageBuilder {
+  /** Resolve the product like the server, record its includes and `css` files, return the trees. */
+  addProduct(p: ProductRef): ProductResolution;
+  finish(): UsageIndex;
+}
+
+/** The per-product step of buildUsageIndex; products are numbered in the order they are added. */
+export function createUsageBuilder(co: Checkout): UsageBuilder {
   const products: ProductRef[] = [];
   const users = new Map<string, Set<number>>();
   const use = (file: string, i: number) => {
@@ -36,27 +57,30 @@ export function buildUsageIndex(co: Checkout): UsageIndex {
     s.add(i);
   };
 
-  for (const root of co.roots) {
-    for (const p of listProducts(co, root)) {
-      const i = products.push(p) - 1;
-      const onInclude = (file: string) => use(file, i);
-      const trees: RNode[] = [];
-      if (root === "wms") {
-        for (const v of expandWmsLayers(co, p, { onInclude }).layers) if (v.root !== undefined) trees.push(v.root);
-      } else {
-        const r = resolveProduct(co, p, { onInclude });
-        if (r.root !== undefined) trees.push(r.root);
+  const addProduct = (p: ProductRef): ProductResolution => {
+    const i = products.push(p) - 1;
+    const onInclude = (file: string) => use(file, i);
+    const trees: RNode[] = [];
+    const layerNames: string[] = [];
+    if (p.root === "wms") {
+      for (const v of expandWmsLayers(co, p, { onInclude }).layers) {
+        if (v.root !== undefined) trees.push(v.root);
+        if (v.name !== undefined) layerNames.push(v.name);
       }
-      const cssSeen = new Set<string>();
-      for (const t of trees)
-        for (const css of cssValues(t)) {
-          if (cssSeen.has(css) || p.customer === "") continue;
-          cssSeen.add(css);
-          const { file } = resolveFilePath(co.fs, rootDir(co, root), p.customer, "/layers/", css);
-          if (file !== undefined) use(file, i);
-        }
+    } else {
+      const r = resolveProduct(co, p, { onInclude });
+      if (r.root !== undefined) trees.push(r.root);
     }
-  }
+    const cssSeen = new Set<string>();
+    for (const t of trees)
+      for (const css of cssValues(t)) {
+        if (cssSeen.has(css) || p.customer === "") continue;
+        cssSeen.add(css);
+        const { file } = resolveFilePath(co.fs, rootDir(co, p.root), p.customer, "/layers/", css);
+        if (file !== undefined) use(file, i);
+      }
+    return { roots: trees, layerNames };
+  };
 
   const hashes = new Map<string, string | undefined>();
   const hash = (file: string) => {
@@ -88,11 +112,13 @@ export function buildUsageIndex(co: Checkout): UsageIndex {
     return dups.map((g) => [...g]);
   };
 
-  return {
+  const finish = (): UsageIndex => ({
     usedBy: (file) => [...(users.get(normPath(file)) ?? [])].sort((a, b) => a - b).map((i) => products[i]),
     duplicates,
     hash,
-  };
+  });
+
+  return { addProduct, finish };
 }
 
 function readBytes(fs: Fs, file: string): Uint8Array | undefined {

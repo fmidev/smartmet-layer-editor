@@ -47,6 +47,7 @@ describe("package entries", () => {
       [
         "applyCssEdits",
         "applyJsonEdits",
+        "buildCheckoutIndex",
         "buildUsageIndex",
         "checkScale",
         "expandWmsLayers",

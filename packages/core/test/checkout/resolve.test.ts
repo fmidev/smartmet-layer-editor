@@ -2,7 +2,7 @@
 // include or reference (the old prototype reported 775), and every product file is found.
 import * as path from "node:path";
 import { expect, it } from "vitest";
-import { expandWmsLayers, listProducts, openCheckout, resolveProduct, type Issue, type RootKind } from "../../src/index.js";
+import { buildCheckoutIndex, expandWmsLayers, listProducts, openCheckout, resolveProduct, validateProduct, type Issue, type RootKind } from "../../src/index.js";
 import { nodeFs } from "../../src/node.js";
 import { checkoutSuite, listFiles, rel } from "./setup.js";
 
@@ -87,4 +87,17 @@ checkoutSuite("whole checkout: resolution (§9 c)", (dir) => {
     expect(includes).toBeGreaterThan(1000);
     expect(unique, "broken includes or references").toEqual([]);
   });
+
+  it("buildCheckoutIndex over the checkout", async () => {
+    const co = openCheckout(nodeFs, dir());
+    const t0 = Date.now();
+    const idx = await buildCheckoutIndex(co, { pause: () => new Promise((r) => setImmediate(r)) });
+    const ms = Date.now() - t0;
+    let expected = 0;
+    for (const root of co.roots) for (const p of listProducts(co, root)) expected += validateProduct(co, p).filter((i) => i.severity === "error").length;
+    const problems = idx.problems();
+    console.log(`checkout index built in ${ms} ms; ${problems.length} products with problems`);
+    expect(idx.search("temperature").length).toBeGreaterThan(0);
+    expect(problems.reduce((n, p) => n + p.errors, 0)).toBe(expected);
+  }, 120_000);
 });
