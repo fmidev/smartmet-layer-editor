@@ -35,7 +35,9 @@ function walkFiles(dir: string): string[] {
 }
 
 function snapshot(real: string): { git: string; hashes: string } {
-  const git = spawnSync("git", ["-C", real, "status", "--porcelain"], { encoding: "utf8" }).stdout;
+  const r = spawnSync("git", ["-C", real, "status", "--porcelain"], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git status failed (${r.status}): ${r.stderr}`);
+  const git = r.stdout;
   const h = createHash("sha256");
   for (const r of FILE_ROOTS) {
     for (const f of walkFiles(path.join(real, r))) {
@@ -77,6 +79,11 @@ if (!conf) {
     });
     afterAll(async () => {
       await app?.close();
+      // After the server is closed, so nothing can still be written; a failure here fails the suite.
+      expect(logged, "server errors").toEqual([]);
+      const after = snapshot(real);
+      expect(after.git, "checkout untouched: git status --porcelain").toBe(before.git);
+      expect(after.hashes, "checkout untouched: SHA-256 of every file under the roots").toBe(before.hashes);
     });
 
     const productFiles = () => ROOTS.flatMap((r) => listProducts(co, r).map((p) => path.relative(real, p.file)));
@@ -88,8 +95,8 @@ if (!conf) {
       for (const root of ROOTS) {
         const n = (tree.roots.find((x) => x.root === root)?.customers ?? []).reduce((s, c) => s + c.products.length, 0);
         expect(n).toBe(listProducts(co, root).length);
+        expect(n).toBeGreaterThan(0);
         if (n !== PHASE1_COUNTS[root]) console.warn(`${root}: ${n} products (phase 1 measured ${PHASE1_COUNTS[root]}); checkout has changed`);
-        else expect(n).toBe(PHASE1_COUNTS[root]);
       }
     });
 
@@ -97,6 +104,8 @@ if (!conf) {
       const files = productFiles();
       const times: [number, string][] = [];
       const t0 = performance.now();
+      let spans = 0;
+      let resolvedLayers = 0;
       for (const f of files) {
         const t = performance.now();
         const r = await get(`/api/product?file=${q(f)}`);
@@ -105,11 +114,15 @@ if (!conf) {
         const dto = JSON.parse(r.text) as ProductDto;
         expect(dto.layers.length, f).toBeGreaterThan(0);
         for (const l of dto.layers) {
+          if (l.resolved !== undefined) resolvedLayers++;
           for (const s of l.resolved?.spans ?? []) {
+            spans++;
             expect(s.source.file.startsWith("/") || s.source.file.split("/").includes(".."), `${f}: ${s.source.file}`).toBe(false);
           }
         }
       }
+      expect(resolvedLayers, "layers with resolved text").toBeGreaterThan(0);
+      expect(spans, "resolved spans checked").toBeGreaterThan(0);
       const total = performance.now() - t0;
       times.sort((a, b) => b[0] - a[0]);
       console.log(`products: ${files.length} requests in ${(total / 1000).toFixed(1)} s; slowest 5:\n` + times.slice(0, 5).map(([ms, f]) => `  ${ms.toFixed(0)} ms ${f}`).join("\n"));
@@ -135,19 +148,15 @@ if (!conf) {
       expect(s.indexing).toBe(false);
       expect(s.hits.length).toBeGreaterThan(0);
       const p = JSON.parse((await get("/api/problems")).text) as ProblemsDto;
+      expect(p.products.length).toBeGreaterThan(0);
+      expect(p.products.every((x) => typeof x.errors === "number")).toBe(true);
       const apiErrors = p.products.reduce((n, x) => n + (x.errors ?? 0), 0);
       let expected = 0;
       for (const root of ROOTS) {
         for (const pr of listProducts(co, root)) expected += validateProduct(co, pr).filter((i) => i.severity === "error").length;
       }
+      expect(expected).toBeGreaterThan(0);
       expect(apiErrors).toBe(expected);
-    });
-
-    it("checkout untouched", () => {
-      expect(logged).toEqual([]);
-      const after = snapshot(real);
-      expect(after.git).toBe(before.git);
-      expect(after.hashes).toBe(before.hashes);
     });
   });
 }
