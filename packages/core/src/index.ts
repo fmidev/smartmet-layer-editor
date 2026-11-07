@@ -9,3 +9,4 @@ export * from "./tree/tree.js";
 export * from "./resolve/lookup.js";
 export * from "./resolve/rnode.js";
 export * from "./resolve/preprocess.js";
+export * from "./util/compare.js";

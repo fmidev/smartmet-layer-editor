@@ -1,4 +1,5 @@
 import type { JsonValue, Origin } from "../types.js";
+import { compareBytes } from "../util/compare.js";
 
 /** Origin-tracking JSON tree. Object entries keep file (insertion) order. */
 export type RNode =
@@ -56,11 +57,7 @@ export function cloneNode(n: RNode): RNode {
   }
 }
 
-/**
- * Member names in jsoncpp order (objects are std::map<CZString>, i.e. byte-wise strcmp-like order).
- * Caveat: JS `<` compares UTF-16 code units, which matches UTF-8 byte order for all BMP characters
- * except that surrogate pairs (U+10000+) sort before U+E000..U+FFFF here but after them in UTF-8.
- */
+/** Member names in jsoncpp order (objects are std::map<CZString>: UTF-8 byte order). */
 export function sortedKeys(n: RObject): string[] {
-  return [...n.entries.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return [...n.entries.keys()].sort(compareBytes);
 }

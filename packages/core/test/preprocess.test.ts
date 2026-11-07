@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
 import type { Issue, JsonValue } from "../src/types.js";
 import { cloneNode, fromJson, sortedKeys, toJson, type RNode } from "../src/resolve/rnode.js";
+import { compareBytes } from "../src/util/compare.js";
 import { dereference, loadJsonFile, preprocess } from "../src/resolve/preprocess.js";
 
 const R = "/conf/wms";
@@ -44,6 +45,18 @@ describe("RNode", () => {
     expect([...n.entries.keys()]).toEqual(["b", "a", "B"]);
     expect(sortedKeys(n)).toEqual(["B", "a", "b"]);
   });
+  it("compareBytes is UTF-8 byte order (code point order)", () => {
+    expect(compareBytes("\uffff", "\u{1F600}")).toBeLessThan(0);
+    expect(compareBytes("B", "a")).toBeLessThan(0);
+    expect(compareBytes("a", "ab")).toBeLessThan(0);
+    expect(compareBytes("x", "x")).toBe(0);
+    expect(compareBytes("\u00e4", "z")).toBeGreaterThan(0);
+  });
+  it("sortedKeys uses byte order beyond the BMP", () => {
+    const n = fromJson({ "\u{1F600}": 1, "\uffff": 2, x: 3 }, { file: "f", path: [] });
+    if (n.kind !== "object") throw new Error();
+    expect(sortedKeys(n)).toEqual(["x", "\uffff", "\u{1F600}"]);
+  });
   it("cloneNode is deep", () => {
     const n = fromJson({ a: [1] }, { file: "f", path: [] });
     const c = cloneNode(n);
@@ -59,6 +72,8 @@ describe("loadJsonFile", () => {
     const { fs } = fixture({});
     const issues: Issue[] = [];
     expect(loadJsonFile(fs, "/conf/x.json", issues)).toBeUndefined();
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ severity: "error", code: "file-missing", file: "/conf/x.json" });
   });
   it("syntax error → undefined + json-syntax", () => {
     const { fs } = fixture({ "x.json": "{ a: }" });
@@ -121,6 +136,46 @@ describe("preprocess", () => {
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatchObject({ severity: "error", code: "include-cycle", file: `${R}/b.json`, path: ["a"] });
     expect(toJson(root)).toEqual({ a: { b: { a: "json:/a.json" } } });
+  });
+
+  it("include found by isFile but unreadable → file-missing, string kept", () => {
+    const { fs: base } = fixture({ "wms/customers/fmi/layers/prod.json": { a: "json:/x.json" }, "wms/x.json": { y: 1 } });
+    const fs = { ...base, readText: (abs: string) => (abs === `${R}/x.json` ? undefined : base.readText(abs)) };
+    const issues: Issue[] = [];
+    const root = loadJsonFile(fs, P, issues)!;
+    preprocess(root, { fs, rootPath: R, layersPath: L }, issues);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ severity: "error", code: "file-missing", file: `${R}/x.json` });
+    expect(toJson(root)).toEqual({ a: "json:/x.json" });
+  });
+
+  it("same broken file included twice reports its json-syntax issue once", () => {
+    const { root, ctx, issues } = load({
+      "wms/customers/fmi/layers/prod.json": { a: "json:/x.json", b: "json:/x.json" },
+      "wms/x.json": "{ broken",
+    });
+    preprocess(root, ctx, issues);
+    const syntax = issues.filter((i) => i.code === "json-syntax");
+    expect(syntax.length).toBeGreaterThan(0);
+    expect(new Set(syntax.map((i) => JSON.stringify(i))).size).toBe(syntax.length);
+    const { root: r1, ctx: c1, issues: i1 } = load({
+      "wms/customers/fmi/layers/prod.json": { a: "json:/x.json" },
+      "wms/x.json": "{ broken",
+    });
+    preprocess(r1, c1, i1);
+    expect(syntax).toEqual(i1.filter((i) => i.code === "json-syntax"));
+  });
+
+  it("include-cycle at the root of an included file has path []", () => {
+    const { root, ctx, issues } = load({
+      "wms/customers/fmi/layers/prod.json": { a: "json:/a.json" },
+      "wms/a.json": '"json:/a.json"',
+    });
+    preprocess(root, ctx, issues);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ code: "include-cycle", file: `${R}/a.json`, path: [] });
+    expect(toJson(root)).toEqual({ a: "json:/a.json" });
+    expect(child(root, "a").origin).toEqual({ file: `${R}/a.json`, path: [], via: "include" });
   });
 
   it("product including itself is a cycle", () => {
@@ -201,6 +256,12 @@ describe("dereference", () => {
     expect(issues).toEqual([]);
     // "%" starts no segment mid-key: "ref:a%" would look up the key "a%".
     expect(toJson(root)).toEqual({ a: { b: { a: { b: "ref:" }, c: ["x", "y"], d: "ref:c[1]]", e: "ref:c[%]" } }, c: ["x", "y"], d: "y", e: ["x", "y"] });
+  });
+
+  it("sorted order beyond the BMP matches jsoncpp", () => {
+    const root = f({ "\uffff": "ref:\u{1F600}", "\u{1F600}": "ref:x", x: 9 });
+    dereference(root, []);
+    expect(toJson(root)).toEqual({ "\uffff": "ref:x", "\u{1F600}": 9, x: 9 });
   });
 
   it("sees partially dereferenced root", () => {

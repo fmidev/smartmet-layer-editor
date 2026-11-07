@@ -1,4 +1,5 @@
 import type { Fs } from "../fs.js";
+import { compareBytes } from "../util/compare.js";
 
 export type RootKind = "wms" | "dali" | "csection";
 export interface Checkout {
@@ -68,7 +69,7 @@ export function listProducts(co: Checkout, root: RootKind, customer?: string): P
       }
     };
     walk(base, "");
-    mine.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    mine.sort((a, b) => compareBytes(a.name, b.name));
     out.push(...mine);
   }
   return out;

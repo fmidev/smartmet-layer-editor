@@ -6,12 +6,15 @@ import { cloneNode, fromJson, sortedKeys, type RNode } from "./rnode.js";
 
 /**
  * Read and parse a JSON file into an RNode with origin `{file, path: []}`.
- * Returns undefined for a missing file (no issue pushed; the caller knows the context)
- * or a file with a json-syntax error (issues pushed). Warnings are pushed and the value returned.
+ * Returns undefined for a missing or unreadable file (`file-missing` error pushed) or a file
+ * with a json-syntax error (issues pushed). Warnings are pushed and the value returned.
  */
 export function loadJsonFile(fs: Fs, file: string, issues: Issue[]): RNode | undefined {
   const text = fs.readText(file);
-  if (text === undefined) return undefined;
+  if (text === undefined) {
+    issues.push({ severity: "error", code: "file-missing", message: `File '${file}' is missing or unreadable`, file });
+    return undefined;
+  }
   const doc = parseJsonDoc(text, file);
   issues.push(...doc.issues);
   if (doc.value === undefined || doc.issues.some((i) => i.code === "json-syntax")) return undefined;
@@ -34,7 +37,17 @@ const at = (n: RNode) => ({ file: n.origin.file, path: [...n.origin.path] });
  */
 export function preprocess(n: RNode, ctx: PreprocessContext, issues: Issue[]): RNode {
   const chain = n.origin.file ? [n.origin.file] : [];
-  return walkPre(n, ctx, issues, chain);
+  const found: Issue[] = [];
+  const out = walkPre(n, ctx, found, chain);
+  // A file included several times would report its own issues once per inclusion.
+  const seen = new Set<string>();
+  for (const i of found) {
+    const key = JSON.stringify([i.code, i.file, i.path, i.message]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    issues.push(i);
+  }
+  return out;
 }
 
 function walkPre(n: RNode, ctx: PreprocessContext, issues: Issue[], chain: string[]): RNode {

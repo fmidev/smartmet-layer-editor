@@ -52,6 +52,13 @@ describe("tree", () => {
     });
     expect(listProducts(openCheckout(f.fs, f.root), "wms").map((p) => p.name)).toEqual(["a", "a-b", "a/x"]);
   });
+  it("sorts non-BMP names in UTF-8 byte order", () => {
+    const f = fixture({
+      "wms/customers/c/products/\u{1F600}.json": "{}",
+      "wms/customers/c/products/\uffff.json": "{}",
+    });
+    expect(listProducts(openCheckout(f.fs, f.root), "wms").map((p) => p.name)).toEqual(["\uffff", "\u{1F600}"]);
+  });
   it("does not descend symlinked dirs; lists file symlinks; skips broken ones", () => {
     const d = nfs.mkdtempSync(path.join(os.tmpdir(), "wmsco-"));
     try {
