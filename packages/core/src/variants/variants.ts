@@ -39,7 +39,7 @@ export interface WmsLayers {
  * publishes no layers; only a failure while building the layer from the resolved JSON is skipped
  * silently. Every variant is analysed here regardless, and each failing one gets `variant-failed`.
  */
-export function expandWmsLayers(co: Checkout, p: ProductRef): WmsLayers {
+export function expandWmsLayers(co: Checkout, p: ProductRef, opts: { onInclude?: (file: string) => void } = {}): WmsLayers {
   const productIssues: Issue[] = [];
   const out: WmsLayers = { product: p, hasVariants: false, layers: [], issues: productIssues };
   const raw = loadJsonFile(co.fs, p.file, productIssues);
@@ -50,6 +50,7 @@ export function expandWmsLayers(co: Checkout, p: ProductRef): WmsLayers {
     fs: co.fs,
     rootPath: rootDir(co, p.root),
     layersPath: layersDir(co, p.root, p.customer),
+    onInclude: opts.onInclude,
   };
 
   // remove(root, "variants"): an explicit null is the same as absent.
@@ -187,7 +188,7 @@ function expandVariant(raw: RNode, v: RNode, index: number, file: string, ctx: P
  * 3.0 would give "3.0"), other numbers with 17 significant digits and trailing zeros removed
  * ("%.17g" as jsoncpp's valueToString; exponent notation may differ in form).
  */
-function asString(n: RNode | undefined): string | undefined {
+export function asString(n: RNode | undefined): string | undefined {
   if (n === undefined) return "";
   if (n.kind !== "scalar") return undefined;
   const v = n.value;

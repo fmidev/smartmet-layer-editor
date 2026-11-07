@@ -26,6 +26,8 @@ export interface PreprocessContext {
   fs: Fs;
   rootPath: string;
   layersPath: string;
+  /** called with each included file (clean path) as it is loaded, cycles excluded */
+  onInclude?: (file: string) => void;
 }
 
 const at = (n: RNode) => ({ file: n.origin.file, path: [...n.origin.path] });
@@ -72,6 +74,7 @@ function walkPre(n: RNode, ctx: PreprocessContext, issues: Issue[], chain: strin
       });
       return n;
     }
+    ctx.onInclude?.(file);
     const loaded = loadJsonFile(ctx.fs, file, issues);
     if (loaded === undefined) return n;
     loaded.origin = { file, path: [], via: "include" };

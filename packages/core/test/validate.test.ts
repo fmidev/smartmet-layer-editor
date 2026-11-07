@@ -1,0 +1,233 @@
+import { describe, expect, it } from "vitest";
+import { fixture } from "./fixtures.js";
+import { openCheckout, type ProductRef, type RootKind } from "../src/tree/tree.js";
+import { validateProduct } from "../src/validate/validate.js";
+import { dedupeIssuesByLocation } from "../src/util/issues.js";
+import type { Issue } from "../src/types.js";
+
+const C = "wms/customers/fmi";
+const PF = `/conf/${C}/products/p.json`;
+const LAYERS = `/conf/${C}/layers`;
+
+const CSS = ".cold { fill: #0000ff; }\n.warm { fill: #ff0000; }\n";
+const goodIsoband = {
+  qid: "t",
+  layer_type: "isoband",
+  css: "temp.css",
+  isobands: [
+    { qid: "t1", hilimit: 0, attributes: { class: "cold" } },
+    { qid: "t2", lolimit: 0, attributes: { class: "warm" } },
+  ],
+};
+
+function setup(product: object, extra: Record<string, string | object> = {}, root: RootKind = "wms") {
+  const base = root === "wms" ? C : `${root}/customers/fmi`;
+  const { fs } = fixture({
+    [`${base}/products/p.json`]: product,
+    [`${base}/layers/temp.css`]: CSS,
+    [`${base}/symbols/dot.svg`]: "<svg/>",
+    [`${base}/filters/shadow.svg`]: "<svg/>",
+    [`${base}/markers/arrow.svg`]: "<svg/>",
+    [`${base}/patterns/hatch.svg`]: "<svg/>",
+    ...extra,
+  });
+  const co = openCheckout(fs, "/conf");
+  const p: ProductRef = { root, customer: "fmi", file: `/conf/${base}/products/p.json`, name: "p" };
+  if (root === "wms") p.layerName = "fmi:p";
+  return { co, p };
+}
+
+const codes = (issues: Issue[]) => issues.map((i) => i.code);
+const one = (issues: Issue[], code: string) => {
+  const found = issues.filter((i) => i.code === code);
+  expect(found, JSON.stringify(issues)).toHaveLength(1);
+  return found[0];
+};
+
+describe("validateProduct", () => {
+  it("a clean product has no issues", () => {
+    const { co, p } = setup({
+      title: "T",
+      views: [
+        {
+          layers: [
+            goodIsoband,
+            { qid: "s", layer_type: "symbol", symbol: "dot", attributes: { filter: "url(#shadow)", "marker-end": "url(#arrow)" } },
+            { qid: "f", layer_type: "frame", pattern: "hatch", attributes: { fill: "url(#hatch)" } },
+          ],
+        },
+      ],
+      styles: [{ name: "alt", layers: [{ qid: "s", symbol: "dot" }, { tag: "text" }] }],
+    });
+    expect(validateProduct(co, p)).toEqual([]);
+  });
+
+  it("collects resolution issues", () => {
+    const { co, p } = setup({ views: [{ layers: ["json:nope.json"] }] });
+    expect(codes(validateProduct(co, p))).toContain("include-missing");
+  });
+
+  it("css-missing at the css setting", () => {
+    const { co, p } = setup({ views: [{ layers: [{ layer_type: "map", css: "missing.css" }] }] });
+    const i = one(validateProduct(co, p), "css-missing");
+    expect(i).toMatchObject({ severity: "error", file: PF, path: ["views", 0, "layers", 0, "css"] });
+  });
+
+  it("css-missing inside an include is reported at the included file", () => {
+    const { co, p } = setup(
+      { views: [{ layers: ["json:shared.json", "json:shared.json"] }] },
+      { [`${C}/layers/shared.json`]: { layer_type: "map", css: "missing.css" } },
+    );
+    const i = one(validateProduct(co, p), "css-missing");
+    expect(i).toMatchObject({ file: `${LAYERS}/shared.json`, path: ["css"] });
+  });
+
+  it("runs the scale checks", () => {
+    const { co, p } = setup({
+      views: [
+        {
+          layers: [
+            {
+              ...goodIsoband,
+              isobands: [
+                { qid: "t1", hilimit: 0, attributes: { class: "cold" } },
+                { qid: "t2", lolimit: 1, attributes: { class: "nope" } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const c = codes(validateProduct(co, p));
+    expect(c).toContain("scale-gap");
+    expect(c).toContain("scale-class-missing");
+    expect(c).toContain("scale-css-unused");
+  });
+
+  it("walks nested layers, defs.layers and style layers", () => {
+    const { co, p } = setup({
+      defs: { layers: [{ layer_type: "map", css: "d.css" }] },
+      views: [{ layers: [{ layer_type: "tag", layers: [{ layer_type: "map", css: "n.css" }] }] }],
+      styles: [{ name: "s", layers: [{ tag: "g", css: "s.css" }] }],
+    });
+    const paths = validateProduct(co, p)
+      .filter((i) => i.code === "css-missing")
+      .map((i) => i.path);
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        ["defs", "layers", 0, "css"],
+        ["views", 0, "layers", 0, "layers", 0, "css"],
+        ["styles", 0, "layers", 0, "css"],
+      ]),
+    );
+  });
+
+  it("svg-missing for symbols, url(#…) attributes and frame patterns", () => {
+    const { co, p } = setup({
+      views: [
+        {
+          layers: [
+            {
+              layer_type: "symbol",
+              symbol: "nosym",
+              symbols: { temperature: [{ value: 1, symbol: "nosym2" }] },
+              attributes: {
+                filter: "url(#nofilter)",
+                marker: "url(#nomarker?size=2)",
+                fill: "url(#nopattern)",
+                linearGradient: "url(#nogradient)",
+              },
+            },
+            { layer_type: "frame", pattern: "nopat" },
+            // not looked up by the server: plain attribute values, layer-level filter
+            { layer_type: "isoline", filter: "x", attributes: { filter: "plain", fill: "red" } },
+          ],
+        },
+      ],
+    });
+    const svg = validateProduct(co, p).filter((i) => i.code === "svg-missing");
+    expect(svg.map((i) => JSON.stringify(i.path)).sort()).toEqual([
+      ["views", 0, "layers", 0, "symbol"],
+      ["views", 0, "layers", 0, "symbols", "temperature", 0, "symbol"],
+      ["views", 0, "layers", 0, "attributes", "fill"],
+      ["views", 0, "layers", 0, "attributes", "filter"],
+      ["views", 0, "layers", 0, "attributes", "linearGradient"],
+      ["views", 0, "layers", 0, "attributes", "marker"],
+      ["views", 0, "layers", 1, "pattern"],
+    ].map((x) => JSON.stringify(x)).sort());
+    expect(svg.every((i) => i.severity === "error")).toBe(true);
+    expect(svg.find((i) => i.path?.at(-1) === "marker")?.message).toContain("nomarker");
+  });
+
+  it("style-qid-unmatched for a style layer qid not among the view qids", () => {
+    const { co, p } = setup({
+      views: [{ layers: [{ qid: "a", layer_type: "map", layers: [{ qid: "nested", layer_type: "map" }] }] }],
+      styles: [
+        {
+          name: "s",
+          layers: [{ qid: "a" }, { qid: "nested" }, { qid: "A" }, { tag: "g" }, { css_only: true }],
+        },
+      ],
+    });
+    const i = one(validateProduct(co, p), "style-qid-unmatched");
+    expect(i).toMatchObject({ severity: "warning", file: PF, path: ["styles", 0, "layers", 2, "qid"] });
+  });
+
+  it("style-aborted at the first matched view layer without layer_type, in sorted qid order", () => {
+    const { co, p } = setup({
+      views: [{ layers: [{ qid: "z", layer_type: "map" }, { qid: "b" }, { qid: "a", layer_type: null }, { qid: "c" }] }],
+      styles: [{ name: "s", layers: [{ qid: "z" }, { qid: "b" }, { qid: "a" }] }],
+    });
+    const i = one(validateProduct(co, p), "style-aborted");
+    expect(i).toMatchObject({ severity: "warning", file: PF, path: ["views", 0, "layers", 2] });
+    expect(i.message).toContain("'s'");
+    expect(i.message).toContain("a, b, z");
+  });
+
+  it("a view layer without layer_type that no style matches does not abort", () => {
+    const { co, p } = setup({
+      views: [{ layers: [{ qid: "a" }, { qid: "z", layer_type: "map" }] }],
+      styles: [{ name: "s", layers: [{ qid: "z" }] }],
+    });
+    expect(codes(validateProduct(co, p))).not.toContain("style-aborted");
+  });
+
+  it("checks a view layer as the style changes it", () => {
+    const { co, p } = setup(
+      {
+        views: [{ layers: [goodIsoband] }],
+        styles: [{ name: "s", layers: [{ qid: "t", css: "other.css" }] }],
+      },
+      { [`${C}/layers/other.css`]: ".cold { fill: #000; }\n" },
+    );
+    const i = one(validateProduct(co, p), "scale-class-missing");
+    expect(i.message).toContain("warm");
+  });
+
+  it("checks every variant of a wms product", () => {
+    const { co, p } = setup({
+      views: [{ layers: [{ qid: "l1", layer_type: "map", css: "temp.css" }] }],
+      variants: [
+        { name: "fmi:a", title: "A" },
+        { name: "fmi:b", title: "B", "l1.css": "gone.css" },
+      ],
+    });
+    const i = one(validateProduct(co, p), "css-missing");
+    expect(i.message).toContain("gone.css");
+  });
+
+  it("validates dali products", () => {
+    const { co, p } = setup({ views: [{ layers: [{ layer_type: "map", css: "missing.css" }] }] }, {}, "dali");
+    expect(codes(validateProduct(co, p))).toEqual(["css-missing"]);
+  });
+});
+
+describe("dedupeIssuesByLocation", () => {
+  it("keeps the first issue per (code, file, path); path-less issues also by message", () => {
+    const a: Issue = { severity: "error", code: "x", message: "one", file: "f", path: [1] };
+    const b: Issue = { severity: "warning", code: "x", message: "two", file: "f", path: [1] };
+    const c: Issue = { severity: "info", code: "u", message: "class a", file: "f.css" };
+    const d: Issue = { severity: "info", code: "u", message: "class b", file: "f.css" };
+    expect(dedupeIssuesByLocation([a, b, c, d, c])).toEqual([a, c, d]);
+  });
+});

@@ -1,0 +1,279 @@
+import type { Issue } from "../types.js";
+import { parseCssDoc, type CssDoc } from "../cssdoc/cssdoc.js";
+import { resolveFilePath, resolveSvgPath } from "../resolve/lookup.js";
+import { resolveProduct } from "../resolve/product.js";
+import { toJson, type RNode, type RObject } from "../resolve/rnode.js";
+import { checkScale, readScale } from "../scale/scale.js";
+import { rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
+import { compareBytes } from "../util/compare.js";
+import { dedupeIssuesByLocation } from "../util/issues.js";
+import { asString, expandWmsLayers } from "../variants/variants.js";
+
+/**
+ * Everything wrong with one product: the resolution issues (resolveProduct stage 5, or
+ * expandWmsLayers for every variant of a wms product), and for every layer found in each resolved
+ * root (`views[].layers`, `defs.layers` and each style's `layers`, recursively through nested
+ * `layers`): `css-missing` / the CSS file's own issues, the scale checks (readScale + checkScale),
+ * and `svg-missing` for the SVG resources the server looks up. For wms products also the style
+ * checks of StyleSelection.cpp: `style-qid-unmatched`, `style-aborted`, and a check of every view
+ * layer as a style changes it. Issues carry the origin of the offending value and are de-duplicated
+ * by (code, file, path).
+ */
+export function validateProduct(co: Checkout, p: ProductRef): Issue[] {
+  const issues: Issue[] = [];
+  const roots: RNode[] = [];
+  if (p.root === "wms") {
+    const w = expandWmsLayers(co, p);
+    issues.push(...w.issues);
+    for (const v of w.layers) {
+      issues.push(...v.issues);
+      if (v.root !== undefined) roots.push(v.root);
+    }
+  } else {
+    const r = resolveProduct(co, p);
+    issues.push(...r.issues);
+    if (r.root !== undefined) roots.push(r.root);
+  }
+
+  const ctx: Ctx = { co, p, issues, css: new Map(), ids: new Set() };
+  for (const root of roots) {
+    ctx.ids = definedIds(root);
+    for (const layer of productLayers(root)) checkLayer(ctx, layer);
+    if (p.root === "wms") checkStyles(ctx, root);
+  }
+  return dedupeIssuesByLocation(issues);
+}
+
+interface Ctx {
+  co: Checkout;
+  p: ProductRef;
+  issues: Issue[];
+  /** resolved CSS by setting value: the file and its parsed document, when found */
+  css: Map<string, { file?: string; doc?: CssDoc }>;
+  /** ids defined in the product (see definedIds) */
+  ids: Set<string>;
+}
+
+const isObj = (n: RNode | undefined): n is RObject => n?.kind === "object";
+const at = (n: RNode) => ({ file: n.origin.file, path: [...n.origin.path] });
+const str = (n: RNode | undefined): string | undefined =>
+  n?.kind === "scalar" && typeof n.value === "string" ? n.value : undefined;
+
+/** Layer objects of `views[].layers`, `defs.layers` and `styles[].layers`, nested layers included. */
+function productLayers(root: RNode): RObject[] {
+  const out: RObject[] = [];
+  const walk = (list: RNode | undefined) => {
+    if (list?.kind !== "array") return;
+    for (const l of list.items) {
+      if (!isObj(l)) continue;
+      out.push(l);
+      walk(l.entries.get("layers"));
+    }
+  };
+  if (!isObj(root)) return out;
+  const each = (n: RNode | undefined, f: (x: RObject) => void) => {
+    if (n?.kind === "array") for (const x of n.items) if (isObj(x)) f(x);
+  };
+  each(root.entries.get("views"), (v) => walk(v.entries.get("layers")));
+  const defs = root.entries.get("defs");
+  if (isObj(defs)) walk(defs.entries.get("layers"));
+  each(root.entries.get("styles"), (s) => walk(s.entries.get("layers")));
+  return out;
+}
+
+function checkLayer(ctx: Ctx, layer: RObject): void {
+  const { co, p, issues } = ctx;
+  const cssNode = layer.entries.get("css");
+  const css = str(cssNode);
+  // Plugin::getStyle: an empty customer or css means no style sheet; a missing file throws.
+  if (cssNode !== undefined && css !== undefined && css !== "" && p.customer !== "") {
+    const found = resolveCss(ctx, css);
+    if (found.file === undefined) {
+      issues.push({ severity: "error", code: "css-missing", message: `CSS file '${css}' not found`, ...at(cssNode) });
+    } else if (found.doc !== undefined) {
+      issues.push(...found.doc.issues);
+    }
+  }
+
+  const scale = readScale(co, p.root, p.customer, layer);
+  if (scale !== undefined) issues.push(...checkScale(scale, scale.cssDoc));
+
+  checkSvg(ctx, layer);
+}
+
+function resolveCss(ctx: Ctx, css: string): { file?: string; doc?: CssDoc } {
+  let r = ctx.css.get(css);
+  if (r === undefined) {
+    const { co, p } = ctx;
+    const { file } = resolveFilePath(co.fs, rootDir(co, p.root), p.customer, "/layers/", css);
+    const text = file === undefined ? undefined : co.fs.readText(file);
+    r = { file, ...(text !== undefined ? { doc: parseCssDoc(text, file) } : {}) };
+    ctx.css.set(css, r);
+  }
+  return r;
+}
+
+/**
+ * Attributes looked up as `url(#name)` by State::addAttributes, with the resolveSvgPath subDir.
+ * Plain values are not looked up by the server.
+ */
+const IRI_ATTRIBUTES: Record<string, string> = {
+  filter: "/filters/",
+  marker: "/markers/",
+  "marker-start": "/markers/",
+  "marker-mid": "/markers/",
+  "marker-end": "/markers/",
+  fill: "/patterns/",
+  linearGradient: "/gradients/",
+  radialGradient: "/gradients/",
+};
+
+/**
+ * SVG resources of one layer (its own settings, not its nested `layers`):
+ * - `symbol` anywhere in the layer outside `attributes` (the layer's own symbol and the `symbol`
+ *   of AttributeSelection / LegendSymbols / Station entries) → getSymbol, "/symbols/";
+ * - the layer's `pattern` (FrameLayer, IceMapLayer) → getPattern, "/patterns/";
+ * - in every `attributes` object, the IRI_ATTRIBUTES whose value is `url(#name[?params])`.
+ * The server includes the file only when the name is not already an id in the document
+ * (State::addId), so names equal to a qid or an `id` attribute of the product are skipped.
+ */
+function checkSvg(ctx: Ctx, layer: RObject): void {
+  const look = (n: RNode, subDir: string, name: string) => {
+    if (name === "" || ctx.ids.has(name)) return;
+    const { co, p } = ctx;
+    if (resolveSvgPath(co.fs, rootDir(co, p.root), p.customer, subDir, name).file !== undefined) return;
+    ctx.issues.push({
+      severity: "error",
+      code: "svg-missing",
+      message: `SVG file '${name}' not found in ${subDir.slice(1, -1)}`,
+      ...at(n),
+    });
+  };
+  const attributes = (a: RNode) => {
+    if (!isObj(a)) return;
+    for (const [k, v] of a.entries) {
+      const sub = Object.hasOwn(IRI_ATTRIBUTES, k) ? IRI_ATTRIBUTES[k] : undefined;
+      const s = str(v);
+      if (sub === undefined || s === undefined || !s.startsWith("url(#") || !s.endsWith(")")) continue;
+      look(v, sub, s.slice(5, -1).split("?")[0]);
+    }
+  };
+  const walk = (n: RNode, top: boolean) => {
+    if (n.kind === "array") {
+      for (const x of n.items) walk(x, false);
+    } else if (n.kind === "object") {
+      for (const [k, v] of n.entries) {
+        if (top && k === "layers") continue;
+        if (k === "attributes") attributes(v);
+        else if (k === "symbol" && str(v) !== undefined) look(v, "/symbols/", str(v)!);
+        else if (top && k === "pattern" && str(v) !== undefined) look(v, "/patterns/", str(v)!);
+        else walk(v, false);
+      }
+    }
+  };
+  walk(layer, true);
+}
+
+/** String values of every `qid` and `id` member in the product: ids the SVG document defines. */
+function definedIds(root: RNode): Set<string> {
+  const ids = new Set<string>();
+  const walk = (n: RNode) => {
+    if (n.kind === "array") n.items.forEach(walk);
+    else if (n.kind === "object")
+      for (const [k, v] of n.entries) {
+        const s = str(v);
+        if ((k === "qid" || k === "id") && s !== undefined) ids.add(s);
+        else walk(v);
+      }
+  };
+  walk(root);
+  return ids;
+}
+
+/** getKey (StyleSelection.cpp): qid.asString(), "" when absent or null (or where asString throws). */
+function styleKey(layer: RObject): string {
+  const q = layer.entries.get("qid");
+  if (q === undefined || (q.kind === "scalar" && q.value === null)) return "";
+  return asString(q) ?? "";
+}
+
+/**
+ * OGC::useStyle for every style of a resolved wms product. View layers are keyed by qid
+ * (collect_views, recursively, first registration wins); style layers by qid (collect_styles;
+ * a layer without qid is a tag insertion or ignored). handleStyles walks the view qids in sorted
+ * order and returns at the first matched view layer without a non-null layer_type.
+ */
+function checkStyles(ctx: Ctx, root: RNode): void {
+  if (!isObj(root)) return;
+  const viewL = new Map<string, RObject>();
+  const addView = (l: RNode) => {
+    if (!isObj(l)) return;
+    const key = styleKey(l);
+    if (key !== "" && !viewL.has(key)) viewL.set(key, l);
+    const sub = l.entries.get("layers");
+    if (sub?.kind === "array") sub.items.forEach(addView);
+  };
+  const views = root.entries.get("views");
+  if (views?.kind === "array")
+    for (const v of views.items) {
+      const ls = isObj(v) ? v.entries.get("layers") : undefined;
+      if (ls?.kind === "array") ls.items.forEach(addView);
+    }
+  const viewKeys = [...viewL.keys()].sort(compareBytes);
+
+  const styles = root.entries.get("styles");
+  if (styles?.kind !== "array") return;
+  for (const style of styles.items) {
+    if (!isObj(style)) continue;
+    const layers = style.entries.get("layers");
+    if (layers?.kind !== "array") continue;
+    const name = asString(style.entries.get("name")) ?? "";
+
+    const styleL = new Map<string, RObject>();
+    for (const l of layers.items) {
+      if (!isObj(l)) continue;
+      const key = styleKey(l);
+      if (key === "") continue;
+      if (!styleL.has(key)) styleL.set(key, l);
+      if (!viewL.has(key))
+        ctx.issues.push({
+          severity: "warning",
+          code: "style-qid-unmatched",
+          message: `Style '${name}': qid '${key}' matches no layer of the product's views; its settings are not used`,
+          ...at(l.entries.get("qid")!),
+        });
+    }
+
+    const matched = viewKeys.filter((k) => styleL.has(k));
+    for (let i = 0; i < matched.length; i++) {
+      const view = viewL.get(matched[i])!;
+      const type = view.entries.get("layer_type");
+      if (type === undefined || (type.kind === "scalar" && type.value === null)) {
+        ctx.issues.push({
+          severity: "warning",
+          code: "style-aborted",
+          message:
+            `Style '${name}': view layer '${matched[i]}' has no layer_type, so the server stops applying the style ` +
+            `here and skips the overrides of qids ${matched.slice(i).join(", ")}`,
+          ...at(view),
+        });
+        break;
+      }
+      checkLayer(ctx, styled(view, type, styleL.get(matched[i])!));
+    }
+  }
+}
+
+/** handleStyles for one layer: the view layer as the style layer changes it (a new node). */
+function styled(view: RObject, type: RNode, style: RObject): RObject {
+  const newType = style.entries.get("layer_type");
+  const differs = (a: RNode, b: RNode) => JSON.stringify(toJson(a)) !== JSON.stringify(toJson(b));
+  const replace =
+    newType !== undefined &&
+    !(newType.kind === "scalar" && newType.value === null) &&
+    differs(type, newType) &&
+    !(type.kind === "scalar" && type.value === "null");
+  const entries = new Map<string, RNode>(replace ? [] : view.entries);
+  for (const [k, v] of style.entries) entries.set(k, v);
+  return { kind: "object", entries, origin: view.origin };
+}

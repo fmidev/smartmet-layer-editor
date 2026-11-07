@@ -1,0 +1,124 @@
+import { createHash } from "node:crypto";
+import { resolveFilePath } from "../resolve/lookup.js";
+import { resolveProduct } from "../resolve/product.js";
+import type { RNode } from "../resolve/rnode.js";
+import { listProducts, rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
+import { compareBytes } from "../util/compare.js";
+import { normPath } from "../util/path.js";
+import { expandWmsLayers } from "../variants/variants.js";
+
+export interface CheckoutIndex {
+  /** products that include the file (transitively, in any variant) or use it as `css`; listProducts order */
+  usedBy(file: string): ProductRef[];
+  /** groups of ≥ 2 JSON or CSS files under the checkout's roots with identical bytes, sorted */
+  duplicates(): string[][];
+  /** sha256 hex of the file's bytes; undefined when it cannot be read */
+  hash(file: string): string | undefined;
+}
+
+/**
+ * One pass over every product of every root: the include graph is recorded while the product is
+ * resolved as the server does (expandWmsLayers for wms, every variant; resolveProduct otherwise),
+ * and every `css` string of the resolved trees is resolved like Plugin::getStyle ("/layers/").
+ * Hashes and duplicate groups are computed on first use.
+ *
+ * Files are read through `Fs.readText` (UTF-8), so the hash is that of the bytes for any valid
+ * UTF-8 file; a file with invalid UTF-8 is hashed after replacement-character decoding.
+ */
+export function buildIndex(co: Checkout): CheckoutIndex {
+  const products: ProductRef[] = [];
+  const users = new Map<string, Set<number>>();
+  const use = (file: string, i: number) => {
+    let s = users.get(file);
+    if (s === undefined) users.set(file, (s = new Set()));
+    s.add(i);
+  };
+
+  for (const root of co.roots) {
+    for (const p of listProducts(co, root)) {
+      const i = products.push(p) - 1;
+      const onInclude = (file: string) => use(file, i);
+      const trees: RNode[] = [];
+      if (root === "wms") {
+        for (const v of expandWmsLayers(co, p, { onInclude }).layers) if (v.root !== undefined) trees.push(v.root);
+      } else {
+        const r = resolveProduct(co, p, { onInclude });
+        if (r.root !== undefined) trees.push(r.root);
+      }
+      const cssSeen = new Set<string>();
+      for (const t of trees)
+        for (const css of cssValues(t)) {
+          if (cssSeen.has(css) || p.customer === "") continue;
+          cssSeen.add(css);
+          const { file } = resolveFilePath(co.fs, rootDir(co, root), p.customer, "/layers/", css);
+          if (file !== undefined) use(file, i);
+        }
+    }
+  }
+
+  const hashes = new Map<string, string | undefined>();
+  const hash = (file: string) => {
+    const f = normPath(file);
+    if (!hashes.has(f)) {
+      const text = co.fs.readText(f);
+      hashes.set(f, text === undefined ? undefined : createHash("sha256").update(text, "utf8").digest("hex"));
+    }
+    return hashes.get(f);
+  };
+
+  let dups: string[][] | undefined;
+  const duplicates = () => {
+    if (dups === undefined) {
+      const byHash = new Map<string, string[]>();
+      for (const root of co.roots)
+        for (const f of dataFiles(co, rootDir(co, root))) {
+          const h = hash(f);
+          if (h === undefined) continue;
+          const g = byHash.get(h);
+          if (g === undefined) byHash.set(h, [f]);
+          else g.push(f);
+        }
+      dups = [...byHash.values()]
+        .filter((g) => g.length >= 2)
+        .map((g) => g.sort(compareBytes))
+        .sort((a, b) => compareBytes(a[0], b[0]));
+    }
+    return dups.map((g) => [...g]);
+  };
+
+  return {
+    usedBy: (file) => [...(users.get(normPath(file)) ?? [])].sort((a, b) => a - b).map((i) => products[i]),
+    duplicates,
+    hash,
+  };
+}
+
+/** Every non-empty string value of a `css` member in the tree. */
+function cssValues(n: RNode): string[] {
+  const out: string[] = [];
+  const walk = (x: RNode) => {
+    if (x.kind === "array") x.items.forEach(walk);
+    else if (x.kind === "object")
+      for (const [k, v] of x.entries) {
+        if (k === "css" && v.kind === "scalar" && typeof v.value === "string" && v.value !== "") out.push(v.value);
+        else walk(v);
+      }
+  };
+  walk(n);
+  return out;
+}
+
+/** `.json` and `.css` files below a directory; directory symlinks are not followed. */
+function dataFiles(co: Checkout, dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const e of co.fs.list(d)) {
+      const f = `${d}/${e.name}`;
+      if (e.isDir) {
+        if (!e.isSymlink) walk(f);
+      } else if ((e.name.endsWith(".json") || e.name.endsWith(".css")) && co.fs.isFile(f)) out.push(f);
+    }
+  };
+  walk(dir);
+  return out;
+}

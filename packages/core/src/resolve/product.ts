@@ -23,7 +23,7 @@ export interface ResolvedProduct {
 export function resolveProduct(
   co: Checkout,
   p: ProductRef,
-  opts: { stage?: Stage; substitutions?: Substitutions } = {},
+  opts: { stage?: Stage; substitutions?: Substitutions; onInclude?: (file: string) => void } = {},
 ): ResolvedProduct {
   const stage = opts.stage ?? 5;
   const found: Issue[] = [];
@@ -38,7 +38,7 @@ export function resolveProduct(
   if (stage === 2) return done(root);
 
   // The server passes customer_root + "/layers/" (trailing slash included).
-  root = preprocess(root, { fs: co.fs, rootPath: rootDir(co, p.root), layersPath: layersDir(co, p.root, p.customer) + "/" }, found);
+  root = preprocess(root, { fs: co.fs, rootPath: rootDir(co, p.root), layersPath: layersDir(co, p.root, p.customer) + "/", onInclude: opts.onInclude }, found);
   if (stage === 3) return done(root);
 
   root = dereference(root, found);

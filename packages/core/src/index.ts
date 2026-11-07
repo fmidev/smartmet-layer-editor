@@ -16,3 +16,5 @@ export * from "./util/path.js";
 export * from "./variants/variants.js";
 export * from "./util/issues.js";
 export * from "./scale/scale.js";
+export * from "./validate/validate.js";
+export * from "./index/index.js";
