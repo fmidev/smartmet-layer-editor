@@ -2,6 +2,43 @@ export type JsonValue = null | boolean | number | string | JsonValue[] | { [k: s
 export type JsonPath = (string | number)[];
 export type Severity = "error" | "warning" | "info";
 
+/** Every issue code core reports, grouped by where it comes from. */
+export type IssueCode =
+  // reading and parsing files
+  | "file-missing"
+  | "file-not-utf8"
+  | "json-syntax"
+  | "trailing-comma"
+  | "css-syntax"
+  // resolution (includes, references, substitutions)
+  | "include-missing"
+  | "include-cycle"
+  | "ref-missing"
+  | "qid-invalid"
+  | "subst-matches-qid"
+  | "subst-not-object"
+  | "subst-upward-path"
+  // WMS layer variants
+  | "variants-not-array"
+  | "variant-not-object"
+  | "variant-no-name"
+  | "variant-no-title"
+  | "variant-key-unmatched"
+  | "variant-failed"
+  // product validation
+  | "css-missing"
+  | "svg-missing"
+  | "style-qid-unmatched"
+  | "style-aborted"
+  // colour scales
+  | "scale-inverted"
+  | "scale-gap"
+  | "scale-overlap"
+  | "scale-duplicate-qid"
+  | "scale-class-missing"
+  | "scale-css-unused"
+  | "css-duplicate-class";
+
 /**
  * A problem found in the configuration. `file` and `path` locate it in a file's JSON tree;
  * `line` (1-based) and `offset` locate it in the file's text where that is known. Offsets are
@@ -9,7 +46,7 @@ export type Severity = "error" | "warning" | "info";
  */
 export interface Issue {
   severity: Severity;
-  code: string;
+  code: IssueCode;
   message: string;
   file?: string;
   path?: JsonPath;
