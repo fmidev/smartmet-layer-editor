@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Fs } from "../fs.js";
 import { resolveFilePath } from "../resolve/lookup.js";
 import { resolveProduct } from "../resolve/product.js";
 import type { RNode } from "../resolve/rnode.js";
@@ -22,8 +23,9 @@ export interface CheckoutIndex {
  * and every `css` string of the resolved trees is resolved like Plugin::getStyle ("/layers/").
  * Hashes and duplicate groups are computed on first use.
  *
- * Files are read through `Fs.readText` (UTF-8), so the hash is that of the bytes for any valid
- * UTF-8 file; a file with invalid UTF-8 is hashed after replacement-character decoding.
+ * Files are hashed from `Fs.readBytes` when the Fs has it (the exact bytes); otherwise from the
+ * UTF-8 encoding of `Fs.readText`, which equals the bytes for any file it can read (readText
+ * gives undefined for a file that is not valid UTF-8, which then has no hash).
  */
 export function buildIndex(co: Checkout): CheckoutIndex {
   const products: ProductRef[] = [];
@@ -60,8 +62,8 @@ export function buildIndex(co: Checkout): CheckoutIndex {
   const hash = (file: string) => {
     const f = normPath(file);
     if (!hashes.has(f)) {
-      const text = co.fs.readText(f);
-      hashes.set(f, text === undefined ? undefined : createHash("sha256").update(text, "utf8").digest("hex"));
+      const bytes = readBytes(co.fs, f);
+      hashes.set(f, bytes === undefined ? undefined : createHash("sha256").update(bytes).digest("hex"));
     }
     return hashes.get(f);
   };
@@ -91,6 +93,12 @@ export function buildIndex(co: Checkout): CheckoutIndex {
     duplicates,
     hash,
   };
+}
+
+function readBytes(fs: Fs, file: string): Uint8Array | undefined {
+  if (fs.readBytes !== undefined) return fs.readBytes(file);
+  const text = fs.readText(file);
+  return text === undefined ? undefined : new TextEncoder().encode(text);
 }
 
 /** Every non-empty string value of a `css` member in the tree. */

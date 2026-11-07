@@ -73,4 +73,10 @@ describe("buildIndex", () => {
     expect(index.hash(`${L}/temp.css`)).toBe(createHash("sha256").update(".a { fill: red; }\n").digest("hex"));
     expect(index.hash(`/conf/missing.css`)).toBeUndefined();
   });
+
+  it("a file that is not valid UTF-8 is hashed from its exact bytes", () => {
+    const bytes = new Uint8Array([0x2e, 0x61, 0x7b, 0x7d, 0xe4]);
+    const { fs } = fixture({ [`${C}/layers/latin1.css`]: bytes });
+    expect(buildIndex(openCheckout(fs, "/conf")).hash(`${L}/latin1.css`)).toBe(createHash("sha256").update(bytes).digest("hex"));
+  });
 });

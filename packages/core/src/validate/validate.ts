@@ -1,4 +1,5 @@
 import type { Issue } from "../types.js";
+import { readTextFile } from "../fs.js";
 import { parseCssDoc, type CssDoc } from "../cssdoc/cssdoc.js";
 import { resolveFilePath, resolveSvgPath } from "../resolve/lookup.js";
 import { resolveProduct } from "../resolve/product.js";
@@ -61,7 +62,7 @@ interface Ctx {
   p: ProductRef;
   issues: Issue[];
   /** resolved CSS by setting value: the file and its parsed document, when found */
-  css: Map<string, { file?: string; doc?: CssDoc }>;
+  css: Map<string, CssEntry>;
   /** resolveSvgPath results by subDir + NUL + name: the product's customer and root are fixed */
   svg: Map<string, boolean>;
   /** ids defined in the product (see definedIds) */
@@ -69,6 +70,13 @@ interface Ctx {
   /** names of `defs.symbols` / `defs.patterns`: State::getSymbol / getPattern use them first */
   defSymbols: Set<string>;
   defPatterns: Set<string>;
+}
+
+/** A resolved `css` setting: its file, parsed document and the issues of reading and parsing it. */
+interface CssEntry {
+  file?: string;
+  doc?: CssDoc;
+  issues: Issue[];
 }
 
 const isObj = (n: RNode | undefined): n is RObject => n?.kind === "object";
@@ -115,18 +123,20 @@ function checkCss(ctx: Ctx, cssNode: RNode | undefined): void {
   const found = resolveCss(ctx, css);
   if (found.file === undefined) {
     ctx.issues.push({ severity: "error", code: "css-missing", message: `CSS file '${css}' not found`, ...at(cssNode) });
-  } else if (found.doc !== undefined) {
-    ctx.issues.push(...found.doc.issues);
+  } else {
+    ctx.issues.push(...found.issues);
   }
 }
 
-function resolveCss(ctx: Ctx, css: string): { file?: string; doc?: CssDoc } {
+function resolveCss(ctx: Ctx, css: string): CssEntry {
   let r = ctx.css.get(css);
   if (r === undefined) {
     const { co, p } = ctx;
     const { file } = resolveFilePath(co.fs, rootDir(co, p.root), p.customer, "/layers/", css);
-    const text = file === undefined ? undefined : co.fs.readText(file);
-    r = { file, ...(text !== undefined ? { doc: parseCssDoc(text, file) } : {}) };
+    const issues: Issue[] = [];
+    const text = file === undefined ? undefined : readTextFile(co.fs, file, issues);
+    const doc = text !== undefined ? parseCssDoc(text, file) : undefined;
+    r = { file, ...(doc !== undefined ? { doc } : {}), issues: doc?.issues ?? issues };
     ctx.css.set(css, r);
   }
   return r;

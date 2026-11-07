@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as realFs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { memFs, nodeFs, type Fs } from "../src/fs.js";
+import { memFs, nodeFs, readTextFile, type Fs } from "../src/fs.js";
+import type { Issue } from "../src/types.js";
 import { fixture } from "./fixtures.js";
 
 const layout = { "a/b.json": "{}", "a/c/d.txt": "hi", "z.txt": "z" };
@@ -50,6 +51,42 @@ describe("nodeFs", () => {
     } finally {
       realFs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("non-UTF-8 files", () => {
+  const BAD = new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xe4, 0x22, 0x7d]); // {"a":"<latin-1 ä>"}
+
+  it("nodeFs.readText is undefined for invalid UTF-8; readBytes returns the bytes; a BOM is kept", () => {
+    const root = realFs.mkdtempSync(path.join(os.tmpdir(), "wms-fs-"));
+    try {
+      realFs.writeFileSync(path.join(root, "bad.json"), BAD);
+      realFs.writeFileSync(path.join(root, "bom.json"), "\ufeff{}");
+      expect(nodeFs.readText(`${root}/bad.json`)).toBeUndefined();
+      expect(nodeFs.readBytes!(`${root}/bad.json`)).toEqual(BAD);
+      expect(nodeFs.readText(`${root}/bom.json`)).toBe("\ufeff{}");
+      expect(nodeFs.readBytes!(`${root}/missing`)).toBeUndefined();
+      expect(nodeFs.readBytes!(root)).toBeUndefined();
+      const issues: Issue[] = [];
+      expect(readTextFile(nodeFs, `${root}/bad.json`, issues)).toBeUndefined();
+      expect(issues).toEqual([
+        expect.objectContaining({ severity: "error", code: "file-not-utf8", file: `${root}/bad.json` }),
+      ]);
+    } finally {
+      realFs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("memFs takes bytes too, with the same semantics", () => {
+    const fs = memFs({ "/conf/bad.json": BAD, "/conf/ok.json": new TextEncoder().encode("{}") });
+    expect(fs.readText("/conf/bad.json")).toBeUndefined();
+    expect(fs.readText("/conf/ok.json")).toBe("{}");
+    expect(fs.readBytes!("/conf/bad.json")).toEqual(BAD);
+    expect(fs.isFile("/conf/bad.json")).toBe(true);
+    const issues: Issue[] = [];
+    expect(readTextFile(fs, "/conf/missing", issues)).toBeUndefined();
+    expect(readTextFile(fs, "/conf/bad.json", issues)).toBeUndefined();
+    expect(issues.map((i) => i.code)).toEqual(["file-missing", "file-not-utf8"]);
   });
 });
 

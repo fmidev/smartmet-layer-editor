@@ -8,8 +8,24 @@ import postcss from "postcss";
 import { expect, it } from "vitest";
 import { applyCssEdits, applyJsonEdits, parseCssDoc, parseJsonDoc } from "../../src/index.js";
 import { getNodeValue } from "jsonc-parser";
+import { nodeFs } from "../../src/fs.js";
 import type { JsonValue } from "../../src/types.js";
 import { checkoutSuite, dataFiles, rel, scalarLeaves } from "./setup.js";
+
+/**
+ * The file's text as the editor reads it (nodeFs.readText, strict UTF-8). Pushes the file to
+ * `notUtf8` unless the text encodes back to exactly the file's bytes, so that an edit can never
+ * alter bytes it did not touch through decoding.
+ */
+function readExact(copy: string, f: string, notUtf8: string[]): string | undefined {
+  const raw = fs.readFileSync(f);
+  const text = nodeFs.readText(f);
+  if (text === undefined || !Buffer.from(text, "utf8").equals(raw)) {
+    notUtf8.push(rel(copy, f));
+    return undefined;
+  }
+  return text;
+}
 
 /** Files jsoncpp also rejects (none in the current checkout). */
 const EXPECTED_SYNTAX_ERRORS: string[] = [];
@@ -26,9 +42,11 @@ checkoutSuite("whole checkout: lossless round trip (§9 a)", (dir) => {
     const changed: string[] = [];
     const refused: string[] = [];
     const dupRefusals: string[] = [];
+    const notUtf8: string[] = [];
     let leaves = 0;
     for (const f of files) {
-      const text = fs.readFileSync(f, "utf8");
+      const text = readExact(copy, f, notUtf8);
+      if (text === undefined) continue;
       const doc = parseJsonDoc(text, f);
       if (doc.issues.some((i) => i.code === "json-syntax") || !doc.tree) {
         syntax.push(rel(copy, f));
@@ -50,6 +68,7 @@ checkoutSuite("whole checkout: lossless round trip (§9 a)", (dir) => {
       `lossless JSON: ${files.length} files, ${leaves} scalar leaves, ${dupRefusals.length} leaves behind duplicate keys refused` +
         (dupRefusals.length ? `:\n  ${dupRefusals.join("\n  ")}` : ""),
     );
+    expect(notUtf8, "JSON files whose text does not encode back to their bytes").toEqual([]);
     expect(syntax, "files with json-syntax issues").toEqual(EXPECTED_SYNTAX_ERRORS);
     expect(changed, "leaves whose same-value set changed the text").toEqual([]);
     expect(refused, "leaves whose same-value set was refused").toEqual([]);
@@ -109,9 +128,11 @@ checkoutSuite("whole checkout: lossless round trip (§9 a)", (dir) => {
     const changed: string[] = [];
     const refused: string[] = [];
     const ambiguous: string[] = [];
+    const notUtf8: string[] = [];
     let rules = 0;
     for (const f of files) {
-      const text = fs.readFileSync(f, "utf8");
+      const text = readExact(copy, f, notUtf8);
+      if (text === undefined) continue;
       let printed: string | undefined;
       try {
         printed = postcss.parse(text, { from: undefined }).toString();
@@ -139,6 +160,7 @@ checkoutSuite("whole checkout: lossless round trip (§9 a)", (dir) => {
       }
     }
     console.log(`lossless CSS: ${files.length} files, ${rules} class rules with fill, ${ambiguous.length} refused as duplicated class rules`);
+    expect(notUtf8, "CSS files whose text does not encode back to their bytes").toEqual([]);
     expect(notLossless, "CSS files postcss does not print back byte-for-byte").toEqual([]);
     expect(cssSyntax, "CSS files with syntax errors").toEqual([]);
     expect(changed, "rules whose same-value fill set changed the text").toEqual([]);

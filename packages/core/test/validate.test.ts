@@ -73,6 +73,16 @@ describe("validateProduct", () => {
     expect(i).toMatchObject({ severity: "error", file: PF, path: ["views", 0, "layers", 0, "css"] });
   });
 
+  it("a CSS file that is not valid UTF-8 → file-not-utf8 at the file, not css-missing", () => {
+    const { co, p } = setup(
+      { views: [{ layers: [{ layer_type: "map", css: "latin1.css" }] }] },
+      { [`${C}/layers/latin1.css`]: new Uint8Array([0x2e, 0x61, 0x7b, 0x7d, 0x2f, 0x2a, 0xe4, 0x2a, 0x2f]) },
+    );
+    const issues = validateProduct(co, p);
+    expect(codes(issues)).toEqual(["file-not-utf8"]);
+    expect(issues[0]).toMatchObject({ severity: "error", file: `${LAYERS}/latin1.css` });
+  });
+
   it("css-missing inside an include is reported at the included file", () => {
     const { co, p } = setup(
       { views: [{ layers: ["json:shared.json", "json:shared.json"] }] },

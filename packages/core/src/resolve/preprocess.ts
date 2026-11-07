@@ -1,4 +1,4 @@
-import type { Fs } from "../fs.js";
+import { readTextFile, type Fs } from "../fs.js";
 import type { Issue } from "../types.js";
 import { parseJsonDoc } from "../jsondoc/parse.js";
 import { resolveJsonInclude } from "./lookup.js";
@@ -7,15 +7,13 @@ import { cloneNode, fromJson, sortedKeys, type RNode } from "./rnode.js";
 
 /**
  * Read and parse a JSON file into an RNode with origin `{file, path: []}`.
- * Returns undefined for a missing or unreadable file (`file-missing` error pushed) or a file
+ * Returns undefined for a missing or unreadable file (`file-missing` error pushed), a file that
+ * is not valid UTF-8 (`file-not-utf8`), or a file
  * with a json-syntax error (issues pushed). Warnings are pushed and the value returned.
  */
 export function loadJsonFile(fs: Fs, file: string, issues: Issue[]): RNode | undefined {
-  const text = fs.readText(file);
-  if (text === undefined) {
-    issues.push({ severity: "error", code: "file-missing", message: `File '${file}' is missing or unreadable`, file });
-    return undefined;
-  }
+  const text = readTextFile(fs, file, issues);
+  if (text === undefined) return undefined;
   const doc = parseJsonDoc(text, file);
   issues.push(...doc.issues);
   if (doc.value === undefined || doc.issues.some((i) => i.code === "json-syntax")) return undefined;

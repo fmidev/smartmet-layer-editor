@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
+import { memFs } from "../src/fs.js";
 import type { Issue, JsonValue } from "../src/types.js";
 import { cloneNode, fromJson, sortedKeys, toJson, type RNode } from "../src/resolve/rnode.js";
 import { compareBytes } from "../src/util/compare.js";
@@ -75,6 +76,12 @@ describe("loadJsonFile", () => {
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatchObject({ severity: "error", code: "file-missing", file: "/conf/x.json" });
   });
+  it("a file that is not valid UTF-8 → undefined + file-not-utf8 (not file-missing)", () => {
+    const fs = memFs({ "/conf/x.json": new Uint8Array([0x22, 0xff, 0x22]) });
+    const issues: Issue[] = [];
+    expect(loadJsonFile(fs, "/conf/x.json", issues)).toBeUndefined();
+    expect(issues).toEqual([expect.objectContaining({ severity: "error", code: "file-not-utf8", file: "/conf/x.json" })]);
+  });
   it("syntax error → undefined + json-syntax", () => {
     const { fs } = fixture({ "x.json": "{ a: }" });
     const issues: Issue[] = [];
@@ -140,7 +147,11 @@ describe("preprocess", () => {
 
   it("include found by isFile but unreadable → file-missing, string kept", () => {
     const { fs: base } = fixture({ "wms/customers/fmi/layers/prod.json": { a: "json:/x.json" }, "wms/x.json": { y: 1 } });
-    const fs = { ...base, readText: (abs: string) => (abs === `${R}/x.json` ? undefined : base.readText(abs)) };
+    const fs = {
+      ...base,
+      readText: (abs: string) => (abs === `${R}/x.json` ? undefined : base.readText(abs)),
+      readBytes: (abs: string) => (abs === `${R}/x.json` ? undefined : base.readBytes!(abs)),
+    };
     const issues: Issue[] = [];
     const root = loadJsonFile(fs, P, issues)!;
     preprocess(root, { fs, rootPath: R, layersPath: L }, issues);
