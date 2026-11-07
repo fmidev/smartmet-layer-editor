@@ -29,7 +29,8 @@ export class CheckoutState {
   private readonly pause: () => Promise<void>;
   private readonly log: (err: unknown) => void;
   private readonly listeners = new Set<(e: EventDto) => void>();
-  private readonly watchers: fs.FSWatcher[] = [];
+  /** by absolute directory path */
+  private readonly watchers = new Map<string, { w: fs.FSWatcher; rel: RelPath; ino: number }>();
   private current: CheckoutIndex | undefined;
   private progress: StatusDto["index"] = { state: "building", done: 0, total: 0 };
   private building = false;
@@ -56,10 +57,15 @@ export class CheckoutState {
 
   close(): void {
     this.closed = true;
-    for (const w of this.watchers) w.close();
-    this.watchers.length = 0;
+    for (const { w } of this.watchers.values()) w.close();
+    this.watchers.clear();
     clearTimeout(this.timer);
     this.listeners.clear();
+  }
+
+  /** The watched directories (checkout-relative), sorted. */
+  watching(): RelPath[] {
+    return [...this.watchers.values()].map((x) => x.rel).sort();
   }
 
   subscribe(fn: (e: EventDto) => void): () => void {
@@ -84,20 +90,23 @@ export class CheckoutState {
       return;
     }
     this.building = true;
+    let ok = false;
     try {
       do {
         this.dirty = false;
-        await this.buildOnce();
+        ok = await this.buildOnce();
       } while (this.dirty && !this.closed);
     } finally {
       this.building = false;
     }
     if (this.closed) return;
-    this.progress = { ...this.progress, state: "ready" };
+    // After a failure the next change rebuilds again (flush → rebuild).
+    this.progress = { ...this.progress, state: ok ? "ready" : "failed" };
     this.emitProgress();
   }
 
-  private async buildOnce(): Promise<void> {
+  /** One build; false when it failed (logged). */
+  private async buildOnce(): Promise<boolean> {
     const { builtAt } = this.progress;
     this.progress = { state: "building", done: 0, total: 0, ...(builtAt !== undefined ? { builtAt } : {}) };
     this.emitProgress();
@@ -113,17 +122,19 @@ export class CheckoutState {
           this.progress = { ...this.progress, done, total };
         },
       });
-      if (this.closed) return;
+      if (this.closed) return false;
       this.current = index;
       this.progress = { ...this.progress, builtAt: new Date().toISOString() };
+      return true;
     } catch (err) {
       if (!(err instanceof Closed)) this.log(err);
+      return false;
     }
   }
 
   private emitProgress(): void {
-    const { state, done, total } = this.progress;
-    this.emit({ type: "index", state, done, total });
+    const { state, done, total, builtAt } = this.progress;
+    this.emit({ type: "index", state, done, total, ...(builtAt !== undefined ? { builtAt } : {}) });
   }
 
   private emit(e: EventDto): void {
@@ -136,16 +147,99 @@ export class CheckoutState {
     }
   }
 
+  /**
+   * Watches every directory below the root with its own non-recursive watcher (a directory watch
+   * reports its children by name, so a file replaced by another keeps being seen; one inotify watch per
+   * directory). Symlinked directories are not followed, and nothing outside the checkout is watched.
+   */
   private watchRoot(root: RootKind): void {
+    const abs = rootDir(this.co, root);
+    if (this.co.fs.isDir(abs)) this.watchTree(abs, root, false);
+  }
+
+  /** Watches `abs` and every real directory below it; with `report`, each file found is a change. */
+  private watchTree(abs: string, rel: RelPath, report: boolean): void {
+    if (this.closed) return;
+    let ino: number;
     try {
-      const w = fs.watch(rootDir(this.co, root), { recursive: true }, (_event, name) => {
-        this.changed(name ? `${root}/${name.replaceAll("\\", "/")}` : root);
+      const st = fs.lstatSync(abs);
+      if (!st.isDirectory()) return;
+      ino = st.ino;
+    } catch {
+      return;
+    }
+    const known = this.watchers.get(abs);
+    if (known !== undefined) {
+      if (known.ino === ino) return;
+      this.unwatchTree(abs); // replaced by another directory of the same name
+    }
+    try {
+      const w = fs.watch(abs, (_event, name) => this.onWatchEvent(abs, rel, name));
+      w.on("error", (err) => {
+        if (fs.existsSync(abs)) this.log(err);
+        this.unwatchTree(abs);
       });
-      w.on("error", (err) => this.log(err));
-      this.watchers.push(w);
+      this.watchers.set(abs, { w, rel, ino });
     } catch (err) {
       this.log(err);
+      return;
     }
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(abs, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (isTempName(e.name)) continue;
+      if (e.isDirectory()) this.watchTree(`${abs}/${e.name}`, `${rel}/${e.name}`, report);
+      else if (report) this.changed(`${rel}/${e.name}`);
+    }
+  }
+
+  /** Stops watching `abs` and every directory below it. */
+  private unwatchTree(abs: string): void {
+    for (const [dir, { w }] of this.watchers) {
+      if (dir === abs || dir.startsWith(`${abs}/`)) {
+        w.close();
+        this.watchers.delete(dir);
+      }
+    }
+  }
+
+  private onWatchEvent(dirAbs: string, dirRel: RelPath, name: string | Buffer | null): void {
+    if (this.closed) return;
+    // A watched directory that is gone (or replaced) reports itself by its own name: drop it; its
+    // parent reports the change.
+    const own = this.watchers.get(dirAbs);
+    if (own === undefined) return;
+    let ino: number | undefined;
+    try {
+      ino = fs.lstatSync(dirAbs).ino;
+    } catch {
+      // gone
+    }
+    if (ino !== own.ino) {
+      this.unwatchTree(dirAbs);
+      return;
+    }
+    if (name === null) {
+      this.changed(dirRel);
+      return;
+    }
+    const base = String(name);
+    if (isTempName(base)) return;
+    const abs = `${dirAbs}/${base}`;
+    const rel = `${dirRel}/${base}`;
+    let isDir = false;
+    try {
+      isDir = fs.lstatSync(abs).isDirectory();
+    } catch {
+      // gone
+    }
+    if (isDir) this.watchTree(abs, rel, true);
+    else this.unwatchTree(abs);
+    this.changed(rel);
   }
 
   /**

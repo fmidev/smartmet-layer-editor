@@ -19,7 +19,11 @@ export interface ProductDto { product: ProductEntry & { root: RootKind; customer
 export interface FileDto { file: RelPath; kind: "json" | "css" | "svg" | "other"; text?: string; compact?: DisplayText;
   tooLarge?: boolean; issues: IssueDto[]; usedBy?: ProductEntry[]; duplicates?: RelPath[] } // usedBy/duplicates absent until indexed
 export interface SearchDto { hits: (Omit<SearchHit, "file"> & { file?: RelPath })[]; indexing: boolean }
+// indexing: a build runs; updating: …and the previous build's results are served; failed: the last build failed.
+// failure: indexing the product threw (its one "index-failed" error).
 export interface ProblemsDto { products: (ProductEntry & { root: RootKind; customer: string; infos: number;
-  codes: Partial<Record<IssueCode, number>> })[]; indexing: boolean }
-export interface StatusDto { checkout: string; roots: RootKind[]; index: { state: "building" | "ready"; done: number; total: number; builtAt?: string } }
-export type EventDto = { type: "changed"; files: RelPath[] } | { type: "index"; state: "building" | "ready"; done: number; total: number };
+  codes: Partial<Record<IssueCode, number>>; failure?: string })[]; indexing: boolean; updating?: true; failed?: true }
+// "failed": the last build failed (logged by the server); a previous index, if any, keeps serving.
+export type IndexState = "building" | "ready" | "failed";
+export interface StatusDto { checkout: string; roots: RootKind[]; index: { state: IndexState; done: number; total: number; builtAt?: string } }
+export type EventDto = { type: "changed"; files: RelPath[] } | { type: "index"; state: IndexState; done: number; total: number; builtAt?: string };

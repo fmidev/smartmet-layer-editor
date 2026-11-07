@@ -87,7 +87,7 @@ function mapper(co: Checkout) {
     }
     return e;
   };
-  return { rel, issue, entry };
+  return { rel, message, issue, entry };
 }
 
 /** Line lookup for origins, reading each file once (per request). */
@@ -293,7 +293,8 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
   });
 
   app.get("/api/problems", async (): Promise<ProblemsDto> => {
-    const indexing = state.status().state === "building";
+    const st = state.status().state;
+    const indexing = st === "building";
     const index = state.index();
     const products = (index?.problems() ?? []).map((pp) => ({
       ...m.entry(pp.product, index),
@@ -301,8 +302,9 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
       customer: pp.product.customer,
       infos: pp.infos,
       codes: pp.codes,
+      ...(pp.failure !== undefined ? { failure: m.message(pp.failure) } : {}),
     }));
-    return { products, indexing };
+    return { products, indexing, ...(indexing && index !== undefined ? { updating: true as const } : {}), ...(st === "failed" ? { failed: true as const } : {}) };
   });
 
   // Server-sent events: one `data:` line per EventDto, a comment ping every 25 s.

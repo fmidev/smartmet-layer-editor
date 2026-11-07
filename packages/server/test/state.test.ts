@@ -73,7 +73,7 @@ describe("CheckoutState", () => {
     expect(events[0]).toEqual(changed[0]);
     const index = events.slice(1);
     expect(index[0]).toMatchObject({ type: "index", state: "building" });
-    expect(index[index.length - 1]).toEqual({ type: "index", state: "ready", done: 5, total: 5 });
+    expect(index[index.length - 1]).toEqual({ type: "index", state: "ready", done: 5, total: 5, builtAt: expect.any(String) });
     expect(rebuilds(events)).toBe(1);
   });
 
@@ -103,6 +103,125 @@ describe("CheckoutState", () => {
     expect(rebuilds(events)).toBeGreaterThanOrEqual(1);
     expect(rebuilds(events)).toBeLessThanOrEqual(2);
     expect(s.status().state).toBe("ready");
+  });
+
+  it("reports a file replaced by rename every time, then written in place", async () => {
+    open();
+    await until(lastIsReady);
+    events.length = 0;
+    const rel = "wms/customers/fmi/layers/temp.css";
+    const abs = `${fx.conf}/${rel}`;
+    const changedNaming = (es: EventDto[]) => es.filter((e) => e.type === "changed" && e.files.includes(rel)).length;
+    // The way editors save: write a temp file, rename it over the original.
+    for (let i = 1; i <= 2; i++) {
+      fs.writeFileSync(`${abs}.tmp${i}`, `.c${i} { fill: #00${i}; }\n`);
+      fs.renameSync(`${abs}.tmp${i}`, abs);
+      await until((es) => changedNaming(es) === i);
+      await until(lastIsReady);
+    }
+    fs.writeFileSync(abs, ".c3 { fill: #003; }\n");
+    await until((es) => changedNaming(es) === 3);
+  });
+
+  it("reports files in a new subdirectory and stops watching removed ones", async () => {
+    const s = open();
+    await until(lastIsReady);
+    events.length = 0;
+    const dir = "wms/customers/fmi/layers/new/deeper";
+    fx.write(`${dir}/n.json`, "{}\n");
+    await until((es) => es.some((e) => e.type === "changed" && e.files.includes(`${dir}/n.json`)));
+    await until(() => s.watching().includes(dir));
+    fx.write(`${dir}/m.json`, "{}\n");
+    await until((es) => es.some((e) => e.type === "changed" && e.files.includes(`${dir}/m.json`)));
+
+    events.length = 0;
+    fs.rmSync(`${fx.conf}/wms/customers/fmi/layers/new`, { recursive: true });
+    await until(() => !s.watching().some((d) => d.startsWith("wms/customers/fmi/layers/new")));
+    await until(lastIsReady);
+    const files = events.flatMap((e) => (e.type === "changed" ? e.files : []));
+    expect(files).toContain("wms/customers/fmi/layers/new");
+    // A removed directory reports itself by its own name; that is not a file below it.
+    expect(files).not.toContain(`${dir}/deeper`);
+  });
+
+  it("watches directories only, never outside the checkout, and close releases them", async () => {
+    fs.mkdirSync(`${fx.tmp}/outside`);
+    fs.symlinkSync(`${fx.tmp}/outside`, `${fx.conf}/wms/customers/fmi/layers/out`);
+    const s = open();
+    await until(lastIsReady);
+    expect(s.watching()).toEqual(
+      expect.arrayContaining(["wms", "wms/customers/fmi/layers/isobands", "dali/customers/fmi/products"]),
+    );
+    expect(s.watching().some((d) => d.endsWith(".json") || d.endsWith(".css"))).toBe(false);
+    expect(s.watching()).not.toContain("wms/customers/fmi/layers/out");
+    events.length = 0;
+    fs.writeFileSync(`${fx.tmp}/outside/x.json`, "{}\n");
+    await quiet(600);
+    expect(events).toEqual([]);
+    s.close();
+    expect(s.watching()).toEqual([]);
+  });
+
+  it("a failed build reports failed, and the next change retries", async () => {
+    // more than one batch of products, so the build pauses
+    for (let i = 0; i < 12; i++) fx.write(`wms/customers/many/products/p${i}.json`, '{ "title": "P" }\n');
+    const logged: unknown[] = [];
+    let fail = true;
+    const co = openCheckout(confinedFs(fx.conf), fx.conf);
+    state = new CheckoutState(co, {
+      watch: true,
+      log: (e) => logged.push(e),
+      pause: async () => {
+        if (fail) throw new Error("boom");
+      },
+    });
+    const s = state;
+    s.subscribe((e) => events.push(e));
+    s.start();
+    await until((es) => es.some((e) => e.type === "index" && e.state === "failed"));
+    expect(s.status().state).toBe("failed");
+    expect(s.status().builtAt).toBeUndefined();
+    expect(s.index()).toBeUndefined();
+    expect(String(logged[0])).toContain("boom");
+
+    fail = false;
+    events.length = 0;
+    fx.write("wms/customers/fmi/layers/temp.css", ".x { fill: #000; }\n");
+    await until(lastIsReady);
+    expect(s.index()).toBeDefined();
+    const last = events[events.length - 1];
+    expect(last).toMatchObject({ type: "index", state: "ready", builtAt: s.status().builtAt });
+    expect(s.status().builtAt).toEqual(expect.any(String));
+  });
+
+  it("problems say updating while a rebuild serves the previous index", async () => {
+    const token = newToken();
+    let port = 0;
+    let gate: Promise<void> = Promise.resolve();
+    let release!: () => void;
+    for (let i = 0; i < 12; i++) fx.write(`wms/customers/many/products/p${i}.json`, '{ "title": "P" }\n');
+    const { app, state: st } = await createApp({ conf: fx.conf, token, port: () => port, watch: false, pause: () => gate, log: () => {} });
+    try {
+      st.subscribe((e) => events.push(e));
+      await app.listen({ host: "127.0.0.1", port: 0 });
+      port = (app.server.address() as AddressInfo).port;
+      const get = async (p: string) => (await fetch(`http://127.0.0.1:${port}${p}`, { headers: { authorization: `Bearer ${token}` } })).json();
+      await until(lastIsReady);
+      expect(await get("/api/problems")).toMatchObject({ indexing: false });
+      expect((await get("/api/problems")).updating).toBeUndefined();
+
+      gate = new Promise<void>((r) => (release = r));
+      void st.rebuild();
+      await until((es) => es[es.length - 1].type === "index" && (es[es.length - 1] as { state: string }).state === "building");
+      const during = await get("/api/problems");
+      expect(during).toMatchObject({ indexing: true, updating: true });
+      expect(during.products.length).toBeGreaterThan(0);
+      release();
+      await until(lastIsReady);
+    } finally {
+      release?.();
+      await app.close();
+    }
   });
 
   it("deleted product gives 404 afterwards", async () => {
