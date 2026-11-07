@@ -1,0 +1,37 @@
+:root {
+  --bg: #fff; --fg: #1d2023; --muted: #6a7078; --border: #d5d9de; --hover: #eef1f4;
+  --sel: #d8e6fa; --err: #c62828; --warn: #b26a00; --accent: #1a5fb4;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1c1e21; --fg: #dde1e5; --muted: #99a0a8; --border: #3a3e44; --hover: #272a2e;
+    --sel: #25415f; --err: #ef7a7a; --warn: #e0a64a; --accent: #7aaaf0; }
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-serif; }
+.app { display: flex; flex-direction: column; height: 100%; }
+.panes { display: grid; flex: 1; min-height: 0; }
+.left { overflow: auto; border-right: 1px solid var(--border); }
+.centre { overflow: auto; padding: 8px 12px; }
+.splitter { cursor: col-resize; margin-left: -3px; }
+.statusbar { display: flex; gap: 16px; padding: 2px 8px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.statusbar .lost { color: var(--err); }
+.search { padding: 6px; position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--border); z-index: 1; }
+.search input { width: 100%; padding: 3px 6px; background: var(--bg); color: var(--fg); border: 1px solid var(--border); }
+.note { color: var(--muted); }
+.error { color: var(--err); }
+.hits { max-height: 50vh; overflow: auto; }
+.hits h3 { margin: 6px 0 2px; font-size: 11px; text-transform: uppercase; color: var(--muted); }
+.hit { padding: 1px 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hit.active, .hit:hover { background: var(--hover); }
+.hit .field { color: var(--muted); font-size: 11px; }
+.hit .value { color: var(--muted); }
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.row { display: flex; align-items: center; gap: 4px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.row:hover { background: var(--hover); }
+.row.current { background: var(--sel); }
+.twisty { width: 10px; color: var(--muted); }
+.badge { font-size: 11px; padding: 0 5px; border-radius: 8px; color: #fff; }
+.badge.errors { background: var(--err); }
+.badge.warnings { background: var(--warn); }

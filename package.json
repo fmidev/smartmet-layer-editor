@@ -5,7 +5,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @tessera/core && npm run build -w @tessera/server && { [ ! -d packages/ui ] || npm run build -w @tessera/ui; }",
+    "build": "npm run build -w @tessera/core && npm run build -w @tessera/server && npm run build -w @tessera/ui",
     "start": "node packages/server/dist/cli.js",
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
