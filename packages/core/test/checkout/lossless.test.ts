@@ -14,6 +14,9 @@ import { checkoutSuite, dataFiles, rel, scalarLeaves } from "./setup.js";
 /** Files jsoncpp also rejects (none in the current checkout). */
 const EXPECTED_SYNTAX_ERRORS: string[] = [];
 
+/** Change-and-back: at most this many leaves per file. */
+const LEAF_CAP = 200;
+
 checkoutSuite("whole checkout: lossless round trip (§9 a)", (dir) => {
   it("parses every JSON file and setting any scalar leaf to its own value changes nothing", () => {
     const copy = dir();
@@ -50,6 +53,51 @@ checkoutSuite("whole checkout: lossless round trip (§9 a)", (dir) => {
     expect(syntax, "files with json-syntax issues").toEqual(EXPECTED_SYNTAX_ERRORS);
     expect(changed, "leaves whose same-value set changed the text").toEqual([]);
     expect(refused, "leaves whose same-value set was refused").toEqual([]);
+  });
+
+  // Change-and-back: the same-value check above only takes the "unchanged" early return, so on
+  // every 10th JSON file (sorted paths) each scalar leaf is set to a different value of the same
+  // type and then back. Setting back writes the value in canonical form (JSON.stringify), so
+  // only leaves already written canonically are expected to come back byte-identical; leaves
+  // written otherwise (e.g. `1.0`, `"\u00e4"`) are counted and skipped. Each edit re-parses the
+  // whole file, so cost grows with leaves x size; files with more than LEAF_CAP leaves get an
+  // evenly spaced LEAF_CAP of them, which keeps this test at about 22 s.
+  it("setting a scalar leaf to another value and back restores the file byte for byte (every 10th file)", () => {
+    const copy = dir();
+    const files = dataFiles(copy, ".json").filter((_, i) => i % 10 === 0);
+    const failures: string[] = [];
+    let leaves = 0;
+    let nonCanonical = 0;
+    for (const f of files) {
+      const text = fs.readFileSync(f, "utf8");
+      const doc = parseJsonDoc(text, f);
+      if (!doc.tree) continue;
+      const all = scalarLeaves(doc.tree);
+      const step = Math.ceil(all.length / LEAF_CAP);
+      for (const leaf of all.filter((_, i) => i % step === 0)) {
+        if (leaf.viaDuplicateKey) continue;
+        const value = getNodeValue(leaf.node) as JsonValue;
+        if (text.slice(leaf.node.offset, leaf.node.offset + leaf.node.length) !== JSON.stringify(value)) {
+          nonCanonical++;
+          continue;
+        }
+        leaves++;
+        const other: JsonValue =
+          typeof value === "number" ? (value === 0 ? 1 : -value) : typeof value === "string" ? value + "~" : typeof value === "boolean" ? !value : 0;
+        const where = `${rel(copy, f)} ${JSON.stringify(leaf.path)}`;
+        const there = applyJsonEdits(text, [{ op: "set", path: leaf.path, value: other }]);
+        if (!there.ok || !there.changed) {
+          failures.push(`${where}: change ${there.ok ? "reported no change" : "refused: " + there.reason}`);
+          continue;
+        }
+        const back = applyJsonEdits(there.text, [{ op: "set", path: leaf.path, value }]);
+        if (!back.ok) failures.push(`${where}: change back refused: ${back.reason}`);
+        else if (back.text !== text) failures.push(`${where}: text differs after changing and changing back`);
+      }
+    }
+    console.log(`change-and-back: ${files.length} files, ${leaves} leaves round-tripped, ${nonCanonical} non-canonical leaves skipped`);
+    expect(leaves).toBeGreaterThan(1000);
+    expect(failures, "leaves not restored byte for byte").toEqual([]);
   });
 
   it("round-trips every CSS file through postcss and setting any class rule's fill to itself changes nothing", () => {

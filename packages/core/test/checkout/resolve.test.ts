@@ -13,13 +13,18 @@ const BROKEN_CODES = new Set(["include-missing", "include-cycle", "ref-missing"]
  */
 const KNOWN_BROKEN: string[] = [];
 
-/** looks_valid_filename (wms/Config.cpp), applied to every file below customers/<c>/products, following symlinks. */
+/**
+ * Independent oracle for listProducts: every regular file (or file symlink) below
+ * customers/<c>/products passing looks_valid_filename (wms/Config.cpp). Like the server's
+ * recursive_directory_iterator, symlinked directories below products/ are not descended into;
+ * customers/<c> itself may be a symlink, as the server reaches it by path.
+ */
 function productFilesOnDisk(copy: string, root: RootKind): string[] {
   const out: string[] = [];
   for (const e of nodeFs.list(path.join(copy, root, "customers"))) {
     if (!e.isDir) continue;
     out.push(
-      ...listFiles(path.join(copy, root, "customers", e.name, "products"), (n) => n.endsWith(".json") && !n.startsWith(".") && !n.endsWith("~")),
+      ...listFiles(path.join(copy, root, "customers", e.name, "products"), (n) => n.endsWith(".json") && !n.startsWith(".") && !n.endsWith("~"), false),
     );
   }
   return out;

@@ -13,21 +13,61 @@ const ROOTS = ["wms", "dali", "csection", "resources"];
 const CONFIGS = [".eslintrc.json", ".eslintignore", ".stylelintrc.json", "package.json", "validate-xml.sh", "validate-svg.sh"];
 
 /**
+ * Symlinks under the roots that could lead out of the copy. The copy keeps link targets
+ * verbatim, so a link with an absolute target, or one resolving outside the copied roots, would
+ * still point into $WMS_CONF (or elsewhere) and an edited file could be written through it.
+ */
+export function escapingSymlinks(src: string): string[] {
+  const roots = ROOTS.map((r) => path.join(src, r));
+  const realRoots = roots.filter((r) => fs.existsSync(r)).map((r) => fs.realpathSync(r));
+  const inside = (p: string, bases: string[]) => bases.some((b) => p === b || p.startsWith(b + path.sep));
+  const bad: string[] = [];
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isSymbolicLink()) {
+        const target = fs.readlinkSync(p);
+        const lexical = path.resolve(d, target);
+        const real = fs.existsSync(p) ? fs.realpathSync(p) : undefined;
+        if (path.isAbsolute(target) || !inside(lexical, roots) || (real !== undefined && !inside(real, realRoots))) {
+          bad.push(`${path.relative(src, p)} -> ${target}`);
+        }
+      } else if (e.isDirectory()) walk(p);
+    }
+  };
+  for (const r of roots) if (fs.existsSync(r)) walk(r);
+  return bad;
+}
+
+/**
  * Copy $WMS_CONF/{wms,dali,csection,resources} plus its lint configuration to a fresh temp
  * directory and symlink its node_modules. Returns undefined when WMS_CONF is unset. The
- * checkout itself is only read.
+ * checkout itself is only read; a checkout with symlinks leading out of the copied roots is
+ * refused, and a failed copy is removed.
  */
 export function copyCheckout(): string | undefined {
   const src = process.env.WMS_CONF;
   if (!src) return undefined;
+  const escaping = escapingSymlinks(src);
+  if (escaping.length > 0) {
+    throw new Error(
+      `refusing to copy ${src}: these symlinks have absolute targets or lead outside wms/dali/csection/resources, ` +
+        `so edits in the copy could reach the checkout:\n  ${escaping.join("\n  ")}`,
+    );
+  }
   const dst = fs.mkdtempSync(path.join(os.tmpdir(), "wms-conf-copy-"));
-  for (const r of ROOTS) {
-    if (fs.existsSync(path.join(src, r))) fs.cpSync(path.join(src, r), path.join(dst, r), { recursive: true, verbatimSymlinks: true });
+  try {
+    for (const r of ROOTS) {
+      if (fs.existsSync(path.join(src, r))) fs.cpSync(path.join(src, r), path.join(dst, r), { recursive: true, verbatimSymlinks: true });
+    }
+    for (const c of CONFIGS) {
+      if (fs.existsSync(path.join(src, c))) fs.copyFileSync(path.join(src, c), path.join(dst, c));
+    }
+    if (fs.existsSync(path.join(src, "node_modules"))) fs.symlinkSync(path.join(src, "node_modules"), path.join(dst, "node_modules"));
+  } catch (e) {
+    fs.rmSync(dst, { recursive: true, force: true });
+    throw e;
   }
-  for (const c of CONFIGS) {
-    if (fs.existsSync(path.join(src, c))) fs.copyFileSync(path.join(src, c), path.join(dst, c));
-  }
-  if (fs.existsSync(path.join(src, "node_modules"))) fs.symlinkSync(path.join(src, "node_modules"), path.join(dst, "node_modules"));
   return dst;
 }
 
@@ -59,15 +99,20 @@ export function checkoutSuite(name: string, body: (dir: () => string) => void): 
   });
 }
 
-/** Files below dir (directory symlinks followed, like `find -L`), filtered, sorted by byte order. */
-export function listFiles(dir: string, keep: (name: string) => boolean): string[] {
+/**
+ * Files below dir, filtered, sorted by byte order. Directory symlinks are followed (like
+ * `find -L`) unless followDirLinks is false (like the server's recursive_directory_iterator);
+ * file symlinks are always listed.
+ */
+export function listFiles(dir: string, keep: (name: string) => boolean, followDirLinks = true): string[] {
   const out: string[] = [];
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       const isDir = e.isDirectory() || (e.isSymbolicLink() && fs.statSync(p, { throwIfNoEntry: false })?.isDirectory());
-      if (isDir) walk(p);
-      else if (keep(e.name)) out.push(p);
+      if (isDir) {
+        if (followDirLinks || !e.isSymbolicLink()) walk(p);
+      } else if (keep(e.name)) out.push(p);
     }
   };
   if (fs.existsSync(dir)) walk(dir);

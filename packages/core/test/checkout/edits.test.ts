@@ -29,15 +29,12 @@ import {
 
 const PER_KIND = 50;
 
-/** One planned edit: what to apply, which old lines may change, how many new lines may replace them. */
+/** One planned edit: what to apply and how the text may change. */
 interface Plan {
   kind: string;
   file: string;
-  /** 0-based inclusive line range of the original that the edit may touch */
-  from: number;
-  to: number;
-  /** maximum number of lines that may replace that range */
-  maxNewLines: number;
+  /** checks that the edit changed only what it should; returns a problem description or undefined */
+  confine: (oldText: string, newText: string) => string | undefined;
   apply: (text: string) => { ok: true; text: string } | { ok: false; reason: string };
   /** checks the re-parsed result; returns a problem description or undefined */
   verify: (oldText: string, newText: string) => string | undefined;
@@ -67,6 +64,97 @@ function linesConfined(oldText: string, newText: string, from: number, to: numbe
   return undefined;
 }
 
+const colOf = (text: string, offset: number) => offset - (text.lastIndexOf("\n", offset - 1) + 1);
+const leadOf = (text: string, offset: number) => /^[ \t]*/.exec(text.slice(text.lastIndexOf("\n", offset - 1) + 1))![0];
+const confined = (from: number, to: number, maxNew: number) => (o: string, n: string) => linesConfined(o, n, from, to, maxNew);
+
+/** First line index where two line lists differ, for messages. */
+function firstDiff(want: string[], got: string[]): string {
+  for (let i = 0; i < Math.max(want.length, got.length); i++)
+    if (want[i] !== got[i]) return `line ${i + 1}: expected ${JSON.stringify(want[i])}, got ${JSON.stringify(got[i])}`;
+  return "texts differ";
+}
+
+/**
+ * After the value ending at `end`: optional blanks, an optional comma, optional blanks and an
+ * optional comment, then the end of the line. Returns whether a comma is there, or undefined for
+ * any other layout (not covered by the exact checks).
+ */
+function lineTail(text: string, end: number): { comma: number | undefined } | undefined {
+  const m = /^[ \t]*(,)?[ \t]*(\/\/[^\n]*|\/\*[^\n]*?\*\/[ \t]*)?(\r?\n|$)/.exec(text.slice(end));
+  if (!m) return undefined;
+  return { comma: m[1] === undefined ? undefined : end + m[0].indexOf(",") };
+}
+
+/**
+ * Exact check for appending after the last item `last` (an array element or a property) that
+ * starts and ends its own lines: every old line is unchanged except that the last item's closing
+ * line gains exactly one "," right after the value when it had none, and the only new lines are
+ * `inserted`, indented like `last`, directly after that line.
+ */
+function appendedExactly(last: Node, inserted: string[]): (o: string, n: string) => string | undefined {
+  const end = last.offset + last.length;
+  return (o, n) => {
+    const tail = lineTail(o, end);
+    if (!startsLine(o, last.offset) || tail === undefined) return "layout around the last item not covered by the exact check";
+    const ol = o.split("\n");
+    const L = lineAt(o, end);
+    const col = colOf(o, end);
+    const closing = tail.comma === undefined ? ol[L].slice(0, col) + "," + ol[L].slice(col) : ol[L];
+    const indent = leadOf(o, last.offset);
+    // Lines are split at "\n": in a CRLF file every new line keeps the "\r" too.
+    const cr = o.includes("\r\n") ? "\r" : "";
+    const want = [...ol.slice(0, L), closing, ...inserted.map((x) => indent + x + cr), ...ol.slice(L + 1)];
+    const got = n.split("\n");
+    return deepEqual(want, got) ? undefined : `not a pure append: ${firstDiff(want, got)}`;
+  };
+}
+
+/**
+ * Exact check for removing the last element `rem` of an array, `prev` its predecessor. When
+ * `rem` has lines of its own, exactly those lines go and the previous element's closing line
+ * only loses its trailing ","; otherwise exactly the text from the comma after `prev` (or `rem`
+ * itself when it is alone) to the end of `rem` goes.
+ */
+function removedExactly(prev: Node | undefined, rem: Node): (o: string, n: string) => string | undefined {
+  return (o, n) => {
+    const rEnd = rem.offset + rem.length;
+    const rTail = lineTail(o, rEnd);
+    const ol = o.split("\n");
+    let want: string[];
+    if (startsLine(o, rem.offset) && rTail !== undefined && (prev === undefined || lineAt(o, prev.offset + prev.length) < lineAt(o, rem.offset))) {
+      const sR = lineAt(o, rem.offset);
+      const eR = lineAt(o, rEnd);
+      want = [...ol.slice(0, sR), ...ol.slice(eR + 1)];
+      if (prev !== undefined && rTail.comma === undefined) {
+        const pEnd = prev.offset + prev.length;
+        const pTail = lineTail(o, pEnd);
+        if (pTail?.comma === undefined) return "layout around the previous element not covered by the exact check";
+        const PL = lineAt(o, pEnd);
+        const cc = colOf(o, pTail.comma);
+        want[PL] = ol[PL].slice(0, cc) + ol[PL].slice(cc + 1);
+      }
+      const got = n.split("\n");
+      return deepEqual(want, got) ? undefined : `not a pure removal: ${firstDiff(want, got)}`;
+    }
+    // Elements sharing lines: compare exact text.
+    let from: number;
+    let to = rEnd;
+    const after = /^[ \t]*,[ \t]*/.exec(o.slice(rEnd));
+    if (after) to = rEnd + after[0].length;
+    else if (prev !== undefined) {
+      const m = /^\s*,/.exec(o.slice(prev.offset + prev.length));
+      if (!m) return "layout around the previous element not covered by the exact check";
+      from = prev.offset + prev.length + m[0].length - 1;
+      return n === o.slice(0, from) + o.slice(to) ? undefined : "not a pure removal of the inline element and its comma";
+    }
+    from = rem.offset;
+    return n === o.slice(0, from) + o.slice(to) ? undefined : "not a pure removal of the inline element";
+  };
+}
+
+const startsLine = (text: string, offset: number) => /^[ \t]*$/.test(text.slice(text.lastIndexOf("\n", offset - 1) + 1, offset));
+
 /** Same edit on the plain value. */
 function expected(value: JsonValue, e: JsonEdit): JsonValue {
   const root = structuredClone(value);
@@ -80,13 +168,11 @@ function expected(value: JsonValue, e: JsonEdit): JsonValue {
   return root;
 }
 
-function jsonPlan(kind: string, file: string, e: JsonEdit, from: number, to: number, maxNewLines: number): Plan {
+function jsonPlan(kind: string, file: string, e: JsonEdit, confine: Plan["confine"]): Plan {
   return {
     kind,
     file,
-    from,
-    to,
-    maxNewLines,
+    confine,
     describe: JSON.stringify(e),
     apply: (t) => {
       const r = applyJsonEdits(t, [e]);
@@ -109,7 +195,7 @@ function planScalar(file: string, text: string, tree: Node): Plan | undefined {
   const v = leaf.node.value as number | string;
   const value = typeof v === "number" ? v + 1 : v + "-edited";
   const l = startLine(text, leaf.node);
-  return jsonPlan("scalar", file, { op: "set", path: leaf.path, value }, l, endLine(text, leaf.node), 1);
+  return jsonPlan("scalar", file, { op: "set", path: leaf.path, value }, confined(l, endLine(text, leaf.node), 1));
 }
 
 /** Append a band to the first `isobands` array of objects. */
@@ -128,10 +214,8 @@ function planBand(file: string, text: string, tree: Node): Plan | undefined {
   const hi = (last.children ?? []).find((p) => p.children?.[0]?.value === "hilimit")?.children?.[1]?.value;
   const lo = typeof hi === "number" ? hi : 1000;
   const band: JsonValue = { qid: "editor-test-band", lolimit: lo, hilimit: lo + 1 };
-  const serializedLines = JSON.stringify(band, null, 2).split("\n").length;
-  const from = startLine(text, last);
-  const to = endLine(text, c.node);
-  return jsonPlan("band", file, { op: "insert", path: c.path, index: items.length, value: band }, from, to, to - from + 1 + serializedLines);
+  const lines = JSON.stringify(band, null, 2).split("\n");
+  return jsonPlan("band", file, { op: "insert", path: c.path, index: items.length, value: band }, appendedExactly(last, lines));
 }
 
 /** Remove the last element of the first non-empty array. */
@@ -140,10 +224,7 @@ function planRemoveLast(file: string, text: string, tree: Node): Plan | undefine
   if (!c) return undefined;
   const items = c.node.children!;
   const prev = items.length > 1 ? items[items.length - 2] : undefined;
-  // The comma after the previous element may go, so its last line may change.
-  const from = prev ? endLine(text, prev) : startLine(text, c.node);
-  const to = endLine(text, c.node);
-  return jsonPlan("remove-last", file, { op: "remove", path: [...c.path, items.length - 1] }, from, to, to - from + 1);
+  return jsonPlan("remove-last", file, { op: "remove", path: [...c.path, items.length - 1] }, removedExactly(prev, items[items.length - 1]));
 }
 
 /**
@@ -159,13 +240,16 @@ function planVariant(file: string, text: string, tree: Node): Plan | undefined {
     const v = variants[0];
     const old = keyOf(v.node)!;
     const value = old.value === "Temperature" ? "Pressure" : "Temperature";
-    return jsonPlan("variant", file, { op: "set", path: [...v.path, "l1.parameter"], value }, startLine(text, old), endLine(text, old), 1);
+    return jsonPlan("variant", file, { op: "set", path: [...v.path, "l1.parameter"], value }, confined(startLine(text, old), endLine(text, old), 1));
   }
   const props = target.node.children ?? [];
-  // The new member follows the last one, which gains a comma; the closing brace may move down.
-  const from = props.length ? endLine(text, props[props.length - 1]) : startLine(text, target.node);
-  const to = endLine(text, target.node);
-  return jsonPlan("variant", file, { op: "set", path: [...target.path, "l1.parameter"], value: "Temperature" }, from, to, to - from + 2);
+  const e: JsonEdit = { op: "set", path: [...target.path, "l1.parameter"], value: "Temperature" };
+  if (props.length === 0) {
+    const from = startLine(text, target.node);
+    const to = endLine(text, target.node);
+    return jsonPlan("variant", file, e, confined(from, to, to - from + 3));
+  }
+  return jsonPlan("variant", file, e, appendedExactly(props[props.length - 1], ['"l1.parameter": "Temperature"']));
 }
 
 /** Change the fill colour of the first unambiguous class rule with exactly one fill. */
@@ -194,9 +278,7 @@ function planCss(file: string, text: string): Plan | undefined {
     return {
       kind: "css-fill",
       file,
-      from,
-      to,
-      maxNewLines: to - from + 1,
+      confine: confined(from, to, to - from + 1),
       describe: JSON.stringify(edit),
       apply: (t) => {
         const r = applyCssEdits(t, [edit]);
@@ -263,8 +345,8 @@ checkoutSuite("whole checkout: scripted edits (§9 b)", (dir) => {
         refused.push(`${where}: ${r.reason}`);
         continue;
       }
-      const confined = linesConfined(old, r.text, p.from, p.to, p.maxNewLines);
-      if (confined) spread.push(`${where}: ${confined}`);
+      const outside = p.confine(old, r.text);
+      if (outside) spread.push(`${where}: ${outside}`);
       const bad = p.verify(old, r.text);
       if (bad) wrongValue.push(`${where}: ${bad}`);
       const edited = editedName(p.file, p.kind);
