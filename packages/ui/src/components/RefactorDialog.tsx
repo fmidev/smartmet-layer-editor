@@ -7,7 +7,7 @@ import type {
 } from "@smartmet-layer-editor/server/dto";
 import { onServerEvent, post } from "../api";
 import { notifyWritten, undoRedo } from "../edit/session";
-import { formatRoute, parseRoute } from "../route";
+import { formatRoute, gitHandoff, parseRoute } from "../route";
 import { DiffTable, fileDiffRows, hunks } from "./DiffView";
 
 type Answer = { status: number; body: unknown };
@@ -183,7 +183,7 @@ export function RefactorDialog({ request, note, onClose }: {
 
   const commit = () => {
     if (!preview) return;
-    window.location.hash = formatRoute({ view: "git", files: preview.diff.map((d) => d.file), title: preview.title });
+    window.location.hash = formatRoute(gitHandoff(preview.diff.map((d) => d.file), preview.title));
     onClose();
   };
 
@@ -226,7 +226,8 @@ export function RefactorDialog({ request, note, onClose }: {
             onClick={() => void doApply()}>Apply</button>}
           {apply.s === "failed" && apply.again && <button onClick={() => void load()}>Preview again</button>}
           {offerUndo && <button disabled={applied.undo?.busy} onClick={() => void doUndo(applied.response)}>Undo</button>}
-          {applied && !applied.undo?.done && <button onClick={commit}>Commit this refactoring</button>}
+          {applied && !applied.undo?.done && <button disabled={waiting && !timedOut} onClick={commit}
+            title={waiting && !timedOut ? "Wait for the SmartMet Server check: it may offer Undo" : undefined}>Commit this refactoring</button>}
           <button autoFocus onClick={onClose}>Close</button>
         </div>
       </div>

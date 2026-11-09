@@ -35,7 +35,8 @@ export function defaultIncludeName(block: Block): string {
   return `${root}/resources/layers/${stem}.json`;
 }
 
-function BlockItem({ block, onRefactor }: { block: Block; onRefactor: (r: RefactorRequest) => void }) {
+/** onRefactor undefined: refactoring is disabled (no actions shown). */
+function BlockItem({ block, onRefactor }: { block: Block; onRefactor: ((r: RefactorRequest) => void) | undefined }) {
   const [name, setName] = useState(() => defaultIncludeName(block));
   return (
     <li className="dup-item">
@@ -45,13 +46,13 @@ function BlockItem({ block, onRefactor }: { block: Block; onRefactor: (r: Refact
         {block.occurrences.map((o) => (
           <li key={`${o.file}\0${JSON.stringify(o.path)}`}>
             <FileLink file={o.file} /> <code>{showPath(o.path)}</code>
-            {block.existingInclude && (
+            {block.existingInclude && onRefactor && (
               <> <button onClick={() => onRefactor({ kind: "use-include", args: { product: o.file, path: o.path, include: block.existingInclude! } })}>Use include…</button></>
             )}
           </li>
         ))}
       </ul>
-      {block.existingInclude ? <p className="note">The same block is in <FileLink file={block.existingInclude} />: use it at each occurrence.</p> : (
+      {block.existingInclude ? <p className="note">The same block is in <FileLink file={block.existingInclude} />: use it at each occurrence.</p> : onRefactor && (
         <div>
           <label>New include file{" "}
             <input value={name} size={60} spellCheck={false} onChange={(e) => setName(e.target.value.trim())} />
@@ -87,6 +88,7 @@ export function DuplicatesView() {
 
   const files = bySaving(dto.files), blocks = bySaving(dto.blocks), variants = bySaving(dto.variants);
   const refactor = (request: RefactorRequest, note?: string) => openRefactor?.({ request, ...(note ? { note } : {}) });
+  const enabled = dto.refactorDisabled === undefined;
   const state = dto.failed ? "The last analysis failed; see the server log."
     : dto.indexing ? (dto.updating || dto.stale ? "Updating: the results below are from before the latest change." : "Analysing the checkout…")
     : dto.stale ? "The results may be out of date." : undefined;
@@ -98,7 +100,8 @@ export function DuplicatesView() {
         <button onClick={load}>Refresh</button>
       </header>
       {state && <p className={dto.failed ? "error" : "note"} role={dto.failed ? "alert" : "status"}>{state}</p>}
-      <p className="note">Nothing is changed until you preview a refactoring, see its proof and apply it.</p>
+      {enabled ? <p className="note">Nothing is changed until you preview a refactoring, see its proof and apply it.</p>
+        : <p className="error refactor-disabled" role="alert">{dto.refactorDisabled}</p>}
 
       <section className="dup-section" aria-label="Duplicate files">
         <h3>Duplicate files ({files.length})</h3>
@@ -108,7 +111,7 @@ export function DuplicatesView() {
               <li key={g.files.join("\0")} className="dup-item">
                 <div><strong>{g.files.length} identical files</strong> of {g.bytes} bytes <Saving lines={g.savingLines} bytes={g.savingBytes} /></div>
                 <ul>{g.files.map((f) => <li key={f}><FileLink file={f} />{f === g.keep && <span className="note"> (kept: {g.reason})</span>}</li>)}</ul>
-                <button onClick={() => refactor(g.refactor)}>Consolidate…</button>
+                {enabled && <button onClick={() => refactor(g.refactor)}>Consolidate…</button>}
               </li>
             ))}
           </ol>
@@ -118,7 +121,7 @@ export function DuplicatesView() {
       <section className="dup-section" aria-label="Repeated blocks">
         <h3>Repeated blocks ({blocks.length})</h3>
         {blocks.length === 0 ? <p className="note">None.</p> : (
-          <ol>{blocks.map((b) => <BlockItem key={b.hash} block={b} onRefactor={(r) => refactor(r)} />)}</ol>
+          <ol>{blocks.map((b) => <BlockItem key={b.hash} block={b} onRefactor={enabled ? (r) => refactor(r) : undefined} />)}</ol>
         )}
       </section>
 
@@ -136,7 +139,7 @@ export function DuplicatesView() {
                   {g.addsQids > 0 && <p className="note">Needs new qids: adds {g.addsQids} qid{g.addsQids === 1 ? "" : "s"}.</p>}
                   {g.blockers.length > 0 || !g.refactor
                     ? <div className="note">Cannot be merged: {g.blockers.length > 0 ? <ul>{g.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul> : "no refactoring offered"}</div>
-                    : <button onClick={() => refactor(g.refactor!, qidNote)}>Merge into variants…</button>}
+                    : enabled && <button onClick={() => refactor(g.refactor!, qidNote)}>Merge into variants…</button>}
                 </li>
               );
             })}

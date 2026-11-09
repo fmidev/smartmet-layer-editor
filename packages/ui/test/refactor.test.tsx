@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { DuplicatesDto, GitStatusDto, ProductDto, RefactorPreviewDto, RefactorRequest, SuggestionsDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatRoute, parseRoute } from "../src/route";
+import { formatRoute, parseRoute, stashedFiles } from "../src/route";
 
 const apiMock = vi.fn();
 const postMock = vi.fn();
@@ -323,5 +323,57 @@ describe("refactoring UI", () => {
     expect((screen.getByRole("textbox", { name: "Commit message" }) as HTMLTextAreaElement).value).toBe("[ABC-12] Use inc.json in a.json");
     fireEvent.click(boxes[2]);
     expect(boxes[2].checked).toBe(true);
+  });
+
+  it("commit this refactoring waits for the server check", async () => {
+    postMock.mockResolvedValueOnce({ status: 200, body: preview(true) });
+    render(<RefactorDialog request={useInc} onClose={() => {}} />);
+    await act(async () => {});
+    postMock.mockResolvedValueOnce({ status: 200, body: { files: [{ file: P, hash: "h2" }], undoId: "u7", serverCheck: { status: "pending" } } });
+    await act(async () => { fireEvent.click(button("Apply")); });
+    expect(button("Commit this refactoring").disabled).toBe(true);
+    await act(async () => {
+      publishServerEvent({ type: "refactor-check", planId: "plan1", ok: true, checked: 2, total: 2, truncated: false, waited: "changed", differences: [] });
+    });
+    expect(button("Commit this refactoring").disabled).toBe(false);
+  });
+
+  it("a large refactoring hands its files over in the page", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => `wms/customers/fmi/products/p${i}.json`);
+    postMock.mockResolvedValueOnce({ status: 200, body: { ...preview(true), diff: many.map((file) => ({ file, old: "{}", new: "{ }" })) } });
+    render(<RefactorDialog request={useInc} onClose={() => {}} />);
+    await act(async () => {});
+    postMock.mockResolvedValueOnce({ status: 200, body: { files: [], undoId: "u7", serverCheck: { status: "skipped", reason: "x" } } });
+    await act(async () => { fireEvent.click(button("Apply")); });
+    fireEvent.click(button("Commit this refactoring"));
+    const route = parseRoute(window.location.hash);
+    expect(route.view === "git" && route.files === undefined && route.handoff !== undefined).toBe(true);
+    if (route.view === "git" && route.handoff !== undefined) expect(stashedFiles(route.handoff)).toEqual(many);
+  });
+
+  it("refactoring disabled: the report and suggestions say why and offer no actions", async () => {
+    const why = "Refactoring is disabled: the checkout contains symlinks (wms/customers/b/layers), which the equivalence proof does not model.";
+    const report: DuplicatesDto = {
+      indexing: false, refactorDisabled: why,
+      files: [{ files: [INC, "wms/customers/fmi/layers/inc2.json"], bytes: 40, keep: INC, reason: "most used", savingLines: 3, savingBytes: 40, refactor: { kind: "consolidate", args: { files: [INC, "wms/customers/fmi/layers/inc2.json"], keep: INC } } }],
+      blocks: [
+        { hash: "abcdef123456", text: "{}", lines: 5, occurrences: [{ file: P, path: ["layers", 1] }, { file: Q, path: ["layers", 1] }], savingLines: 5, savingBytes: 50 },
+        { hash: "ffff00001111", text: "{}", lines: 9, occurrences: [{ file: P, path: ["layers", 2] }], existingInclude: INC, savingLines: 8, savingBytes: 80 },
+      ],
+      variants: [{ products: [P, Q], differing: [], addsQids: 0, blockers: [], savingLines: 40, savingBytes: 1000, refactor: merge }],
+      ranked: [],
+    };
+    apiMock.mockResolvedValue(report);
+    render(<RefactorHost><DuplicatesView /></RefactorHost>);
+    await act(async () => {});
+    expect(screen.getByRole("alert").textContent).toBe(why);
+    for (const name of [/Consolidate/, /Extract to include/, /Use include/, /Merge into variants/]) expect(screen.queryByRole("button", { name })).toBeNull();
+    cleanup();
+    apiMock.mockResolvedValue({ ...suggestions, refactorDisabled: why });
+    render(<RefactorHost><Suggestions product={P} change={{ seq: 0 }} /></RefactorHost>);
+    await act(async () => {});
+    expect(screen.getByText(/This block equals inc\.json/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Preview…" })).toBeNull();
+    expect(screen.getByText(why)).toBeTruthy();
   });
 });

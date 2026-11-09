@@ -101,6 +101,14 @@ describe("App resync", () => {
     expect(screen.getByText("newer")).toBeTruthy();
   });
 
+  it("a history event (the branch changed) shows its reason and reloads the history", async () => {
+    const { calls } = await setup();
+    const before = calls.filter((c) => c === "/api/history").length;
+    await act(async () => { FakeES.last.onmessage!({ data: JSON.stringify({ type: "history", reason: "The branch changed from main to feature/A1-1: the undo history was cleared." }) }); });
+    expect(screen.getByText(/the undo history was cleared/)).toBeTruthy();
+    expect(calls.filter((c) => c === "/api/history").length).toBe(before + 1);
+  });
+
   it("the git event updates the branch in the status bar", async () => {
     await setup();
     expect(document.querySelector(".git-branch")).toBeNull(); // the mocked git status is not a repository

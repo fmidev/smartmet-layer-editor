@@ -14,7 +14,7 @@ import { StatusBar } from "./components/StatusBar";
 import { ProductView, type Change } from "./components/ProductView";
 import { PreviewHost } from "./components/PreviewPanel";
 import { Tree } from "./components/Tree";
-import { formatRoute, parseRoute, type Route } from "./route";
+import { formatRoute, parseRoute, stashedFiles, type Route } from "./route";
 
 /**
  * Whether a navigation leaves the editable view: another file, or a product's Raw/Resolved switch.
@@ -32,7 +32,9 @@ function View({ route, tree, status, change, origin, git, onGit }: {
   if (route.view === "home") return <Home status={status} tree={tree} />;
   if (route.view === "problems") return <ProblemsView change={change} />;
   if (route.view === "git") {
-    const preset = route.files || route.title !== undefined ? { ...(route.files ? { files: route.files } : {}), ...(route.title !== undefined ? { title: route.title } : {}) } : undefined;
+    // A handoff no longer in the page (a reload) ticks nothing rather than everything.
+    const files = route.handoff !== undefined ? (stashedFiles(route.handoff) ?? []) : route.files;
+    const preset = files || route.title !== undefined ? { ...(files ? { files } : {}), ...(route.title !== undefined ? { title: route.title } : {}) } : undefined;
     return <GitPanel key={formatRoute(route)} git={git} onGit={onGit} {...(preset ? { preset } : {})} />;
   }
   if (route.view === "duplicates") return <DuplicatesView />;
@@ -148,6 +150,7 @@ export function App() {
         setStatus((s) => s && { ...s, smartmet: e.status });
       } else if (e.type === "changed") { loadTree(); loadHistory(); setChange((c) => ({ seq: c.seq + 1, files: e.files })); }
       else if (e.type === "git") applyGit(e.status);
+      else if (e.type === "history") { setHistoryMessage(e.reason); loadHistory(); }
       publishServerEvent(e); // after App's own handling
     }, (c) => {
       setConnection(c);

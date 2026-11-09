@@ -77,10 +77,11 @@ export function Suggestions({ product, change }: { product: string; change: Chan
           <span>{s.message}</span>{" "}
           <span className="note saving">saves {s.savingLines} lines</span>
           {outdated && <span className="note"> (may be out of date)</span>}
-          {openRefactor && <button onClick={() => openRefactor({ request: s.refactor })}>Preview…</button>}
+          {openRefactor && dto?.refactorDisabled === undefined && <button onClick={() => openRefactor({ request: s.refactor })}>Preview…</button>}
           <button onClick={() => dismiss(s)}>Dismiss</button>
         </div>
       ))}
+      {shown.length > 0 && dto?.refactorDisabled !== undefined && <p className="note refactor-disabled" role="status">{dto.refactorDisabled}</p>}
       {analysing ? <p className="note suggestions-check" role="status">Analysing the checkout for suggestions…</p>
         : offerCheck && (
           <p className="note suggestions-check">

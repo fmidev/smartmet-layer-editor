@@ -45,7 +45,9 @@ Options:
 
 - `--port <n>`: the port (default 8765; `0` picks a free one).
 - `--no-watch`: do not watch the checkout for changes. By default edits made elsewhere (your
-  editor, `git checkout`) show up in the open views and the index is rebuilt.
+  editor, `git checkout`) show up in the open views and the index is rebuilt. Without the watcher a
+  refactoring preview or apply analyses the checkout again first (a few seconds), so its proof never
+  relies on an analysis made before a change Slayer could not see.
 - `--smartmet <url>`, `--no-smartmet`, `--smartmet-engines <dir>`, `--smartmetd <path>`: see Preview.
 
 ## Preview
@@ -103,9 +105,10 @@ actions, conflicts and undo, the preview, git and linters, and suggestions and r
   **As the server sees it** compares the server's resolution of the product with Slayer's, stage by stage.
 - **Git** (panel; the checkout must be a git repository): **start a change** with a ticket (`PAK-123`)
   switches to `feature/PAK-123`, created from `origin/<default branch>` after a fetch. The panel lists the
-  changed files with a diff of each; **commit** takes the files you select and a message. The commit is
-  gated by the linters: it runs them on exactly those files and refuses on an error, or when a linter that
-  should run is unavailable (an explicit override is offered for the latter). **Push** pushes the branch
+  changed files with a diff of each; **commit** (offered only on a `feature/*` branch) takes the files you
+  select and a message. The commit is gated by the linters: it runs them on exactly those files and refuses
+  on an error, or when a linter that should run is unavailable; an explicit override is offered for both.
+  Switching the branch (here or outside Slayer) clears the undo history. **Push** pushes the branch
   (never forced) and shows a pull request link; **Create pull request** uses `gh` when it is installed and
   logged in, otherwise the link opens in the browser. `gh` is optional. Merging stays on GitHub.
 - **Linters**: the checkout's own eslint, stylelint, xmllint and vnu (vnu needs `java`) run on files below
@@ -121,8 +124,11 @@ actions, conflicts and undo, the preview, git and linters, and suggestions and r
   full diff of every file it writes and a **proof of equivalence**: every affected layer resolves to the same
   name, title, abstract and stage-4 configuration before and after. A refactoring that fails its proof cannot
   be applied. With a SmartMet Server available, a **server check** then compares GetCapabilities and the
-  stage-4 configuration of the affected layers before and after (it takes up to about a minute) and offers
-  Undo on any difference. A refactoring is one undoable batch; commit it separately from other changes.
+  stage-4 configuration of the affected layers before and after (the server waits up to 90 s for the change
+  to show) and offers Undo on any difference; **Commit this refactoring** is available once the check has
+  reported. A refactoring is one undoable batch; commit it separately from other changes. Refactoring is
+  disabled while the checkout contains symbolic links below `wms/`, `dali/` or `csection/`: the proof
+  compares files by path and cannot tell that two paths are one file.
 - **History**: undo and redo in the status bar, across all files; an undo restores the files byte for byte.
 - **Problems**: products with errors or warnings, sortable and filterable by issue code.
 

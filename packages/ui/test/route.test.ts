@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRoute, parseRoute, type Route } from "../src/route";
+import { formatRoute, gitHandoff, MAX_URL_FILES, parseRoute, stashedFiles, type Route } from "../src/route";
 
 describe("route", () => {
   it("route round-trips unusual names", () => {
@@ -35,5 +35,20 @@ describe("route", () => {
     for (const h of ["", "#", "#/nope", "#/product", "#/product/%E0%A4%A", "#/problems/x"]) {
       expect(parseRoute(h)).toEqual({ view: "home" });
     }
+  });
+
+  it("a long file list goes to the git panel through the page, not the URL", () => {
+    const few = ["wms/a.json", "wms/b.json"];
+    expect(gitHandoff(few, "T")).toEqual({ view: "git", files: few, title: "T" });
+    const many = Array.from({ length: MAX_URL_FILES + 1 }, (_, i) => `wms/f${i}.json`);
+    const r = gitHandoff(many, "T");
+    expect(r).toMatchObject({ view: "git", title: "T" });
+    if (r.view !== "git" || r.handoff === undefined) throw new Error("no handoff");
+    expect(r.files).toBeUndefined();
+    const hash = formatRoute(r);
+    expect(hash.length).toBeLessThan(200);
+    expect(parseRoute(hash)).toEqual(r);
+    expect(stashedFiles(r.handoff)).toEqual(many);
+    expect(stashedFiles("unknown")).toBeUndefined();
   });
 });
