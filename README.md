@@ -82,6 +82,10 @@ Phases 1 to 4 are done: the read-only browser, editing with colour scales, style
 actions, conflicts and undo, and the preview. Phase 5 (git and linters) and phase 6 (suggestions and
 refactoring) are not done yet.
 
+Linters (phase 5) run the checkout's own eslint, stylelint, xmllint and vnu on files below `wms/`, `dali/`
+and `csection/` only: `resources/`, which `validate-xml.sh` and `validate-svg.sh` also scan, is not linted
+because the editor cannot edit or commit there. `.json` and `.jsonc` files go to eslint only.
+
 ## What it shows and does
 
 - **Tree**: roots, customers, products (with error and warning counts), layer and resource files.

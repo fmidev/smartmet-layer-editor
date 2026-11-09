@@ -5,6 +5,11 @@
 // is reported as not available (`reason`), never as a pass; a tool that is not needed for these files
 // is listed with ran: false and no reason. The checkout is never written: vnu's wrapped SVG copies
 // (see wrapSvg) go to a temporary directory.
+//
+// Scope: only files below the checkout's roots (wms, dali, csection) are linted, because the editor can
+// neither edit nor commit elsewhere: validate-xml.sh and validate-svg.sh also scan resources/, which
+// the editor does not lint. Files ending .jsonc go to eslint only (validate-*.sh skip .json but
+// validate-svg.sh would wrap .jsonc as SVG; here they are not XML).
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -92,32 +97,42 @@ function below(base: string, file: string): string | undefined {
 // ---------------------------------------------------------------------------------------------
 // Parsers
 
-function parseEslint(text: string, root: string): Problem[] | undefined {
+interface Parsed {
+  problems: Problem[];
+  /** the files the tool reported on (a requested file missing here was not linted) */
+  files: Set<string>;
+}
+
+function parseEslint(text: string, root: string): Parsed | undefined {
   const data = json(text);
   if (!Array.isArray(data)) return undefined;
   const out: Problem[] = [];
+  const seen = new Set<string>();
   for (const f of data as { filePath?: unknown; messages?: unknown }[]) {
     const file = typeof f?.filePath === "string" ? below(root, f.filePath) : undefined;
     if (file === undefined || !Array.isArray(f.messages)) continue;
+    seen.add(file);
     for (const m of f.messages as Record<string, unknown>[]) {
       out.push(problem(file, "eslint", m.severity === 2 || m.fatal === true ? "error" : "warning", String(m.message ?? ""), num(m.line), num(m.column), typeof m.ruleId === "string" ? m.ruleId : undefined));
     }
   }
-  return out;
+  return { problems: out, files: seen };
 }
 
-function parseStylelint(text: string, root: string): Problem[] | undefined {
+function parseStylelint(text: string, root: string): Parsed | undefined {
   const data = json(text);
   if (!Array.isArray(data)) return undefined;
   const out: Problem[] = [];
+  const seen = new Set<string>();
   for (const f of data as { source?: unknown; warnings?: unknown }[]) {
     const file = typeof f?.source === "string" ? below(root, f.source) : undefined;
     if (file === undefined) continue;
+    seen.add(file);
     for (const w of (Array.isArray(f.warnings) ? f.warnings : []) as Record<string, unknown>[]) {
       out.push(problem(file, "stylelint", w.severity === "warning" ? "warning" : "error", String(w.text ?? ""), num(w.line), num(w.column), typeof w.rule === "string" ? w.rule : undefined));
     }
   }
-  return out;
+  return { problems: out, files: seen };
 }
 
 /** xmllint's stderr: `file:LINE: type : message`, then the source line and a caret line. */
@@ -142,13 +157,18 @@ export function parseXmllint(text: string, file: RelPath): Problem[] {
   return out;
 }
 
-/** vnu's JSON (`--format json`): messages about the wrapped copies below `wrapped`, mapped back to the fragments. */
+/**
+ * vnu's JSON (`--format json`): messages about the wrapped copies below `wrapped`, mapped back to the
+ * fragments. undefined (the run is a failure, not a pass) when it is not JSON, or holds an error that
+ * is not about a wrapped file (a non-document error: the checker itself failed) . A message on a
+ * wrapper line (the XML declaration or <svg>) belongs to its file without a line.
+ */
 export function parseVnu(text: string, wrapped: string): Problem[] | undefined {
   const data = json(text) as { messages?: unknown } | undefined;
   if (typeof data !== "object" || data === null || !Array.isArray(data.messages)) return undefined;
   const out: Problem[] = [];
   for (const m of data.messages as Record<string, unknown>[]) {
-    const severity: Problem["severity"] | undefined = m.type === "error" ? "error" : m.type === "info" && m.subType === "warning" ? "warning" : undefined;
+    const severity: Problem["severity"] | undefined = m.type === "error" || m.type === "non-document-error" ? "error" : m.type === "info" && m.subType === "warning" ? "warning" : undefined;
     if (severity === undefined) continue;
     let file: string | undefined;
     if (typeof m.url === "string") {
@@ -156,16 +176,18 @@ export function parseVnu(text: string, wrapped: string): Problem[] | undefined {
       const rel = abs === undefined ? undefined : below(wrapped, abs);
       file = rel?.endsWith(".svg") ? rel.slice(0, -".svg".length) : undefined;
     }
-    if (file === undefined) continue;
-    const line = num(m.firstLine) ?? num(m.lastLine);
-    out.push(problem(file, "vnu", severity, String(m.message ?? ""), line === undefined ? undefined : Math.max(1, line - WRAP_LINES), num(m.firstColumn)));
+    // A message that cannot be tied to a file must not vanish: the run failed.
+    if (file === undefined || m.type === "non-document-error") return undefined;
+    const raw = num(m.firstLine) ?? num(m.lastLine);
+    const line = raw === undefined ? undefined : raw - WRAP_LINES;
+    out.push(problem(file, "vnu", severity, String(m.message ?? ""), line !== undefined && line >= 1 ? line : undefined, line !== undefined && line >= 1 ? num(m.firstColumn) : undefined));
   }
   return out;
 }
 
-/** validate-svg.sh's wrapping: the fragment between an XML declaration plus <svg> and </svg>. */
-export function wrapSvg(fragment: string): string {
-  return `<?xml version="1.0" encoding="utf-8"?>\n<svg xmlns="http://www.w3.org/2000/svg">\n${fragment}${fragment.endsWith("\n") || fragment === "" ? "" : "\n"}</svg>\n`;
+/** validate-svg.sh's wrapping, byte for byte: the fragment between the XML declaration plus <svg> and `</svg>\n`. */
+export function wrapSvg(fragment: Buffer): Buffer {
+  return Buffer.concat([Buffer.from('<?xml version="1.0" encoding="utf-8"?>\n<svg xmlns="http://www.w3.org/2000/svg">\n'), fragment, Buffer.from("</svg>\n")]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -206,7 +228,7 @@ async function lintNow(co: Checkout, files: RelPath[]): Promise<LintResultDto> {
   const bin = (name: string) => path.join(co.path, "node_modules/.bin", name);
 
   /** eslint and stylelint: JSON on stdout (stylelint: or stderr), exit codes 0/1/2 are results. */
-  const nodeTool = async (name: "eslint" | "stylelint", list: RelPath[], args: string[], parse: (text: string, root: string) => Problem[] | undefined) => {
+  const nodeTool = async (name: "eslint" | "stylelint", list: RelPath[], args: string[], parse: (text: string, root: string) => Parsed | undefined) => {
     const exe = bin(name);
     if (list.length === 0) {
       tools.push({ name, available: exists(exe), ran: false });
@@ -228,7 +250,13 @@ async function lintNow(co: Checkout, files: RelPath[]): Promise<LintResultDto> {
         tools.push({ name, available: true, ran: false, reason: crashReason(name, r, hide) });
         return;
       }
-      found.push(...parsed);
+      // Every requested file must be in the answer: a file the tool did not report on was not linted.
+      const missing = part.filter((f) => !parsed.files.has(f));
+      if (missing.length > 0) {
+        tools.push({ name, available: true, ran: false, reason: `${name} gave no result for ${missing.length} of the requested files (e.g. ${missing[0]})` });
+        return;
+      }
+      found.push(...parsed.problems);
     }
     problems.push(...found);
     tools.push({ name, available: true, ran: true });
@@ -254,7 +282,10 @@ async function lintNow(co: Checkout, files: RelPath[]): Promise<LintResultDto> {
         reason = crashReason("xmllint", r, hide);
         break;
       }
-      if (r.code !== 0) found.push(...parseXmllint(hide(r.stderr), rel));
+      if (r.code !== 0) {
+        const mine = parseXmllint(hide(r.stderr), rel);
+        found.push(...(mine.length > 0 ? mine : [problem(rel, "xmllint", "error", `xmllint failed: exit ${r.code}`)]));
+      }
     }
     if (reason === undefined) {
       problems.push(...found);
@@ -272,7 +303,7 @@ async function lintNow(co: Checkout, files: RelPath[]): Promise<LintResultDto> {
       const wrapped = fs.realpathSync.native(tmp);
       for (const rel of wanted.xml) {
         const dest = path.join(wrapped, `${rel}.svg`);
-        const wrappedText = wrapSvg(fs.readFileSync(path.join(co.path, rel), "utf8"));
+        const wrappedText = wrapSvg(fs.readFileSync(path.join(co.path, rel)));
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(dest, wrappedText);
       }
@@ -287,6 +318,9 @@ async function lintNow(co: Checkout, files: RelPath[]): Promise<LintResultDto> {
           tools.push({ name: "vnu", available: true, ran: true });
         }
       }
+    } catch (err) {
+      // E.g. a fragment that cannot be read: vnu did not check it, which is not a pass.
+      tools.push({ name: "vnu", available: true, ran: false, reason: hide(`vnu could not prepare its input: ${(err as NodeJS.ErrnoException).code ?? "error"}`) });
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

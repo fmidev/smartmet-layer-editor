@@ -274,7 +274,9 @@ export interface GitDiscardRequest { file: RelPath; confirm: "discard" }
 
 /**
  * The repository's linters on a list of files (Task 2). A tool with `reason` and not `ran` should have
- * run but could not: that blocks a commit, as an error does; warnings do not.
+ * run but could not: that blocks a commit, as an error does; warnings do not. Only files below the roots
+ * (wms, dali, csection) are linted, not resources/ (the editor cannot edit or commit there); .json and
+ * .jsonc go to eslint only, .css to stylelint, other files to xmllint and vnu.
  */
 export type LintResultDto = {
   tools: { name: "eslint" | "stylelint" | "xmllint" | "vnu"; available: boolean; ran: boolean; reason?: string }[];

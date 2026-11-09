@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { openCheckout } from "@smartmet-layer-editor/core";
 import { createApp } from "../src/app.js";
 import { confinedFs } from "../src/confine.js";
-import { lintFiles, parseVnu, parseXmllint } from "../src/lint.js";
+import { lintFiles, parseVnu, parseXmllint, wrapSvg } from "../src/lint.js";
 import { newToken } from "../src/security.js";
 
 const SOURCE = path.join(os.homedir(), "wms-conf");
@@ -122,9 +122,35 @@ describe("lintFiles", () => {
       { file: "wms/p/f.svg", line: 3, column: 1, severity: "warning", message: "Careful", tool: "vnu" },
     ]);
     expect(parseVnu("not json", wrapped)).toBeUndefined();
+    // A wrapper line has no line of its own; what cannot be tied to a file fails the run.
+    expect(parseVnu(JSON.stringify({ messages: [{ type: "error", message: "x", firstLine: 2, firstColumn: 5, url: `file:${wrapped}/wms/p/f.svg.svg` }] }), wrapped)).toEqual([
+      { file: "wms/p/f.svg", severity: "error", message: "x", tool: "vnu" },
+    ]);
+    expect(parseVnu(JSON.stringify({ messages: [{ type: "non-document-error", message: "boom" }] }), wrapped)).toBeUndefined();
+    expect(parseVnu(JSON.stringify({ messages: [{ type: "error", message: "x", url: "file:/elsewhere/a.svg" }] }), wrapped)).toBeUndefined();
+    expect(wrapSvg(Buffer.from("<g/>")).toString()).toBe('<?xml version="1.0" encoding="utf-8"?>\n<svg xmlns="http://www.w3.org/2000/svg">\n<g/></svg>\n');
     expect(parseXmllint("wms/p/a.svg:2: parser error : Opening and ending tag mismatch\n  <rect></g>\n          ^\n", "wms/p/a.svg")).toEqual([
       { file: "wms/p/a.svg", line: 2, column: 11, severity: "error", message: "parser error: Opening and ending tag mismatch", tool: "xmllint" },
     ]);
+  });
+
+  it("a tool that fails without a message, or skips a file, is not a pass", async () => {
+    const conf = checkout({ "wms/p/a.json": GOOD_JSON, "wms/p/b.json": GOOD_JSON }, { tools: false });
+    fs.mkdirSync(path.join(conf, "node_modules/.bin"), { recursive: true });
+    // eslint that answers an empty list: the requested files are not in it.
+    fs.writeFileSync(path.join(conf, "node_modules/.bin/eslint"), "#!/bin/sh\necho '[]'\nexit 0\n", { mode: 0o755 });
+    const r = await lintFiles(open(conf), ["wms/p/a.json", "wms/p/b.json"]);
+    expect(tool(r, "eslint")).toMatchObject({ ran: false });
+    expect(tool(r, "eslint").reason).toMatch(/no result for 2/);
+  });
+
+  (HAVE_XMLLINT ? it : it.skip)("xmllint failing without output is an error", async () => {
+    // An unreadable file: xmllint exits non-zero; whatever it says, a problem is reported.
+    const conf = checkout({ "wms/p/a.svg": GOOD_XML });
+    fs.chmodSync(path.join(conf, "wms/p/a.svg"), 0o000);
+    const r = await lintFiles(open(conf), ["wms/p/a.svg"]);
+    fs.chmodSync(path.join(conf, "wms/p/a.svg"), 0o600);
+    if (process.getuid?.() !== 0) expect(r.problems.some((p) => p.tool === "xmllint" && p.severity === "error")).toBe(true);
   });
 
   it("missing tool is not a pass", async () => {
