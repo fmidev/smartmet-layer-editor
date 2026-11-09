@@ -80,6 +80,8 @@ describe("package entries", () => {
         "checkScale",
         "commonSettings",
         "layerSchema",
+        "layerSettings",
+        "layerTypes",
         "settingDoc",
         "expandWmsLayers",
         "formatColour",
