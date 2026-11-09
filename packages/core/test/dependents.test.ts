@@ -183,3 +183,65 @@ describe("layerDependents with ref copies", () => {
     expect(d.refs.map((r) => r.effect)).toEqual(["removed"]);
   });
 });
+
+describe("layerDependents: server ids, copies and chained refs", () => {
+  it("band ids are <layer qid>.<band qid>; qids the layer type does not write are not ids", () => {
+    const { co, p } = setup({
+      views: [{ layers: [
+        { qid: "t", layer_type: "isoband", isobands: [{ qid: "t1" }] },
+        { layer_type: "group", qid: "grp", layers: [] },
+        { tag: "use", attributes: { "xlink:href": "#t.t1" } },
+        { tag: "use", attributes: { "xlink:href": "#t1" } },
+        { tag: "use", attributes: { "xlink:href": "#grp" } },
+      ] }],
+    });
+    expect(productDependents(co, p, [...L, 0]).ids).toEqual([{ id: "t.t1", users: [expect.objectContaining({ path: [...L, 2, "attributes", "xlink:href"] })] }]);
+    expect(productDependents(co, p, [...L, 1]).ids).toEqual([]);
+  });
+
+  it("users inside a ref: copy of the layer are not dependents", () => {
+    const { co, p } = setup({
+      defs: { copy: "ref:views[0].layers[0]" },
+      views: [{ layers: [{ tag: "mask", attributes: { id: "m" }, layers: [{ attributes: { mask: "url(#m)" } }] }] }],
+    });
+    expect(productDependents(co, p, [...L, 0]).ids).toEqual([]);
+  });
+
+  it("copiedIds: ids from includes and ref: copies, not those a duplicate renames", () => {
+    const { co, p } = setup(
+      {
+        defs: { m: { tag: "mask", attributes: { id: "refd" } } },
+        views: [{ layers: [
+          { tag: "g", attributes: { id: "own" }, layers: ["json:inc.json", "ref:defs.m"] },
+          { qid: "t", layer_type: "isoband", isobands: "json:bands.json" },
+          { layer_type: "isoband", isobands: "json:bands.json" },
+        ] }],
+      },
+      { [`${C}/layers/inc.json`]: { tag: "g", attributes: { id: "x" } }, [`${C}/layers/bands.json`]: [{ qid: "b1" }] },
+    );
+    expect(productDependents(co, p, [...L, 0], { kind: "insert", parent: L, index: 1 }).copiedIds).toEqual([
+      expect.objectContaining({ id: "x", file: `/conf/${C}/layers/inc.json`, via: "include" }),
+      expect.objectContaining({ id: "refd", file: PF, via: "ref" }),
+    ]);
+    // the layer qid is in the file and gets renamed: t_copy.b1 is new
+    expect(productDependents(co, p, [...L, 1]).copiedIds).toEqual([]);
+    expect(productDependents(co, p, [...L, 2]).copiedIds).toEqual([expect.objectContaining({ id: "b1", via: "include" })]);
+  });
+
+  it("chained refs: through a ref target, and a ref inside the target", () => {
+    const { co, p } = setup({
+      defs: { a: "ref:defs.b", b: "ref:views[0].layers[2]", c: "ref:defs.b.attributes", d: "ref:defs.e", e: { x: "ref:views[0].layers[2].attributes" } },
+      views: [{ layers: [{ tag: "g" }, { tag: "g" }, { tag: "g", attributes: { id: "two" } }] }],
+    });
+    const d = productDependents(co, p, [...L, 1]);
+    const by = Object.fromEntries(d.refs.map((r) => [r.ref, [r.effect, r.via]]));
+    expect(by).toEqual({
+      "ref:defs.b": ["shifted", "ref:views[0].layers[2]"],
+      "ref:views[0].layers[2]": ["shifted", undefined],
+      "ref:defs.b.attributes": ["shifted", "ref:views[0].layers[2]"],
+      "ref:defs.e": ["shifted", "ref:views[0].layers[2].attributes"],
+      "ref:views[0].layers[2].attributes": ["shifted", undefined],
+    });
+    expect(d.refs.every((r) => r.blocks)).toBe(true);
+  });
+});

@@ -80,7 +80,10 @@ export interface IncludesDto { candidates: IncludeCandidate[]; /** the list was 
 export interface DependentsDto {
   ids: { id: string; users: { file?: RelPath; path: JsonPath; attr: string; line?: number }[] }[];
   /** blocks: the op would make this ref silently copy a different node (the reason for `blocked`) */
-  refs: { ref: string; at: JsonPath; file: RelPath; line?: number; effect: "removed" | "shifted" | "inside"; blocks: boolean }[];
+  /** via: the ref depends on the layer through this other ref: string */
+  refs: { ref: string; at: JsonPath; file: RelPath; line?: number; effect: "removed" | "shifted" | "inside"; blocks: boolean; via?: string }[];
   qidUsers: { qid: string; kind: "style" | "variant"; where: string; file?: RelPath; line?: number }[];
+  /** ids the layer gets from an include, a ref: copy or a substitution: a duplicate would define them twice */
+  copiedIds: { id: string; file?: RelPath; line?: number; via?: "include" | "ref" | "substitution" }[];
   blocked?: string;
 }

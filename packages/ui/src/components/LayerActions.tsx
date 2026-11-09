@@ -90,7 +90,7 @@ function DependentsList({ d }: { d: DependentsDto }) {
       </>}
       {d.refs.length > 0 && <>
         <h4>References</h4>
-        <ul>{d.refs.map((r, i) => <li key={i}><code>{r.ref}</code> {EFFECT[r.effect]}: <Loc file={r.file} line={r.line} /></li>)}</ul>
+        <ul>{d.refs.map((r, i) => <li key={i}><code>{r.ref}</code> {EFFECT[r.effect]}{r.via ? <> through <code>{r.via}</code></> : null}: <Loc file={r.file} line={r.line} /></li>)}</ul>
       </>}
       {d.qidUsers.length > 0 && <>
         <h4>Styles and variants use its qids</h4>
@@ -167,13 +167,28 @@ export function LayerActions(p: LayerActionsProps) {
     if (d.blocked) { p.notify({ kind: "error", text: d.blocked }); return null; }
     return d;
   };
-  /** Runs d after the dependents check for q; without q (nothing can shift) at once. */
-  const run = (d: () => OpResult, what: string, q?: DepQuery) => {
+  /** Runs d after the dependents check for q (and `gate`'s refusal, if any); without q (nothing can shift) at once. */
+  const run = (d: () => OpResult, what: string, q?: DepQuery, gate?: (deps: DependentsDto) => string | undefined) => {
     setOpen(false);
     p.notify(undefined);
     if (!q) { void send(d(), what); return; }
     setBusy(true);
-    void check(q).then((ok) => { setBusy(false); if (ok) void send(d(), what); });
+    void check(q).then((deps) => {
+      setBusy(false);
+      if (!deps) return;
+      const why = gate?.(deps);
+      if (why) p.notify({ kind: "error", text: why });
+      else void send(d(), what);
+    });
+  };
+  /** A copy repeats the json: / ref: text of its includes and ref copies, so their ids would be defined twice (the server refuses). */
+  const copiedIdsRefusal = (deps: DependentsDto): string | undefined => {
+    const c = deps.copiedIds[0];
+    if (!c) return undefined;
+    const from = c.file === undefined ? "" : ` from ${c.file}${c.line === undefined ? "" : `:${c.line}`}`;
+    const how = c.via === "ref" ? " (a ref: copy)" : c.via === "substitution" ? " (a substitution)" : "";
+    const more = deps.copiedIds.length > 1 ? ` (and ${deps.copiedIds.length - 1} more)` : "";
+    return `This layer gets the id "${c.id}"${from}${how}${more}; a copy would define it twice`;
   };
 
   const duplicate = (): OpResult => {
@@ -237,7 +252,7 @@ export function LayerActions(p: LayerActionsProps) {
           {item(isView ? "Add layer…" : "Add layer after…", () => startAdd(isView))}
           {!isView && hasLayers && item("Add layer inside…", () => startAdd(true))}
           {!isView && <>
-            {item("Duplicate", () => run(duplicate, `Duplicate layer ${label}`, { op: "insert", index: idx + 1 }))}
+            {item("Duplicate", () => run(duplicate, `Duplicate layer ${label}`, { op: "insert", index: idx + 1 }, copiedIdsRefusal))}
             {item("Delete…", startDelete)}
             {item("Move up", () => run(() => moveLayer(p.text, node.path, parent, idx - 1), `Move layer ${label} up`, { op: "move", to: parent, index: idx - 1 }), idx === 0)}
             {item("Move down", () => run(() => moveLayer(p.text, node.path, parent, idx + 2), `Move layer ${label} down`, { op: "move", to: parent, index: idx + 2 }), idx >= p.count - 1)}

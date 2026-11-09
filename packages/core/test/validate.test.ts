@@ -342,9 +342,22 @@ describe("dangling references", () => {
             { tag: "mask", attributes: { id: "m" } },
             { layer_type: "isoband", qid: "t", isobands: [{ qid: "t1" }] },
             { layer_type: "isoline", attributes: { mask: "url(#m)", "clip-path": "url(#gone)" } },
+            // the band's path id is "<layer qid>.<band qid>" (IsobandLayer.cpp): "t1" alone is not written
             { tag: "use", attributes: { "xlink:href": "#t1" } },
             { tag: "use", attributes: { "xlink:href": "#t.t1" } },
             { tag: "use", attributes: { href: "#nothing" } },
+            // a band of a layer without qid: the band qid alone; a map layer's qid is its id
+            { layer_type: "isoline", isolines: [{ qid: "l1" }] },
+            { layer_type: "map", qid: "borders" },
+            { layer_type: "group", qid: "grp" },
+            { tag: "use", attributes: { "xlink:href": "#l1" } },
+            { tag: "use", attributes: { "xlink:href": "#borders" } },
+            // a group's qid is not written as an id
+            { tag: "use", attributes: { "xlink:href": "#grp" } },
+            // autoqid names the bands without qid; decimal dots become commas
+            { layer_type: "isoband", qid: "a", autoqid: "b_{}_{}", isobands: [{ lolimit: 0.5, hilimit: 1 }, { qid: "x.5" }] },
+            { tag: "use", attributes: { "xlink:href": "#a.b_0,5_1" } },
+            { tag: "use", attributes: { "xlink:href": "#a.x,5" } },
           ],
         },
       ],
@@ -352,7 +365,9 @@ describe("dangling references", () => {
     const missing = validateProduct(co, p).filter((i) => i.code === "id-missing");
     expect(missing.map((i) => [i.severity, i.path])).toEqual([
       ["warning", ["views", 0, "layers", 2, "attributes", "clip-path"]],
+      ["warning", ["views", 0, "layers", 3, "attributes", "xlink:href"]],
       ["warning", ["views", 0, "layers", 5, "attributes", "href"]],
+      ["warning", ["views", 0, "layers", 11, "attributes", "xlink:href"]],
     ]);
     expect(missing[0].message).toContain("'gone'");
   });

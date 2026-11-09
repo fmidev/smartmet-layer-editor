@@ -11,6 +11,7 @@ import { compareBytes } from "../util/compare.js";
 import { dedupeIssues, issueAt, withLines } from "../util/issues.js";
 import { asString } from "../util/strings.js";
 import { abortIndex, collectViewLayers, styleKeyOf } from "./style-match.js";
+import { svgIdSet } from "./iris.js";
 import { expandWmsLayers } from "../variants/variants.js";
 
 /**
@@ -260,12 +261,13 @@ const ID_ONLY_ATTRIBUTES = new Set(["mask", "clip-path"]);
 
 /**
  * `id-missing`: a `mask` / `clip-path` `url(#id)` or an href / xlink:href `#id` in any `attributes`
- * object whose id the product defines nowhere (no `id` or `qid`, no symbol, and for a dotted id such
- * as an isoband's `<layer qid>.<band qid>` not every part). The browser then draws the element
- * unmasked / unclipped or the `use` element empty. A warning: the server also generates ids.
+ * object whose id the server writes nowhere in the product: not an `id`, a qid the layer type writes
+ * as its id, an isoband / isoline band id (`<layer qid>.<band qid>`, see svgIris), or a symbol. The
+ * browser then draws the element unmasked / unclipped or the `use` element empty. A warning: the
+ * server also generates ids (nothing can refer to those by name, though).
  */
 function checkIdReferences(ctx: Ctx, root: RNode): void {
-  const known = new Set(ctx.ids);
+  const known = svgIdSet(root);
   for (const s of ctx.defSymbols) known.add(normalizeIri(s));
   const symbols = (n: RNode) => {
     if (n.kind === "array") n.items.forEach(symbols);
@@ -277,7 +279,6 @@ function checkIdReferences(ctx: Ctx, root: RNode): void {
       }
   };
   symbols(root);
-  const defined = (id: string) => known.has(id) || (id.includes(".") && id.split(".").every((x) => known.has(x)));
   const walk = (n: RNode) => {
     if (n.kind === "array") n.items.forEach(walk);
     else if (n.kind === "object")
@@ -289,7 +290,7 @@ function checkIdReferences(ctx: Ctx, root: RNode): void {
             let id: string | undefined;
             if (ID_ONLY_ATTRIBUTES.has(a)) id = /^url\(\s*#([^)?\s]+)[^)]*\)$/.exec(s.trim())?.[1];
             else if ((a === "href" || a === "xlink:href") && s.startsWith("#") && s.length > 1) id = s.slice(1);
-            if (id !== undefined && !defined(id))
+            if (id !== undefined && !known.has(id))
               ctx.issues.push({
                 severity: "warning",
                 code: "id-missing",

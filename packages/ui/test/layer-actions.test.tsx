@@ -34,7 +34,7 @@ const menu = (name: string) => fireEvent.click(screen.getByRole("button", { name
 const choose = (name: string | RegExp) => fireEvent.click(screen.getByRole("menuitem", { name }));
 const saved = () => postMock.mockResolvedValue({ status: 200, body: { files: [{ file: F, hash: "h1" }], undoId: "u1" } });
 
-const NONE: DependentsDto = { ids: [], refs: [], qidUsers: [] };
+const NONE: DependentsDto = { ids: [], refs: [], qidUsers: [], copiedIds: [] };
 beforeEach(() => { postMock.mockReset(); apiMock.mockReset(); apiMock.mockResolvedValue(NONE); notify.mockReset(); onChanged.mockReset(); saved(); });
 afterEach(cleanup);
 
@@ -172,6 +172,7 @@ describe("layer dependents", () => {
     apiMock.mockResolvedValue({
       ids: [{ id: "lm", users: [{ file: F, path: ["views", 0, "layers", 1, "attributes", "mask"], attr: "mask", line: 12 }] }],
       refs: [{ ref: "ref:views[0].layers[0]", at: ["defs", "x"], file: INC, line: 3, effect: "removed", blocks: false }],
+      copiedIds: [],
       qidUsers: [{ qid: "isoband_temperature", kind: "style", where: 'style "warm"', file: F, line: 40 },
         { qid: "isoband_temperature", kind: "variant", where: 'variant "v": isoband_temperature.css', file: F, line: 50 }],
     } satisfies DependentsDto);
@@ -234,6 +235,22 @@ describe("layer dependents", () => {
     await act(async () => {});
     expect(postMock).not.toHaveBeenCalled();
     expect(notify).toHaveBeenLastCalledWith({ kind: "error", text: expect.stringContaining("Request failed (500)") });
+  });
+
+  it("duplicate refused when an included or ref-copied descendant defines an id", async () => {
+    apiMock.mockResolvedValue({ ...NONE, copiedIds: [{ id: "landclip", file: INC, line: 7, via: "include" }] });
+    show(group);
+    menu("grp");
+    choose("Duplicate");
+    await act(async () => {});
+    expect(postMock).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenLastCalledWith({ kind: "error", text: `This layer gets the id "landclip" from ${INC}:7; a copy would define it twice` });
+    // delete and move do not care
+    apiMock.mockResolvedValue({ ...NONE, copiedIds: [{ id: "landclip", file: INC, line: 7, via: "include" }] });
+    menu("grp");
+    choose("Move up");
+    await act(async () => {});
+    expect(postMock).toHaveBeenCalledTimes(1);
   });
 
   it("duplicate renames ids", async () => {

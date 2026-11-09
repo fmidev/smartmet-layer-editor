@@ -373,8 +373,15 @@ describe("api", () => {
     const iso = (await dep([...L, 1])).body as DependentsDto;
     expect(iso.qidUsers).toEqual([{ qid: "iso", kind: "style", where: 'style "s"', file: P, line: expect.any(Number) }]);
 
+    expect(del.copiedIds).toEqual([]);
+    // the included layer's id would be repeated by a duplicate
+    fx.write("wms/customers/fmi/layers/depuser.json", JSON.stringify({ layer_type: "isoline", attributes: { id: "inc", "clip-path": "url(#c)" } }, null, 2) + "\n");
+    const G = "wms/customers/fmi/products/dep2.json";
+    fx.write(G, JSON.stringify({ title: "G", views: [{ layers: [{ layer_type: "group", layers: ["json:depuser.json"] }] }] }) + "\n");
+    expect(((await get(`/api/dependents?product=${q(G)}&path=${q(JSON.stringify([...L, 0]))}&op=insert`)).body as DependentsDto).copiedIds)
+      .toEqual([{ id: "inc", file: "wms/customers/fmi/layers/depuser.json", line: 4, via: "include" }]);
     const clip = (await dep([...L, 2])).body as DependentsDto;
-    expect(clip.ids[0].users[0]).toMatchObject({ file: "wms/customers/fmi/layers/depuser.json", line: 4 });
+    expect(clip.ids[0].users[0]).toMatchObject({ file: "wms/customers/fmi/layers/depuser.json", line: 5 });
     // the included layer would take over index 2: the ref would silently copy it
     expect(clip.refs[0]).toMatchObject({ effect: "removed", blocks: true });
     expect(clip.blocked).toBeDefined();
@@ -394,7 +401,7 @@ describe("api", () => {
     expect((await dep([...L, 0], "&op=move")).status).toBe(400);
     expect((await get(`/api/dependents?product=${q("wms/customers/fmi/products/none.json")}&path=${q("[]")}`)).status).toBe(404);
     // ProductDto lists every id too (for duplicate's renaming)
-    expect(((await get(`/api/product?file=${q(P)}`)).body as ProductDto).ids.sort()).toEqual(["c", "m"]);
+    expect(((await get(`/api/product?file=${q(P)}`)).body as ProductDto).ids.sort()).toEqual(["c", "inc", "m"]);
   });
 
   it("includes lists json: candidates in lookup order and marks the picked file", async () => {

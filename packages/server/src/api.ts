@@ -395,9 +395,10 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
       ids: d.ids.map(({ id, users }) => ({ id, users: users.map((u) => ({ ...where(u.file, u.offset, u.path), path: u.path, attr: u.attr })) })),
       refs: d.refs.flatMap((r) => {
         const w = where(r.file, r.offset, r.at);
-        return w.file === undefined ? [] : [{ ref: r.ref, at: r.at, file: w.file, ...(w.line !== undefined ? { line: w.line } : {}), effect: r.effect, blocks: r.blocks }];
+        return w.file === undefined ? [] : [{ ref: r.ref, at: r.at, file: w.file, ...(w.line !== undefined ? { line: w.line } : {}), effect: r.effect, blocks: r.blocks, ...(r.via !== undefined ? { via: r.via } : {}) }];
       }),
       qidUsers: d.qidUsers.map((u) => ({ qid: u.qid, kind: u.kind, where: u.where, ...where(u.file, u.offset, u.at) })),
+      copiedIds: d.copiedIds.map((c) => ({ id: c.id, ...where(c.file, c.offset, undefined), ...(c.via !== undefined ? { via: c.via } : {}) })),
     };
     const blocking = blockingRefs(d);
     if (blocking.length > 0) {
