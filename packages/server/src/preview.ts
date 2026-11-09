@@ -17,6 +17,7 @@ import {
   type VariantResult,
 } from "@smartmet-layer-editor/core";
 import type { NoServerDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, RelPath } from "./dto.js";
+import { decodeEntities, isoOf, parseCapabilities, validBbox, type Bbox, type LayerCaps } from "./capabilities.js";
 import { toAbs } from "./paths.js";
 import { redact, type SmartmetManager } from "./smartmetd.js";
 
@@ -25,15 +26,16 @@ export interface PreviewOptions {
   timeoutMs?: number;
   /** the largest upstream answer read, default 20 MB */
   maxBytes?: number;
-  /** how long GetCapabilities is reused per server, default 30 s (a failure: 5 s) */
+  /** how long GetCapabilities is reused per server after it completes, default 30 s (a failure: 5 s) */
   capsTtlMs?: number;
+  /** how long a map waits for GetCapabilities (for the layer's box) before using the product's, default 5 s */
+  capsBudgetMs?: number;
 }
 
 export const UNLISTED_NOTE = "New layers appear in the server's capabilities about 30 s after saving; enter a time by hand meanwhile.";
 const DALI_NOTE = "Dali products are not listed in any capabilities; enter a time inside the data period by hand.";
 /** Europe in EPSG:3857, when neither the capabilities nor the product give a box. */
 export const EUROPE_3857: Bbox = [-1500000, 4000000, 5000000, 11500000];
-const MAX_TIMES = 1000;
 const MAX_TEXT = 4000;
 const MAX_DIFFERENCES = 50;
 const MAX_SIDE = 4096;
@@ -45,7 +47,6 @@ const IMAGE_HEADERS = {
   "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:",
 };
 
-type Bbox = [number, number, number, number];
 
 // ---------------------------------------------------------------------------------------------
 // Coordinates
@@ -102,7 +103,7 @@ export function productBbox(root: RNode | undefined): Bbox | undefined {
   return valid([x - hx, y - hy, x + hx, y + hy]);
 }
 
-const valid = (b: Bbox): Bbox | undefined => (b.every(Number.isFinite) && b[2] > b[0] && b[3] > b[1] ? b : undefined);
+const valid = validBbox;
 
 /** The box widened (around its centre) to the image's aspect ratio, so the map is not distorted. */
 export function fitAspect(b: Bbox, width: number, height: number): Bbox {
@@ -122,175 +123,6 @@ export function fitAspect(b: Bbox, width: number, height: number): Bbox {
 
 const fmtNum = (v: number) => String(Number(v.toFixed(3)));
 const fmtBbox = (b: Bbox) => b.map(fmtNum).join(",");
-
-// ---------------------------------------------------------------------------------------------
-// GetCapabilities
-
-interface El {
-  name: string;
-  attrs: Record<string, string>;
-  children: El[];
-  text: string;
-}
-
-const ENTITY: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
-function decodeEntities(s: string): string {
-  return s.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (all, e: string) => {
-    if (e.startsWith("#x")) return safeChar(parseInt(e.slice(2), 16)) ?? all;
-    if (e.startsWith("#")) return safeChar(parseInt(e.slice(1), 10)) ?? all;
-    return ENTITY[e] ?? all;
-  });
-}
-const safeChar = (c: number) => (Number.isInteger(c) && c >= 0 && c <= 0x10ffff ? String.fromCodePoint(c) : undefined);
-const localName = (n: string) => n.slice(n.indexOf(":") + 1);
-const START_TAG = /<([^\s/>!?]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/y;
-const ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-
-/** A small non-validating XML reader: elements, attributes, text and CDATA; comments, PIs and DOCTYPE skipped. */
-function parseXml(xml: string): El {
-  const root: El = { name: "", attrs: {}, children: [], text: "" };
-  const stack: El[] = [root];
-  let i = 0;
-  const skipTo = (end: string, from: number) => {
-    const j = xml.indexOf(end, from);
-    return j < 0 ? xml.length : j + end.length;
-  };
-  while (i < xml.length) {
-    const lt = xml.indexOf("<", i);
-    const top = stack[stack.length - 1];
-    if (lt < 0) {
-      top.text += decodeEntities(xml.slice(i));
-      break;
-    }
-    if (lt > i) top.text += decodeEntities(xml.slice(i, lt));
-    if (xml.startsWith("<!--", lt)) i = skipTo("-->", lt + 4);
-    else if (xml.startsWith("<![CDATA[", lt)) {
-      const end = xml.indexOf("]]>", lt + 9);
-      top.text += xml.slice(lt + 9, end < 0 ? xml.length : end);
-      i = end < 0 ? xml.length : end + 3;
-    } else if (xml.startsWith("<?", lt)) i = skipTo("?>", lt + 2);
-    else if (xml.startsWith("<!", lt)) i = skipTo(">", lt + 2);
-    else if (xml.startsWith("</", lt)) {
-      const gt = xml.indexOf(">", lt);
-      const name = localName(xml.slice(lt + 2, gt < 0 ? xml.length : gt).trim());
-      const at = stack.map((e) => e.name).lastIndexOf(name);
-      if (at > 0) stack.length = at;
-      i = gt < 0 ? xml.length : gt + 1;
-    } else {
-      START_TAG.lastIndex = lt;
-      const m = START_TAG.exec(xml);
-      if (m === null) {
-        top.text += "<";
-        i = lt + 1;
-        continue;
-      }
-      const el: El = { name: localName(m[1]), attrs: {}, children: [], text: "" };
-      for (const a of m[2].matchAll(ATTR)) el.attrs[localName(a[1])] = decodeEntities(a[2] ?? a[3] ?? "");
-      top.children.push(el);
-      if (m[3] !== "/") stack.push(el);
-      i = START_TAG.lastIndex;
-    }
-  }
-  return root;
-}
-
-export interface LayerCaps {
-  name: string;
-  times?: string[];
-  defaultTime?: string;
-  elevations?: number[];
-  styles: { name: string; title?: string }[];
-  bbox3857?: Bbox;
-}
-
-const child = (e: El, name: string) => e.children.find((c) => c.name === name);
-const childText = (e: El, name: string) => {
-  const c = child(e, name);
-  return c === undefined ? undefined : c.text.trim();
-};
-
-/** ISO 8601 duration in milliseconds (weeks, days, hours, minutes, seconds); undefined for years or months. */
-function durationMs(d: string): number | undefined {
-  const m = /^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(d.trim());
-  if (m === null || d.trim() === "P" || d.trim().endsWith("T")) return undefined;
-  const [w, day, h, min, s] = m.slice(1).map((x) => (x === undefined ? 0 : Number(x)));
-  const ms = ((((w * 7 + day) * 24 + h) * 60 + min) * 60 + s) * 1000;
-  return ms > 0 ? ms : undefined;
-}
-
-const isoOf = (ms: number) => new Date(ms).toISOString().replace(/\.000Z$/, "Z");
-
-/** The values of a time Dimension: lists and start/end/period intervals expanded; the last MAX_TIMES kept. */
-function expandTimes(text: string): string[] {
-  const out: string[] = [];
-  for (const item of text.split(",").map((s) => s.trim()).filter((s) => s !== "")) {
-    const parts = item.split("/");
-    if (parts.length !== 3) {
-      out.push(item);
-      continue;
-    }
-    const start = Date.parse(parts[0]);
-    const end = Date.parse(parts[1]);
-    const step = durationMs(parts[2]);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || step === undefined || end < start) {
-      out.push(parts[0], parts[1]);
-      continue;
-    }
-    const n = Math.floor((end - start) / step);
-    for (let k = Math.max(0, n - MAX_TIMES + 1); k <= n; k++) out.push(isoOf(start + k * step));
-  }
-  return out.length > MAX_TIMES ? out.slice(out.length - MAX_TIMES) : out;
-}
-
-/** The named layers of a WMS 1.3.0 GetCapabilities document, with what child layers inherit applied. */
-export function parseCapabilities(xml: string): Map<string, LayerCaps> {
-  const out = new Map<string, LayerCaps>();
-  interface Inherited { dims: Map<string, El>; styles: { name: string; title?: string }[]; bbox?: Bbox }
-  const walk = (e: El, inh: Inherited) => {
-    if (e.name !== "Layer") {
-      for (const c of e.children) walk(c, inh);
-      return;
-    }
-    const dims = new Map(inh.dims);
-    const styles = [...inh.styles];
-    let bbox = inh.bbox;
-    for (const c of e.children) {
-      if (c.name === "Dimension" && c.attrs.name !== undefined) dims.set(c.attrs.name.toLowerCase(), c);
-      else if (c.name === "Style") {
-        const name = childText(c, "Name");
-        const title = childText(c, "Title");
-        if (name !== undefined && name !== "" && !styles.some((s) => s.name === name))
-          styles.push({ name, ...(title !== undefined && title !== "" ? { title } : {}) });
-      } else if (c.name === "BoundingBox" && (c.attrs.CRS ?? c.attrs.SRS) === "EPSG:3857") {
-        const b = valid(["minx", "miny", "maxx", "maxy"].map((k) => Number(c.attrs[k])) as Bbox);
-        if (b !== undefined) bbox = b;
-      }
-    }
-    const name = childText(e, "Name");
-    if (name !== undefined && name !== "") {
-      const caps: LayerCaps = { name, styles, ...(bbox !== undefined ? { bbox3857: bbox } : {}) };
-      const time = dims.get("time");
-      if (time !== undefined) {
-        const times = expandTimes(time.text);
-        if (times.length > 0) caps.times = times;
-        const now = Date.now();
-        const def = time.attrs.default;
-        const latest = [...times].reverse().find((t) => Date.parse(t) <= now);
-        const d = def !== undefined && def !== "" && def !== "current" ? def : (latest ?? times[0]);
-        if (d !== undefined) caps.defaultTime = d;
-      }
-      const elev = dims.get("elevation");
-      if (elev !== undefined) {
-        const values = elev.text.split(",").map((s) => s.trim()).filter((s) => s !== "").map(Number).filter(Number.isFinite);
-        if (values.length > 0) caps.elevations = values;
-      }
-      out.set(name, caps);
-    }
-    for (const c of e.children) if (c.name === "Layer") walk(c, { dims, styles, ...(bbox !== undefined ? { bbox } : {}) });
-  };
-  walk(parseXml(xml), { dims: new Map(), styles: [] });
-  return out;
-}
 
 // ---------------------------------------------------------------------------------------------
 // Comparison
@@ -343,6 +175,10 @@ export function registerPreviewApi(
   const timeoutMs = opts.timeoutMs ?? 30_000;
   const maxBytes = opts.maxBytes ?? 20 * 1024 * 1024;
   const capsTtl = opts.capsTtlMs ?? 30_000;
+  const capsBudget = opts.capsBudgetMs ?? 5000;
+  // Closing the app aborts what is still in flight (a background GetCapabilities, a slow map).
+  const closing = new AbortController();
+  app.addHook("onClose", async () => closing.abort());
 
   const sanitize = (text: string): string => {
     let t = redact(co.path, "<checkout>")(text);
@@ -355,7 +191,7 @@ export function registerPreviewApi(
   async function fetchUpstream(base: string, path: "/wms" | "/dali", params: URLSearchParams): Promise<Upstream> {
     const url = `${base}${path}?${params.toString()}`;
     try {
-      const res = await fetch(url, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+      const res = await fetch(url, { method: "GET", redirect: "manual", signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), closing.signal]) });
       const chunks: Buffer[] = [];
       let total = 0;
       if (res.body !== null) {
@@ -404,27 +240,32 @@ export function registerPreviewApi(
   const serverError = (reply: FastifyReply, u: Upstream, code = 502, error: PreviewErrorDto["error"] = "server") =>
     reply.code(code).send({ error, status: u.status, text: errorText(u) } satisfies PreviewErrorDto);
 
-  // GetCapabilities, one fetch per server per TTL.
+  // GetCapabilities, one fetch per server at a time; the result is reused for capsTtl (a failure for
+  // at most 5 s) counted from when it completed. A fetch in progress is shared.
   type Caps = { ok: true; layers: Map<string, LayerCaps> } | { ok: false; upstream: Upstream };
-  const capsCache = new Map<string, { at: number; ttl: number; value: Promise<Caps> }>();
+  interface CapsEntry { value: Promise<Caps>; /** when it completed; undefined while in progress */ at?: number; ttl: number }
+  const capsCache = new Map<string, CapsEntry>();
+  const fresh = (e: CapsEntry, now: number) => e.at === undefined || now - e.at < e.ttl;
   const capabilities = (base: string): Promise<Caps> => {
     const now = Date.now();
     // a restarted managed server has a new port: drop what has expired
-    for (const [k, e] of capsCache) if (now - e.at >= e.ttl) capsCache.delete(k);
+    for (const [k, e] of capsCache) if (!fresh(e, now)) capsCache.delete(k);
     const hit = capsCache.get(base);
-    if (hit !== undefined && now - hit.at < hit.ttl) return hit.value;
-    const entry = { at: now, ttl: capsTtl, value: Promise.resolve<Caps>({ ok: false, upstream: { status: 0, error: "" } }) };
+    if (hit !== undefined) return hit.value;
+    const entry: CapsEntry = { ttl: capsTtl, value: Promise.resolve<Caps>({ ok: false, upstream: { status: 0, error: "" } }) };
     entry.value = (async (): Promise<Caps> => {
       const u = await fetchUpstream(base, "/wms", new URLSearchParams({ service: "WMS", request: "GetCapabilities", version: "1.3.0" }));
+      let result: Caps = { ok: false, upstream: u };
       if ("bytes" in u && u.status === 200) {
         try {
-          return { ok: true, layers: parseCapabilities(u.bytes.toString("utf8")) };
+          result = { ok: true, layers: parseCapabilities(u.bytes.toString("utf8")) };
         } catch {
-          // fall through: reported as a failure
+          // reported as a failure
         }
       }
-      entry.ttl = Math.min(capsTtl, 5000);
-      return { ok: false, upstream: u };
+      if (!result.ok) entry.ttl = Math.min(capsTtl, 5000);
+      entry.at = Date.now();
+      return result;
     })();
     capsCache.set(base, entry);
     return entry.value;
@@ -461,6 +302,8 @@ export function registerPreviewApi(
     p: ProductRef;
     /** WMS: the layer (the variant) previewed */
     layer?: VariantResult & { name: string };
+    /** WMS: the product has variants */
+    hasVariants?: boolean;
   }
 
   /** The product and, for WMS, the variant; a 404/400/503 reply when they are not usable. */
@@ -477,14 +320,21 @@ export function registerPreviewApi(
       if (variant !== undefined && variant !== "") throw new BadParam("Dali products have no variants");
       return { p, base };
     }
-    const named = expandWmsLayers(co, p).layers.filter((l): l is VariantResult & { name: string } => l.name !== undefined && l.name !== "");
+    const w = expandWmsLayers(co, p);
+    const named = w.layers.filter((l): l is VariantResult & { name: string } => l.name !== undefined && l.name !== "");
     const layer = variant === undefined || variant === "" ? named[0] : named.find((l) => l.name === variant);
     if (layer === undefined) {
       if (variant !== undefined && variant !== "") throw new BadParam("No such variant in the product");
       return { sent: reply.code(404).send({ error: "The product publishes no WMS layer" }) };
     }
-    return { p, layer, base };
+    return { p, layer, base, hasVariants: w.hasVariants };
   };
+
+  /**
+   * The cnf stages that compare: all for Dali and plain WMS layers; only 4 for a WMS variant, since the
+   * server applies the variant at every stage and core only on the fully resolved layer.
+   */
+  const stagesOf = (t: Target): (1 | 2 | 3 | 4)[] => (t.hasVariants === true ? [4] : [1, 2, 3, 4]);
 
   /** A style name of the product (or "default"), else a 400. Empty: the server's default. */
   const styleParam = (query: unknown, t: Target, key = "style"): string => {
@@ -502,10 +352,15 @@ export function registerPreviewApi(
       .map((s) => ({ name: s.name, ...(typeof s.title === "string" ? { title: s.title } : {}) }));
   };
 
-  /** The EPSG:3857 box: the capabilities', else the product's own, else Europe; fitted to the image. */
+  /**
+   * The EPSG:3857 box: the capabilities' (waited for at most capsBudget; the fetch goes on and is cached),
+   * else the product's own, else Europe; fitted to the image.
+   */
   const mapBbox = async (base: string, t: Target, width: number, height: number): Promise<Bbox> => {
-    const caps = await capabilities(base);
-    const listed = caps.ok ? caps.layers.get(t.layer!.name)?.bbox3857 : undefined;
+    let timer: NodeJS.Timeout | undefined;
+    const budget = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), capsBudget)));
+    const caps = await Promise.race([capabilities(base), budget]).finally(() => clearTimeout(timer));
+    const listed = caps?.ok === true ? caps.layers.get(t.layer!.name)?.bbox3857 : undefined;
     return fitAspect(listed ?? productBbox(t.layer!.root) ?? EUROPE_3857, width, height);
   };
 
@@ -577,7 +432,9 @@ export function registerPreviewApi(
       params.set("format", "image/png");
       const u = await fetchUpstream(t.base, "/wms", params);
       if (isImage(u, ["image/png"])) return sendImage(reply, u);
-      return u.status === 0 ? serverError(reply, u) : serverError(reply, u, 404, "no-legend");
+      // 4xx (and a 200 that is no image): the server has no legend; no answer or 5xx: a server error
+      const status: number = u.status;
+      return status === 0 || status >= 500 ? serverError(reply, u) : serverError(reply, u, 404, "no-legend");
     }),
   );
 
@@ -586,20 +443,25 @@ export function registerPreviewApi(
     guarded(async (query, reply) => {
       const t = target(query, reply);
       if ("sent" in t) return t.sent;
-      if (t.p.root !== "wms") return { listed: false, note: DALI_NOTE } satisfies PreviewOptionsDto;
+      if (t.p.root !== "wms") return { listed: false, note: DALI_NOTE, sizeControls: false, stages: stagesOf(t) } satisfies PreviewOptionsDto;
       const caps = await capabilities(t.base);
       if (!caps.ok) return serverError(reply, caps.upstream);
       const l = caps.layers.get(t.layer!.name);
-      if (l === undefined) {
-        const styles = productStyles(t);
-        return { listed: false, note: UNLISTED_NOTE, ...(styles.length > 0 ? { styles } : {}) } satisfies PreviewOptionsDto;
-      }
+      const own = productStyles(t);
+      const base = { sizeControls: true, stages: stagesOf(t) };
+      if (l === undefined) return { listed: false, note: UNLISTED_NOTE, ...(own.length > 0 ? { styles: own } : {}), ...base } satisfies PreviewOptionsDto;
+      // Only styles the map route accepts: "default" and the product's own (the server's titles kept).
+      const known = new Set(["default", ...own.map((x) => x.name)]);
+      const styles = l.styles.filter((x) => known.has(x.name));
+      const unknown = l.styles.filter((x) => !known.has(x.name)).map((x) => x.name);
       return {
         listed: true,
         ...(l.times !== undefined ? { times: l.times } : {}),
         ...(l.defaultTime !== undefined ? { defaultTime: l.defaultTime } : {}),
         ...(l.elevations !== undefined ? { elevations: l.elevations } : {}),
-        ...(l.styles.length > 0 ? { styles: l.styles } : {}),
+        ...(styles.length > 0 ? { styles } : {}),
+        ...(unknown.length > 0 ? { note: `The server also lists style${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}, not found in the product as the editor reads it; left out.` } : {}),
+        ...base,
       } satisfies PreviewOptionsDto;
     }),
   );
@@ -612,6 +474,10 @@ export function registerPreviewApi(
       const s = one(query, "stage") ?? "4";
       if (!/^[1-4]$/.test(s)) throw new BadParam("stage must be 1..4");
       const stage = Number(s) as 1 | 2 | 3 | 4;
+      const stages = stagesOf(t);
+      if (!stages.includes(stage)) {
+        throw new BadParam("A layer of a product with variants compares only at stage 4: the server applies the variant at every stage, the editor only on the resolved layer");
+      }
       const notes: string[] = [];
 
       let u: Upstream;
@@ -623,7 +489,8 @@ export function registerPreviewApi(
       } else {
         // WMS GetMap stages: 1 parsed (core 1 and 2: no query-string references), 2 includes, 3 ref: paths.
         const wmsStage = Math.max(1, stage - 1);
-        const bbox = await mapBbox(t.base, t, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+        // The box does not change the JSON before the last stage: no GetCapabilities needed.
+        const bbox = fitAspect(productBbox(t.layer!.root) ?? EUROPE_3857, DEFAULT_WIDTH, DEFAULT_HEIGHT);
         const params = new URLSearchParams({
           service: "WMS",
           request: "GetMap",
@@ -642,11 +509,8 @@ export function registerPreviewApi(
         else {
           const r = resolveProduct(co, t.p, { stage });
           core = r.root === undefined ? undefined : toJson(r.root);
-          if (core !== undefined && isObject(core)) {
-            const variants = core.variants;
-            delete core.variants;
-            if (variants !== undefined && variants !== null) notes.push("The server applies the variant at every stage; core's result here is without it (core applies variants from stage 4).");
-          }
+          // apply_variant removes the (null) variants member at every stage
+          if (core !== undefined && isObject(core)) delete core.variants;
         }
       }
       if (!("bytes" in u) || u.status !== 200) return serverError(reply, u);
@@ -670,6 +534,7 @@ export function registerPreviewApi(
         core: core ?? null,
         equal: differences.length === 0,
         stage,
+        stages,
         differences,
         ...(notes.length > 0 ? { notes } : {}),
       } satisfies PreviewCnfDto;

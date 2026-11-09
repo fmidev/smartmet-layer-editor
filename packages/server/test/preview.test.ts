@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import type { PreviewCnfDto, PreviewOptionsDto } from "../src/dto.js";
-import { lonLatTo3857, parseCapabilities } from "../src/preview.js";
+import { parseCapabilities } from "../src/capabilities.js";
+import { lonLatTo3857 } from "../src/preview.js";
 import { newToken } from "../src/security.js";
 import { SmartmetManager } from "../src/smartmetd.js";
 import { writeFixture } from "./fixture.js";
@@ -47,6 +48,9 @@ const CAPS = `<?xml version="1.0" encoding="UTF-8"?>
 </Capability>
 </WMS_Capabilities>`;
 let capsFetches = 0;
+/** GetCapabilities answers after this long */
+let capsDelayMs = 0;
+let upUrl: string;
 
 beforeAll(async () => {
   fx = writeFixture();
@@ -63,12 +67,13 @@ beforeAll(async () => {
     seen.push(s);
     if (s.path === "/wms" && s.query.request === "GetCapabilities") {
       capsFetches++;
+      if (capsDelayMs > 0) await new Promise((res) => setTimeout(res, capsDelayMs));
       return reply.type("text/xml").send(CAPS);
     }
     return answer(s, reply);
   });
   await upstream.listen({ host: "127.0.0.1", port: 0 });
-  const upUrl = `http://127.0.0.1:${(upstream.server.address() as AddressInfo).port}`;
+  upUrl = `http://127.0.0.1:${(upstream.server.address() as AddressInfo).port}`;
 
   const smartmet = new SmartmetManager({ mode: "external", url: upUrl });
   ({ app } = await createApp({ conf: fx.conf, token, port: () => port, watch: false, smartmet, preview: { timeoutMs: 1500, maxBytes: 4096 } }));
@@ -291,6 +296,10 @@ describe("preview legend", () => {
     r = await get(`/api/preview/legend?${q({ product: "wms/customers/fmi/products/temperature.json" })}`);
     expect(r.status).toBe(404);
     expect(r.body).toEqual({ error: "no-legend", status: 400, text: "No legend" });
+    answer = (_s, reply) => reply.code(500).send("internal failure");
+    r = await get(`/api/preview/legend?${q({ product: "wms/customers/fmi/products/temperature.json" })}`);
+    expect(r.status).toBe(502);
+    expect(r.body).toEqual({ error: "server", status: 500, text: "internal failure" });
     r = await get(`/api/preview/legend?${q({ product: "dali/customers/fmi/products/d.json" })}`);
     expect(r.status).toBe(404);
   });
@@ -301,26 +310,32 @@ describe("preview options", () => {
     const before = capsFetches;
     let r = await get(`/api/preview/options?${q({ product: "wms/customers/fmi/products/temperature.json" })}`);
     expect(r.status).toBe(200);
+    // "warm" is listed by the server but not a style of the product: left out, with a note
     expect(r.body as PreviewOptionsDto).toEqual({
       listed: true,
       times: ["2008-08-05T03:00:00Z", "2008-08-05T04:00:00Z", "2008-08-05T05:00:00Z", "2008-08-05T06:00:00Z"],
       defaultTime: "2008-08-05T05:00:00Z",
       elevations: [1000, 850, 500],
-      styles: [
-        { name: "default", title: "Default style" },
-        { name: "warm", title: "Warm <colours>" },
-      ],
+      styles: [{ name: "default", title: "Default style" }],
+      note: "The server also lists style warm, not found in the product as the editor reads it; left out.",
+      sizeControls: true,
+      stages: [1, 2, 3, 4],
     });
     r = await get(`/api/preview/options?${q({ product: "wms/customers/fmi/products/variants.json", variant: "fmi:v1" })}`);
-    expect(r.body).toMatchObject({ listed: true, times: ["2008-08-05T00:00:00Z", "2008-08-05T06:00:00Z"], defaultTime: "2008-08-05T06:00:00Z", elevations: [1000, 850, 500] });
+    expect(r.body).toMatchObject({ listed: true, times: ["2008-08-05T00:00:00Z", "2008-08-05T06:00:00Z"], defaultTime: "2008-08-05T06:00:00Z", elevations: [1000, 850, 500], stages: [4] });
     r = await get(`/api/preview/options?${q({ product: "wms/customers/fmi/products/variants.json", variant: "fmi:v2" })}`);
-    expect(r.body).toEqual({ listed: false, note: "New layers appear in the server's capabilities about 30 s after saving; enter a time by hand meanwhile." });
+    expect(r.body).toEqual({
+      listed: false,
+      note: "New layers appear in the server's capabilities about 30 s after saving; enter a time by hand meanwhile.",
+      sizeControls: true,
+      stages: [4],
+    });
     r = await get(`/api/preview/options?${q({ product: "wms/customers/fmi/products/proj.json" })}`);
     expect(r.body).toMatchObject({ listed: false, styles: [{ name: "night" }] });
     // one GetCapabilities for all of these (cached 30 s)
     expect(capsFetches - before).toBeLessThanOrEqual(1);
     r = await get(`/api/preview/options?${q({ product: "dali/customers/fmi/products/d.json" })}`);
-    expect(r.body).toMatchObject({ listed: false });
+    expect(r.body).toMatchObject({ listed: false, sizeControls: false, stages: [1, 2, 3, 4] });
     expect(r.body.note).toMatch(/Dali/);
   });
 });
@@ -357,6 +372,20 @@ describe("preview cnf", () => {
     seen.length = 0;
     await get(`/api/preview/cnf?${q({ product: "wms/customers/fmi/products/temperature.json", stage: "2" })}`);
     expect(renders()[0].query.stage).toBe("1");
+  });
+
+  it("a WMS product with variants compares only at stage 4", async () => {
+    answer = (_s, reply) => reply.type("application/json").send("{}");
+    for (const stage of ["1", "2", "3"]) {
+      const r = await get(`/api/preview/cnf?${q({ product: "wms/customers/fmi/products/variants.json", variant: "fmi:v1", stage })}`);
+      expect(r.status).toBe(400);
+      expect(r.body.error).toMatch(/only at stage 4/);
+    }
+    expect(renders()).toEqual([]);
+    const r = await get(`/api/preview/cnf?${q({ product: "wms/customers/fmi/products/variants.json", variant: "fmi:v1" })}`);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ stage: 4, stages: [4] });
+    expect(renders()[0].query).toMatchObject({ layers: "fmi:v1", stage: "3" });
   });
 
   it("bad stage, unparsable server json", async () => {
@@ -446,4 +475,80 @@ describe.runIf(process.env.SMARTMETD_REAL === "1")("real smartmetd preview", () 
       real.cleanup();
     }
   }, 180_000);
+});
+
+describe("capabilities cache", () => {
+  /** A fresh app (own cache) on the fake upstream. */
+  async function freshApp(preview: { timeoutMs?: number; capsTtlMs?: number; capsBudgetMs?: number }) {
+    let p = 0;
+    const { app: a } = await createApp({ conf: fx.conf, token, port: () => p, watch: false, smartmet: new SmartmetManager({ mode: "external", url: upUrl }), preview });
+    await a.listen({ host: "127.0.0.1", port: 0 });
+    p = (a.server.address() as AddressInfo).port;
+    return { a, b: `http://127.0.0.1:${p}` };
+  }
+  const options = (b: string) => get(`/api/preview/options?${q({ product: "wms/customers/fmi/products/temperature.json" })}`, b);
+
+  it("a failure is reused for 5 s from when it completed", async () => {
+    const { a, b } = await freshApp({ timeoutMs: 300 });
+    try {
+      capsDelayMs = 1000;
+      const before = capsFetches;
+      let r = await options(b);
+      expect(r.status).toBe(502);
+      expect(r.body).toMatchObject({ status: 0 });
+      r = await options(b);
+      expect(r.status).toBe(502);
+      expect(capsFetches - before).toBe(1);
+    } finally {
+      capsDelayMs = 0;
+      await a.close();
+    }
+  });
+
+  it("a success is reused for the TTL from when it completed", async () => {
+    const { a, b } = await freshApp({ capsTtlMs: 400 });
+    try {
+      capsDelayMs = 600;
+      const before = capsFetches;
+      expect((await options(b)).body).toMatchObject({ listed: true });
+      // 600 ms after the fetch started, but just after it completed: still cached
+      expect((await options(b)).body).toMatchObject({ listed: true });
+      expect(capsFetches - before).toBe(1);
+      capsDelayMs = 0;
+      await new Promise((res) => setTimeout(res, 450));
+      await options(b);
+      expect(capsFetches - before).toBe(2);
+    } finally {
+      capsDelayMs = 0;
+      await a.close();
+    }
+  });
+
+  it("a map waits for the capabilities at most the budget; cnf never fetches them", async () => {
+    const { a, b } = await freshApp({ capsBudgetMs: 100 });
+    try {
+      capsDelayMs = 800;
+      const before = capsFetches;
+      const t0 = Date.now();
+      const r = await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", width: "200", height: "100" })}`, b);
+      expect(r.status).toBe(200);
+      expect(Date.now() - t0).toBeLessThan(700);
+      expect(renders().at(-1)!.query.bbox).toBe("0,0,2000,1000");
+      expect(capsFetches - before).toBe(1);
+    } finally {
+      capsDelayMs = 0;
+      await a.close();
+    }
+    const { a: a2, b: b2 } = await freshApp({});
+    try {
+      const before = capsFetches;
+      answer = (_s, reply) => reply.type("application/json").send("{}");
+      const r = await get(`/api/preview/cnf?${q({ product: "wms/customers/fmi/products/temperature.json" })}`, b2);
+      expect(r.status).toBe(200);
+      expect(capsFetches - before).toBe(0);
+      expect(renders().at(-1)!.query.bbox).toBe("-3250000,4000000,6750000,11500000");
+    } finally {
+      await a2.close();
+    }
+  });
 });

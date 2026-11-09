@@ -199,15 +199,21 @@ export interface PreviewOptionsDto {
   times?: string[]; defaultTime?: string; elevations?: number[]; styles?: { name: string; title?: string }[];
   /** the layer is in the server's capabilities (always false for Dali products) */
   listed: boolean; note?: string;
+  /** width and height apply (WMS); a Dali product sets its own size */
+  sizeControls: boolean;
+  /** the cnf stages that can be compared (a WMS product with variants: only 4) */
+  stages: (1 | 2 | 3 | 4)[];
 }
 /**
  * GET /api/preview/cnf?product=<rel>&variant=<name>&stage=1..4: the server's resolution of the product
  * (`type=cnf` / `format=cnf`) beside core's for the same stage (ResolutionStage: 1 parsed, 2 query-string
  * references, 3 includes, 4 ref: paths; the WMS GetMap stages are one lower from 2 on, and its stage 1
- * is core's 1 and 2). `differences`: the first paths where they differ (at most 50).
+ * is core's 1 and 2). A WMS product with variants compares only at stage 4. `differences`: the first paths where they differ (at most 50).
  */
 export interface PreviewCnfDto {
   server: JsonValue; core: JsonValue; equal: boolean; stage: 1 | 2 | 3 | 4;
+  /** the stages that can be compared for this layer; another stage is refused with 400 */
+  stages: (1 | 2 | 3 | 4)[];
   differences: { path: JsonPath; server?: JsonValue; core?: JsonValue }[];
   /** what the comparison leaves out, or why some difference is expected */
   notes?: string[];
