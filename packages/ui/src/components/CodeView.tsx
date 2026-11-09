@@ -1,9 +1,11 @@
+import { autocompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { json } from "@codemirror/lang-json";
 import { Annotation, Compartment, EditorState, RangeSet, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, gutter, hoverTooltip, keymap, lineNumbers, type DecorationSet } from "@codemirror/view";
 import { useEffect, useRef } from "react";
 import type { IssueDto } from "@smartmet-layer-editor/server/dto";
+import { docAt, docText, schemaCompletion, type CompletionDeps } from "../edit/completion";
 
 export interface Mark { from: number; to: number; className: string; title?: string }
 export interface CodeViewProps {
@@ -23,6 +25,8 @@ export interface CodeViewProps {
   editable?: boolean;
   /** Called with the editor's text after each user change. */
   onChange?: (text: string) => void;
+  /** Layer-schema member completion and hover docs; `includes` also completes the names after "json:". */
+  schema?: CompletionDeps;
   /** Ctrl/Cmd-S. */
   onSave?: () => void;
   /** Changing it resets the editor to `text` even when `text` is unchanged (discarding edits). */
@@ -71,7 +75,9 @@ const buildMarks = (doc: EditorState["doc"], marks?: Mark[]): Extension => !mark
 // Toggling read-only keeps the history (its own compartment): undo still works after e.g. a refused
 // save. Undo/redo commands do nothing while the state is read-only.
 const writable = (editable: boolean): Extension => [EditorState.readOnly.of(!editable), EditorView.editable.of(editable)];
-const keys = (save: () => boolean): Extension => keymap.of([{ key: "Mod-s", preventDefault: true, run: save }, ...historyKeymap, ...defaultKeymap]);
+// Mod-s is handled (and so kept from the browser) only when `save` runs, i.e. where there is something to
+// save: no preventDefault on the binding itself, a handled key is prevented by the keymap anyway.
+const keys = (save: () => boolean): Extension => keymap.of([{ key: "Mod-s", run: save }, ...historyKeymap, ...defaultKeymap]);
 
 export function CodeView(props: CodeViewProps) {
   const host = useRef<HTMLDivElement>(null);
@@ -85,6 +91,8 @@ export function CodeView(props: CodeViewProps) {
   changed.current = props.onChange;
   const saveRef = useRef(props.onSave);
   saveRef.current = props.onSave;
+  const schemaRef = useRef(props.schema);
+  schemaRef.current = props.schema;
   // Ctrl/Cmd-S is ours only where there is something to save (the browser's otherwise).
   const save = useRef(() => { if (!saveRef.current) return false; saveRef.current(); return true; }).current;
 
@@ -100,10 +108,16 @@ export function CodeView(props: CodeViewProps) {
       EditorView.updateListener.of((u) => {
         if (u.docChanged && !u.transactions.some((t) => t.annotation(reset))) changed.current?.(u.state.doc.toString());
       }),
-      hoverTooltip((_v, pos) => {
-        const t = tooltipRef.current?.(pos);
+      autocompletion({ override: [schemaCompletion(() => schemaRef.current)], activateOnTyping: true }),
+      hoverTooltip((v, pos) => {
+        let t = tooltipRef.current?.(pos);
+        let range: { from: number; to: number } | undefined;
+        if (!t && schemaRef.current) {
+          const d = docAt(v.state.doc.toString(), pos);
+          if (d) { t = { text: docText(d.doc) }; range = d; }
+        }
         if (!t) return null;
-        return { pos, create: () => {
+        return { pos: range?.from ?? pos, end: range?.to, create: () => {
           const dom = document.createElement("div");
           dom.className = "cm-code-tooltip";
           dom.append(t.text);

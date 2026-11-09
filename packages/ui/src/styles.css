@@ -96,3 +96,13 @@ table.diff td { vertical-align: top; border-top: 1px solid var(--border); }
 table.diff pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 table.diff .diff-del td:first-child, table.diff .diff-change td:first-child { background: rgb(198 40 40 / 15%); }
 table.diff .diff-add td:last-child, table.diff .diff-change td:last-child { background: rgb(46 125 50 / 18%); }
+.cm-code-tooltip { white-space: pre-wrap; max-width: 40em; padding: 2px 6px; }
+.outline-line { display: flex; align-items: baseline; gap: 6px; }
+.outline-line .outline-row { flex: 0 1 auto; }
+.odef { font-size: 11px; white-space: nowrap; }
+.layer-actions { position: relative; }
+.menu-button { padding: 0 4px; line-height: 1.2; }
+.menu { position: absolute; z-index: 5; left: 0; top: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; display: flex; flex-direction: column; min-width: 12em; box-shadow: 0 2px 8px rgb(0 0 0 / 20%); }
+.menu button { text-align: left; border: 0; background: none; padding: 3px 10px; color: inherit; cursor: pointer; }
+.menu button:hover:not(:disabled) { background: var(--hover); }
+.compact-json { white-space: pre-wrap; overflow-wrap: anywhere; display: block; max-height: 40vh; overflow: auto; }

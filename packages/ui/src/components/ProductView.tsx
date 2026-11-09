@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { IssueDto, OutlineDto, ProductDto } from "@smartmet-layer-editor/server/dto";
+import type { IncludesDto, IssueDto, OutlineDto, ProductDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
 import { formatRoute, type Route } from "../route";
 import { useEdit, type EditTarget } from "../edit/useEdit";
 import { CodeView, type Mark } from "./CodeView";
 import { IssueList } from "./IssueList";
+import { LayerActions, nodeLabel, type MoveTarget, type Notice } from "./LayerActions";
 import { Outline } from "./Outline";
 
 export interface Change { seq: number; /** absent: anything may have changed (reconnect) */ files?: string[] }
@@ -44,6 +45,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const seq = useRef(0);
   const shown = useRef<Set<string>>(new Set());
   const loadedFor = useRef<string | undefined>(undefined);
+  const [notice, setNotice] = useState<Notice>();
 
   const load = (): Promise<void> => {
     const n = ++seq.current;
@@ -67,7 +69,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
 
   useEffect(() => { // new file: start clean
     loadedFor.current = file;
-    setDto(undefined); setProblem(undefined); setScrollTo(undefined);
+    setDto(undefined); setProblem(undefined); setScrollTo(undefined); setNotice(undefined);
     shown.current = new Set([file]);
     load();
     return () => { seq.current++; };
@@ -91,6 +93,14 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const target = useMemo<EditTarget | undefined>(() => mode !== "raw" || !dto || dto.text === undefined || !dto.hash ? undefined
     : { file, kind: "json", fileText: dto.text, hash: dto.hash, shownText: dto.raw.text }, [mode, dto, file]);
   const edit = useEdit(target, reload);
+  const includes = useMemo(() => target ? { includes: (prefix: string) =>
+    api<IncludesDto>("/api/includes", { product: file, prefix }).then((r) => r.candidates) } : undefined, [target, file]);
+  const qids = useMemo(() => {
+    const s = new Set<string>();
+    const walk = (n: OutlineDto) => { if (n.qid !== undefined) s.add(n.qid); n.children.forEach(walk); };
+    dto?.layers.forEach((l) => l.outline.forEach(walk));
+    return s;
+  }, [dto]);
   const resolvedStarts = useMemo(() => lineStarts(resolved?.text ?? ""), [resolved]);
 
   const marks = useMemo<Mark[] | undefined>(() => mode !== "resolved" || !resolved ? undefined : resolved.spans
@@ -138,6 +148,20 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const go2 = (f: string, line?: number) => { window.location.hash = formatRoute({ view: "file", file: f, ...(line === undefined ? {} : { line }) }); };
 
   const p = dto.product;
+  // Structural actions edit the product file's exact text: possible while it is readable and unmodified here.
+  const actions = dto.text === undefined || !dto.hash || !layer ? undefined : (n: OutlineDto, pos: { index: number; count: number }) => {
+    const text = dto.text!, hash = dto.hash!;
+    const targets: MoveTarget[] = [];
+    const within = (m: OutlineDto) => m.path.length >= n.path.length && n.path.every((x, i) => m.path[i] === x);
+    const collect = (m: OutlineDto) => {
+      if (m.source.file === file && !(n.kind === "layer" && within(m)) && (m.kind === "view" || m.children.length > 0 || m.layerType === "group"))
+        targets.push({ label: `${m.kind === "view" ? "view" : "group"} ${m.kind === "view" ? Number(m.path[m.path.length - 1]) + 1 : nodeLabel(m)}`, path: [...m.path, "layers"], count: m.children.length });
+      m.children.forEach(collect);
+    };
+    if (n.kind === "layer") layer.outline.forEach(collect);
+    return <LayerActions node={n} index={pos.index} count={pos.count} productFile={file} text={text} hash={hash} qids={qids} targets={targets}
+      {...(edit.dirty ? { blocked: "Save or discard your edits first" } : {})} notify={setNotice} onChanged={() => { void reload(); }} />;
+  };
   const text = mode === "raw" ? dto.raw.text : resolved?.text;
   return (
     <div className="product">
@@ -152,6 +176,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
         {edit.bar}
       </header>
       {edit.overlays}
+      {notice && <p className={notice.kind === "error" ? "error" : "note"} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>}
       {dto.hasVariants && (
         <p className="note">This file publishes only its variants ({dto.layers.length} layers){" "}
           <select value={layerIndex} onChange={(e) => go({ ...route, layer: Number(e.target.value) })}>
@@ -160,11 +185,11 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
         </p>
       )}
       <div className="pbody">
-        {layer && <aside className="outline-pane"><Outline nodes={layer.outline} onPick={pick} /></aside>}
+        {layer && <aside className="outline-pane"><Outline nodes={layer.outline} onPick={pick} productFile={file} actions={actions} /></aside>}
         <div className="code-pane">
           {text === undefined ? <p className="note">No resolved text for this layer.</p> : (
             <CodeView text={text} lineNumbers={mode === "raw" ? dto.raw.sourceLines : undefined} marks={marks}
-              issueLines={issueLines} tooltip={tooltip} scrollTo={scrollTo} onScrolled={onScrolled} {...(target ? edit.editorProps : {})} />
+              issueLines={issueLines} tooltip={tooltip} scrollTo={scrollTo} onScrolled={onScrolled} {...(target ? { ...edit.editorProps, schema: includes } : {})} />
           )}
         </div>
       </div>

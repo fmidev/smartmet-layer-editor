@@ -47,6 +47,24 @@ export function layerSchema(layerType: string): LayerSchema | undefined {
   return Object.hasOwn(SCHEMA.layers, layerType) ? SCHEMA.layers[layerType] : undefined;
 }
 
+/** Every layer type the reference documents, sorted. */
+export function layerTypes(): string[] {
+  return Object.keys(SCHEMA.layers).sort();
+}
+
+/**
+ * The settings of a layer type for completion: its own, those of the types it derives from, then the
+ * common ones (the first definition of a name wins). Undefined for an unknown type.
+ */
+export function layerSettings(layerType: string): SettingDoc[] | undefined {
+  if (layerSchema(layerType) === undefined) return undefined;
+  const out = new Map<string, SettingDoc>();
+  for (let t: string | undefined = layerType; t !== undefined; t = Object.hasOwn(PARENT, t) ? PARENT[t] : undefined)
+    for (const d of Object.values(layerSchema(t)?.settings ?? {})) if (!out.has(d.name)) out.set(d.name, d);
+  for (const d of Object.values(SCHEMA.common)) if (!out.has(d.name)) out.set(d.name, d);
+  return [...out.values()];
+}
+
 /** The shared, product, view and layer level settings every layer type may use. */
 export function commonSettings(): Record<string, SettingDoc> {
   return SCHEMA.common;

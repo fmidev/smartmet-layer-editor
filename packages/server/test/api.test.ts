@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import type { FileDto, ProblemsDto, ProductDto, SearchDto, StatusDto, TreeDto } from "../src/dto.js";
+import type { FileDto, IncludesDto, ProblemsDto, ProductDto, SearchDto, StatusDto, TreeDto } from "../src/dto.js";
 import { newToken } from "../src/security.js";
 import type { CheckoutState } from "../src/state.js";
 import { BROKEN, writeFixture } from "./fixture.js";
@@ -320,6 +320,33 @@ describe("api", () => {
     } finally {
       await a3.close();
     }
+  });
+
+  it("includes lists json: candidates in lookup order and marks the picked file", async () => {
+    fx.write("wms/resources/layers/isobands/t.json", "{}\n");
+    fx.write("wms/resources/layers/only.json", "{}\n");
+    const P = "wms/customers/fmi/products/temperature.json";
+    const all = (await get(`/api/includes?product=${q(P)}&prefix=`)).body as IncludesDto;
+    const L = "wms/customers/fmi/layers/isobands/t.json";
+    const R = "wms/resources/layers/isobands/t.json";
+    const names = all.candidates.map((c) => `${c.name} ${c.file} ${c.picked}`);
+    // the customer's layers directory comes first and shadows the resources file of the same name
+    expect(names.indexOf(`isobands/t.json ${L} true`)).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf(`isobands/t.json ${L} true`)).toBeLessThan(names.indexOf(`isobands/t.json ${R} false`));
+    expect(names).toContain(`only.json wms/resources/layers/only.json true`);
+    expect(names).toContain(`/isobands/t.json ${R} true`); // absolute form: no customer directory involved
+    expect(names).toContain(`/layers/isobands/t.json ${R} true`);
+    const some = (await get(`/api/includes?product=${q(P)}&prefix=only`)).body as IncludesDto;
+    expect(some.candidates.every((c) => c.name.startsWith("only"))).toBe(true);
+    expect(some.candidates.length).toBeGreaterThan(0);
+    expect(JSON.stringify(all)).not.toContain(fx.tmp);
+  });
+
+  it("includes refuses paths outside the product tree", async () => {
+    for (const product of ["../x", "wms/../../etc/passwd", "wms/customers/fmi/products/nope.json", "/etc/passwd", "wms/resources/shared.css"]) {
+      expect((await get(`/api/includes?product=${q(product)}&prefix=`)).status, product).toBe(404);
+    }
+    expect((await get(`/api/includes?prefix=`)).status).toBe(404);
   });
 
   it("no absolute paths leak", () => {

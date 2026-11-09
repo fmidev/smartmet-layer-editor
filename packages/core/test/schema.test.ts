@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildSchema, referencePath, serializeSchema } from "../scripts/gen-schema.js";
 import layersJson from "../src/schema/layers.json" with { type: "json" };
 import { fromJson, type RObject } from "../src/resolve/rnode.js";
-import { checkLayerSettings, commonSettings, layerSchema, settingDoc } from "../src/schema/schema.js";
+import { checkLayerSettings, commonSettings, layerSchema, layerSettings, layerTypes, settingDoc } from "../src/schema/schema.js";
 import type { JsonValue } from "../src/types.js";
 
 const layer = (v: object): RObject => fromJson(v as JsonValue, { file: "/p.json", path: [] }) as RObject;
@@ -107,5 +107,18 @@ describe("schema is up to date", () => {
     const text = serializeSchema(buildSchema(fs.readFileSync(ref, "utf8")));
     expect(text).toBe(serializeSchema(layersJson as never));
     expect(fs.readFileSync(new URL("../src/schema/layers.json", import.meta.url), "utf8")).toBe(text);
+  });
+});
+
+describe("completion lists", () => {
+  it("layerTypes is sorted and layerSettings includes inherited and common settings", () => {
+    const t = layerTypes();
+    expect(t).toContain("isoband");
+    expect([...t].sort()).toEqual(t);
+    const iso = layerSettings("isolabel")!.map((d) => d.name);
+    expect(iso).toContain(Object.keys(layerSchema("isoline")!.settings)[0]);
+    expect(iso).toContain(Object.keys(commonSettings())[0]);
+    expect(new Set(iso).size).toBe(iso.length);
+    expect(layerSettings("nope")).toBeUndefined();
   });
 });

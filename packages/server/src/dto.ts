@@ -61,3 +61,7 @@ export interface HistoryErrorDto { error: "nothing-to-undo" | "nothing-to-redo" 
 export interface HistoryEntryDto { id: string; label: string; files: RelPath[] }
 /** GET /api/history: most recent first. In memory, per server process, at most 200 undo entries. */
 export interface HistoryDto { undo: HistoryEntryDto[]; redo: HistoryEntryDto[] }
+
+/** GET /api/includes: `name` is the text to put after `json:`, `picked` whether the server's lookup lands on `file`. */
+export interface IncludeCandidate { name: string; file: RelPath; picked: boolean }
+export interface IncludesDto { candidates: IncludeCandidate[] }

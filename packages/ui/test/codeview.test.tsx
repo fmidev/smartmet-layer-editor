@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import type { IssueDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, describe, expect, it } from "vitest";
 import { CodeView } from "../src/components/CodeView";
@@ -20,6 +20,17 @@ describe("CodeView", () => {
     const marks = [...container.querySelectorAll(".cm-issue-marker")];
     expect(marks.map((m) => m.className.replace("cm-issue-marker ", ""))).toEqual(["error", "warning"]);
     expect(marks[0].getAttribute("title")).toContain("boom");
+  });
+
+  it("Ctrl-S is left to the browser unless there is something to save", () => {
+    const ctrlS = (c: HTMLElement) => fireEvent.keyDown(c.querySelector(".cm-content")!, { key: "s", ctrlKey: true }); // false: prevented
+    const saves: number[] = [];
+    const ro = render(<CodeView text="a" />);
+    expect(ctrlS(ro.container)).toBe(true);
+    cleanup();
+    const rw = render(<CodeView text="a" editable onSave={() => saves.push(1)} />);
+    expect(ctrlS(rw.container)).toBe(false);
+    expect(saves).toEqual([1]);
   });
 
   it("reports the scroll target", () => {

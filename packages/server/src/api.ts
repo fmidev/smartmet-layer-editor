@@ -12,11 +12,14 @@ import {
   listLayerFiles,
   listProducts,
   listResourceFiles,
+  layersDir,
   looksValidFilename,
   parseJsonDoc,
   productOutline,
   readTextFile,
+  resolveJsonInclude,
   resolveProduct,
+  rootDir,
   toJson,
   validateProduct,
   wmsLayerName,
@@ -34,6 +37,8 @@ import type {
   EventDto,
   FileDto,
   HistoryDto,
+  IncludesDto,
+  IncludeCandidate,
   IssueDto,
   LayerDto,
   OutlineDto,
@@ -56,6 +61,7 @@ export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const PING_MS = 25_000;
 const DEFAULT_SEARCH_LIMIT = 50;
 const MAX_SEARCH_LIMIT = 500;
+const MAX_INCLUDES = 300;
 
 /** Path and message mapping for one checkout. */
 function mapper(co: Checkout) {
@@ -278,6 +284,43 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
       dto.duplicates = group.filter((g) => g !== f.abs).flatMap((g) => m.rel(g) ?? []);
     }
     return dto;
+  });
+
+  /**
+   * Candidates for a `json:` value typed in `product`, in the server's lookup order (the customer's
+   * layers directory, then the root's resources/layers and resources). `picked` marks the file the
+   * server's lookup lands on for that name.
+   */
+  app.get("/api/includes", async (request, reply): Promise<IncludesDto | FastifyReply> => {
+    const { product, prefix } = request.query as { product?: unknown; prefix?: unknown };
+    const abs = typeof product === "string" ? toAbs(co, product) : undefined;
+    const p = typeof product === "string" && abs !== undefined ? productAt(co, product, abs) : undefined;
+    if (p === undefined) return notFound(reply);
+    const typed = typeof prefix === "string" ? prefix : "";
+    const root = rootDir(co, p.root);
+    const layers = layersDir(co, p.root, p.customer);
+    const dirs = [
+      { dir: layers, files: listLayerFiles(co, p.root, p.customer), absolute: false },
+      { dir: `${root}/resources/layers`, files: listResourceFiles(co, p.root), absolute: true },
+      { dir: `${root}/resources`, files: listResourceFiles(co, p.root), absolute: true },
+    ];
+    const seen = new Set<string>();
+    const out: IncludeCandidate[] = [];
+    for (const d of dirs) {
+      for (const f of d.files) {
+        if (!f.startsWith(`${d.dir}/`) || !f.endsWith(".json")) continue;
+        const rel = f.slice(d.dir.length + 1);
+        for (const name of d.absolute ? [rel, `/${rel}`] : [rel]) {
+          if (!name.startsWith(typed) || seen.has(`${name}\0${f}`)) continue;
+          seen.add(`${name}\0${f}`);
+          const hit = resolveJsonInclude(co.fs, root, `${layers}/`, name).file;
+          const file = m.rel(f);
+          if (file !== undefined) out.push({ name, file, picked: hit === f });
+          if (out.length >= MAX_INCLUDES) return { candidates: out };
+        }
+      }
+    }
+    return { candidates: out };
   });
 
   app.get("/api/search", async (request): Promise<SearchDto> => {
