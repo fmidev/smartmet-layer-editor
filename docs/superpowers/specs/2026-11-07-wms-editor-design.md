@@ -53,7 +53,7 @@ None of its code is carried over. Its feature list is input to this design.
 | JSON on disk | Untouched text is preserved byte-for-byte. Edited or new values are written in the repository's conventional style (2-space indent, one setting per line). The editor never reformats a file on its own. |
 | JSON on screen | Shown in a compact *display* format (§4.4). Display only — never written to disk. |
 | Name | `smartmet-layer-editor` for the repository, packages and command; "Slayer" (SmartMet layer editor) as the display name in the UI. Renamed from wms-editor to Tessera on 2026-11-07 and to this on 2026-11-09: "layer" is common to WMS, WMTS and OGC Tiles, and the prefix follows the fmidev `smartmet-*` repositories. |
-| v1 scope | Phases 1–5 (§10): colour scale editing, product/layer editing, WMS styles, variants, live preview, git + linters. Suggestions and refactoring (phase 6) follow v1. |
+| v1 scope | Phases 1–6 (§10), all done: colour scale editing, product/layer editing, WMS styles, variants, live preview, git + linters, suggestions and refactoring. |
 | Future | A VS Code extension reusing `core` is to be evaluated once v1 works. `core` must not depend on the server or UI. |
 
 ## 3. Architecture
@@ -319,6 +319,9 @@ Suggestions are computed from `index` and are **never applied automatically**.
   `json:` instead"; "this product differs from `<product>` only in `producer`,
   `parameter` — add it as a variant there instead"; on creating a new product, offer
   "add as a variant of an existing product".
+  *Amendment:* the new-product suggestion is out of scope (Slayer has no new-product action); "variant of"
+  suggestions are shown for existing products. The report's figures are per root and per customer (variants
+  and includes are never merged across customers or roots), so they are lower than the totals above.
 - **Duplication report**: groups ranked by how much they would shorten the
   configuration, intended to be worked through ticket by ticket.
 
@@ -327,6 +330,10 @@ Suggestions are computed from `index` and are **never applied automatically**.
 - **Merge into variants** (wms only; dali and csection have no variants): create one file with `variants` (one per original product,
   `name` = the original's path-derived layer name, `title`/`abstract` and differing
   settings as `<qid>.<path>` keys, adding `qid`s where needed); delete the originals.
+  *Amendment (variant keys):* a difference at an array path maps to the nearest ancestor object that has (or
+  can be given) a qid; if the path still passes through an array, the whole first array-valued member below
+  that object is overridden (the server replaces it). Top-level arrays of scalars (e.g. `keyword`) are
+  overridden whole by a top-level variant key.
 - **Use existing include**: replace an inline block by `json:` to an identical file.
 - **Extract include**: move a repeated block to a new file and reference it from all
   occurrences.
@@ -369,17 +376,17 @@ Before writing, a refactoring must show that nothing observable changes:
 
 Each phase ends with something usable.
 
-1. **Foundation**: `core` — tree, resolver, variants, `jsondoc`/`cssdoc`, formatters,
+1. **Foundation** (done): `core` — tree, resolver, variants, `jsondoc`/`cssdoc`, formatters,
    colour, validation, index; whole-checkout tests (a)–(c) passing on the real checkout.
    Nothing else starts until these pass.
-2. **Read-only browser**: server (security per §7.4), tree, search, product view with
+2. **Read-only browser** (done): server (security per §7.4), tree, search, product view with
    raw/resolved display, source links, instant checks.
-3. **Editing**: layer JSON editor, structural actions, colour scale editor, styles view,
+3. **Editing** (done): layer JSON editor, structural actions, colour scale editor, styles view,
    variants table, shared-include handling, conflicts, undo.
-4. **Preview**: smartmetd connection, map and legend, time/level controls, server
+4. **Preview** (done): smartmetd connection, map and legend, time/level controls, server
    comparison, before/after.
-5. **Git and linters**: branch, diff, lint, commit, push, PR.
-6. **Suggestions and refactoring**: inline suggestions, duplication report, refactoring
+5. **Git and linters** (done): branch, diff, lint, commit, push, PR.
+6. **Suggestions and refactoring** (done): inline suggestions, duplication report, refactoring
    actions with equivalence proof.
 
 **Packaging**: `smartmet-layer-editor --conf ~/wms-conf [--smartmet <url> | --no-smartmet] [--smartmet-engines <dir>] [--smartmetd <path>]` (after `npm link` in the repo; `npm start -- --conf …` also works).

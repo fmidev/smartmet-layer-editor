@@ -78,13 +78,8 @@ kill that.
 
 ## Status
 
-Phases 1 to 4 are done: the read-only browser, editing with colour scales, styles, variants and layer
-actions, conflicts and undo, and the preview. Phase 5 (git and linters) and phase 6 (suggestions and
-refactoring) are not done yet.
-
-Linters (phase 5) run the checkout's own eslint, stylelint, xmllint and vnu on files below `wms/`, `dali/`
-and `csection/` only: `resources/`, which `validate-xml.sh` and `validate-svg.sh` also scan, is not linted
-because the editor cannot edit or commit there. `.json` and `.jsonc` files go to eslint only.
+All phases (1 to 6) are done: the read-only browser, editing with colour scales, styles, variants and layer
+actions, conflicts and undo, the preview, git and linters, and suggestions and refactoring.
 
 ## What it shows and does
 
@@ -106,6 +101,28 @@ because the editor cannot edit or commit there. `.json` and `.jsonc` files go to
 - **Preview** (right-hand column of a product): the map (PNG or SVG) and legend from the SmartMet Server,
   time, level, style and size controls, before/after images of the session, refreshed after every save;
   **As the server sees it** compares the server's resolution of the product with Slayer's, stage by stage.
+- **Git** (panel; the checkout must be a git repository): **start a change** with a ticket (`PAK-123`)
+  switches to `feature/PAK-123`, created from `origin/<default branch>` after a fetch. The panel lists the
+  changed files with a diff of each; **commit** takes the files you select and a message. The commit is
+  gated by the linters: it runs them on exactly those files and refuses on an error, or when a linter that
+  should run is unavailable (an explicit override is offered for the latter). **Push** pushes the branch
+  (never forced) and shows a pull request link; **Create pull request** uses `gh` when it is installed and
+  logged in, otherwise the link opens in the browser. `gh` is optional. Merging stays on GitHub.
+- **Linters**: the checkout's own eslint, stylelint, xmllint and vnu (vnu needs `java`) run on files below
+  `wms/`, `dali/` and `csection/`; `resources/` is not linted by the editor because it cannot edit or commit
+  there. `.json` and `.jsonc` go to eslint, `.css` to stylelint, other files to xmllint and vnu.
+- **Suggestions**: a product offers "use include" (a block identical to an include file) and "variant of"
+  (differs from other products only in a few values). The **duplication report** ranks duplicate files,
+  repeated blocks and mergeable variant groups by how much they would shorten the configuration. Analysis is
+  lazy: opening a product never starts it; **Check for suggestions** and the report do. After a change the
+  previous results are shown as stale until a new analysis is done.
+- **Refactoring** (four kinds, never automatic): **consolidate** identical files, **use include**,
+  **extract include** (a repeated block into a new include file) and **merge into variants**. Each shows the
+  full diff of every file it writes and a **proof of equivalence**: every affected layer resolves to the same
+  name, title, abstract and stage-4 configuration before and after. A refactoring that fails its proof cannot
+  be applied. With a SmartMet Server available, a **server check** then compares GetCapabilities and the
+  stage-4 configuration of the affected layers before and after (it takes up to about a minute) and offers
+  Undo on any difference. A refactoring is one undoable batch; commit it separately from other changes.
 - **History**: undo and redo in the status bar, across all files; an undo restores the files byte for byte.
 - **Problems**: products with errors or warnings, sortable and filterable by issue code.
 
@@ -114,7 +131,7 @@ because the editor cannot edit or commit there. `.json` and `.jsonc` files go to
 ```sh
 npm test                                        # unit tests of every package
 npm run typecheck
-WMS_CONF=~/wms-conf npm run test:checkout       # opt-in: checks against temporary copies of a real checkout
+WMS_CONF=~/wms-conf npm run test:checkout       # opt-in (includes the refactoring acceptance): checks against temporary copies of a real checkout
 WMS_CONF=~/wms-conf SMARTMETD_REAL=1 npm run test:checkout   # also runs a real smartmetd (needs the RPMs)
 ```
 
