@@ -303,14 +303,14 @@ describe("commit", () => {
   });
 
   it("commit is gated by the linters", async () => {
-    // Default (no linters configured): blocked unless overridden.
+    // Default (the real linters, none installed in the fixture): blocked unless overridden.
     const e = await setup();
     write(e, TEMP_CSS, ".x {}\n");
     const head = e.sh(["rev-parse", "HEAD"]).trim();
     let r = await e.call("POST", "/api/git/commit", { files: [TEMP_CSS], message: "m" });
     expect(r.status).toBe(422);
     expect(r.body.error).toBe("lint");
-    expect(r.body.lint.tools.every((t: LintResultDto["tools"][number]) => !t.ran && t.reason !== undefined)).toBe(true);
+    expect(r.body.lint.tools.some((t: LintResultDto["tools"][number]) => !t.ran && t.reason !== undefined)).toBe(true);
     expect(e.sh(["rev-parse", "HEAD"]).trim()).toBe(head);
     r = await e.call("POST", "/api/git/commit", { files: [TEMP_CSS], message: "m", overrideLint: true });
     expect(r.status).toBe(200);

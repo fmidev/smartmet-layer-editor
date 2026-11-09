@@ -8,6 +8,7 @@ import { openCheckout } from "@smartmet-layer-editor/core";
 import { registerApi } from "./api.js";
 import type { RelPath } from "./dto.js";
 import { GitService, type LintHook } from "./git.js";
+import { lintFiles } from "./lint.js";
 import type { PreviewOptions } from "./preview.js";
 import { confinedFs } from "./confine.js";
 import { securityHook } from "./security.js";
@@ -34,7 +35,7 @@ export interface AppOptions {
   smartmet?: SmartmetManager;
   /** preview proxy limits (tests) */
   preview?: PreviewOptions;
-  /** the repository's linters, run before a commit (default: none configured, which blocks unless overridden) */
+  /** run before a commit (default: the checkout's own linters, lint.ts) */
   lint?: LintHook;
   /** the gh executable for POST /api/git/pr (default "gh" on PATH) */
   gh?: string;
@@ -67,7 +68,7 @@ export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstanc
   const git = new GitService(co, editor, {
     written: (files: RelPath[]) => state.noteWritten(files),
     log,
-    ...(opts.lint !== undefined ? { lint: opts.lint } : {}),
+    lint: opts.lint ?? ((files) => lintFiles(co, files)),
     ...(opts.gh !== undefined ? { gh: opts.gh } : {}),
   });
   // Every change of the files (own writes, the watcher) reads the git status again.

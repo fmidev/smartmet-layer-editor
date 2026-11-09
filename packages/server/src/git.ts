@@ -12,12 +12,12 @@
 // no askpass program, and a timeout (60 s for the network and a commit's hooks, 15 s otherwise); they
 // keep the user's configuration and credential helpers. This module writes no file itself: an
 // untracked file is discarded through the writer, so it can be undone.
-import { spawn } from "node:child_process";
 import * as path from "node:path";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Checkout } from "@smartmet-layer-editor/core";
 import type { GitChangeStatus, GitDiffDto, GitStatusDto, LintResultDto, RelPath } from "./dto.js";
 import { toAbs } from "./paths.js";
+import { runProcess, type RunResult } from "./run.js";
 import { redact } from "./smartmetd.js";
 import { Serial, sha256, type Editor, type Outcome } from "./write.js";
 
@@ -41,7 +41,6 @@ const MAX_MESSAGE = 5000;
 const MAX_FILES = 1000;
 const MAX_TITLE = 256;
 const MAX_BODY = 65_536;
-const MAX_OUTPUT = 64 * 1024 * 1024;
 const MAX_ERROR_TEXT = 4000;
 /** Larger files are not sent for a diff (GitDiffDto.tooLarge), as /api/file. */
 const MAX_DIFF_BYTES = 2 * 1024 * 1024;
@@ -95,16 +94,6 @@ export function prUrlOf(webUrl: string, base: string, branch: string): string | 
 // ---------------------------------------------------------------------------------------------
 // Running commands
 
-interface RunResult {
-  /** exit code; null when it did not run or was killed */
-  code: number | null;
-  stdout: Buffer;
-  stderr: string;
-  timedOut: boolean;
-  /** spawn error code (ENOENT: not installed) */
-  spawnError?: string;
-}
-
 /** Variables that would point git at another repository than the checkout's. */
 const REPOSITORY_VARS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX"];
 
@@ -128,66 +117,9 @@ function commandEnv(read: boolean): NodeJS.ProcessEnv {
   return env;
 }
 
-/** Runs `cmd args` without a shell in its own process group; kills the group on timeout. */
+/** Runs `cmd args` (git or gh) with the command environment. */
 function runCommand(cmd: string, args: string[], cwd: string, read: boolean, timeoutMs: number): Promise<RunResult> {
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(cmd, args, { cwd, env: commandEnv(read), stdio: ["ignore", "pipe", "pipe"], detached: true, shell: false });
-    } catch (err) {
-      resolve({ code: null, stdout: Buffer.alloc(0), stderr: "", timedOut: false, spawnError: (err as NodeJS.ErrnoException).code ?? "EUNKNOWN" });
-      return;
-    }
-    const pid = child.pid;
-    const out: Buffer[] = [];
-    const errs: Buffer[] = [];
-    let size = 0;
-    let timedOut = false;
-    let spawnError: string | undefined;
-    const killGroup = () => {
-      if (pid === undefined) return;
-      try {
-        process.kill(-pid, "SIGKILL");
-      } catch {
-        // already gone
-      }
-    };
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killGroup();
-    }, timeoutMs);
-    const collect = (into: Buffer[]) => (b: Buffer) => {
-      size += b.length;
-      if (size > MAX_OUTPUT) killGroup();
-      else into.push(b);
-    };
-    child.stdout.on("data", collect(out));
-    child.stderr.on("data", collect(errs));
-    child.on("error", (err: NodeJS.ErrnoException) => {
-      spawnError = err.code ?? "EUNKNOWN";
-    });
-    let exitCode: number | null = null;
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      child.stdout.destroy();
-      child.stderr.destroy();
-      resolve({ code: spawnError !== undefined ? null : exitCode, stdout: Buffer.concat(out), stderr: Buffer.concat(errs).toString("utf8"), timedOut, ...(spawnError !== undefined ? { spawnError } : {}) });
-    };
-    // A helper git starts (e.g. git-credential-cache's daemon) may keep the pipes open after git exits:
-    // the answer does not wait for it, and it is never killed (the timer stops when git exits).
-    child.on("exit", (code) => {
-      exitCode = code;
-      clearTimeout(timer);
-      setTimeout(finish, 1000).unref();
-    });
-    child.on("close", (code) => {
-      exitCode = code;
-      finish();
-    });
-  });
+  return runProcess(cmd, args, cwd, { env: commandEnv(read), timeoutMs });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -626,7 +558,7 @@ export class GitService {
     return this.networkThen(async () => {
       await this.requireRepo();
       const { branch, def } = await this.featureBranch();
-      await this.must(["push", "--quiet", "-u", "origin", `HEAD:refs/heads/${branch}`], { timeoutMs: NETWORK_MS });
+      await this.must(["push", "--quiet", "-u", "origin", `refs/heads/${branch}:refs/heads/${branch}`], { timeoutMs: NETWORK_MS });
       const url = await this.originUrl();
       const webUrl = url === undefined ? undefined : webUrlOf(url);
       const prUrl = webUrl === undefined ? undefined : prUrlOf(webUrl, def, branch);

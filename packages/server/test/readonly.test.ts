@@ -9,6 +9,10 @@ const WRITES = /\b(writeFile|appendFile|rename|unlink|rm|rmdir|mkdir|mkdtemp|cop
 const WRITER = "write.ts";
 /** Writes only its own temporary directory (the managed smartmetd's configuration; smartmetd.test checks the checkout stays untouched). */
 const TEMP_WRITER = "smartmetd.ts";
+/** Starts every child process (git, gh, the linters): no shell, group kill, timeout. */
+const RUNNER = "run.ts";
+/** Runs the checkout's linters; writes only SVG wrapper copies below a new directory in the system temp directory. */
+const LINT = "lint.ts";
 /** Runs git (which changes the working tree on a switch or restore) but writes no file itself: it removes untracked files through the writer. */
 const GIT = "git.ts";
 
@@ -16,22 +20,42 @@ describe("read-only", () => {
   it("server source writes only in write.ts (and smartmetd.ts, its temp directory)", () => {
     const files = fs.readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
     expect(files).toContain(WRITER);
-    const offenders = files.filter((f) => f !== WRITER && f !== TEMP_WRITER && WRITES.test(fs.readFileSync(path.join(SRC, f), "utf8")));
+    const offenders = files.filter((f) => f !== WRITER && f !== TEMP_WRITER && f !== LINT && WRITES.test(fs.readFileSync(path.join(SRC, f), "utf8")));
     expect(offenders).toEqual([]);
   });
 
-  it("git.ts runs processes without a shell, from fixed command names", () => {
-    const src = fs.readFileSync(path.join(SRC, GIT), "utf8");
+  it("only run.ts starts processes, without a shell", () => {
+    const src = fs.readFileSync(path.join(SRC, RUNNER), "utf8");
     expect(WRITES.test(src)).toBe(false);
-    // child_process gives it spawn only (no exec, execFile with a shell, or the sync forms).
-    expect([...src.matchAll(/from\s+"(?:node:)?child_process"/g)]).toHaveLength(1);
-    expect(src).toMatch(/import \{ spawn \} from "node:child_process";/);
     expect(src).not.toMatch(/shell:\s*true/);
     expect(src).toMatch(/shell:\s*false/);
-    // Only git and the configured gh executable are run.
-    const spawned = [...src.matchAll(/(?<!function )\b(?:runCommand|spawn)\(\s*([^,]+),/g)].map((m) => m[1].trim());
+    // child_process gives it spawn only (no exec, execFile with a shell, or the sync forms), and no other module imports it.
+    expect(src).toMatch(/import \{ spawn \} from "node:child_process";/);
+    const importers = fs.readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && /from\s+"(?:node:)?child_process"/.test(fs.readFileSync(path.join(SRC, f), "utf8")));
+    expect(importers.sort()).toEqual([RUNNER, "smartmetd.ts"].sort());
+  });
+
+  it("git.ts runs only git and the configured gh executable", () => {
+    const src = fs.readFileSync(path.join(SRC, GIT), "utf8");
+    expect(WRITES.test(src)).toBe(false);
+    const spawned = [...src.matchAll(/(?<!function )\b(?:runCommand|runProcess)\(\s*([^,]+),/g)].map((m) => m[1].trim());
     expect(new Set(spawned)).toEqual(new Set(["cmd", '"git"', "gh"]));
     // Never a force, reset, rebase, clean, branch deletion or config change.
     expect(src).not.toMatch(/"--force|"-f"|"reset"|"rebase"|"clean"|"-D"|"--delete"|"config"/);
+  });
+
+  it("lint.ts runs fixed tools and writes only below its own temporary directory", () => {
+    const src = fs.readFileSync(path.join(SRC, LINT), "utf8");
+    const spawned = [...src.matchAll(/\brunProcess\(\s*([^,]+),/g)].map((m) => m[1].trim());
+    // Executables: the checkout's node_modules/.bin tools by fixed name, xmllint and java.
+    expect(new Set(spawned)).toEqual(new Set(["cmd", "exe"]));
+    expect(new Set([...src.matchAll(/(?<![.\w])run\(\s*([^,]+),/g)].map((m) => m[1].trim()))).toEqual(new Set(['"xmllint"', '"java"']));
+    expect(new Set([...src.matchAll(/nodeTool\(\s*("[a-z]+")/g)].map((m) => m[1]))).toEqual(new Set(['"eslint"', '"stylelint"']));
+    expect(src).toMatch(/const exe = bin\(name\)/);
+    // Every write call is one of these, and the directory comes from mkdtemp below os.tmpdir().
+    const calls = new Set([...src.matchAll(new RegExp(WRITES.source, "g"))].map((m) => m[1] + (m[2] ?? "")));
+    expect([...calls].sort()).toEqual(["mkdirSync", "mkdtempSync", "rmSync", "writeFileSync"]);
+    expect(src).toMatch(/mkdtempSync\(path\.join\(os\.tmpdir\(\)/);
+    expect(src).not.toMatch(/(writeFileSync|mkdirSync|rmSync)\([^)]*co\.path/);
   });
 });

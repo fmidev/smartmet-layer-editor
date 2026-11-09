@@ -60,6 +60,7 @@ import type {
   TreeDto,
 } from "./dto.js";
 import { registerGitApi, type GitService } from "./git.js";
+import { registerLintApi } from "./lint.js";
 import { toAbs, toRel } from "./paths.js";
 import type { CheckoutState } from "./state.js";
 import { registerPreviewApi, type PreviewOptions } from "./preview.js";
@@ -464,6 +465,7 @@ export function registerApi(
   registerPreviewApi(app, co, smartmet, (rel, abs) => productAt(co, rel, abs), preview);
 
   registerGitApi(app, git);
+  registerLintApi(app, co, git);
 
   const answer = (reply: FastifyReply, o: Outcome) => reply.code(o.status).send(o.body);
   app.post("/api/edit", async (request, reply) => answer(reply, await editor.edit(request.body)));
