@@ -3,7 +3,7 @@ import { parseJsonDoc, locatePath, type JsonDoc } from "../jsondoc/parse.js";
 import type { JsonEdit } from "../jsondoc/edit.js";
 import type { JsonPath, JsonValue } from "../types.js";
 
-export type OpFailCode = "not-in-file" | "duplicate-qid" | "invalid-target";
+export type OpFailCode = "not-in-file" | "duplicate-qid" | "invalid-target" | "syntax";
 export type OpResult = { ok: true; edits: JsonEdit[] } | { ok: false; reason: string; code?: OpFailCode };
 
 const NOT_IN_FILE = "This layer is defined in an included file; open that file to change it";

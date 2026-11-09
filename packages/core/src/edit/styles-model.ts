@@ -2,7 +2,7 @@ import type { IssueCode, JsonPath, JsonValue } from "../types.js";
 import type { ResolvedProduct } from "../resolve/product.js";
 import { toJson, type RNode, type RObject } from "../resolve/rnode.js";
 import { compareBytes } from "../util/compare.js";
-import { collectViewLayers, lacksLayerType, styleKeyOf } from "../validate/style-match.js";
+import { collectViewLayers, abortIndex, styleKeyOf } from "../validate/style-match.js";
 import { asString } from "../util/strings.js";
 
 export interface StyleOverride {
@@ -56,7 +56,7 @@ export function styleModel(resolved: ResolvedProduct): { styles: StyleInfo[] } {
     });
     // handleStyles walks the matched view qids in sorted order and stops at the first without layer_type.
     const matched = viewKeys.filter((k) => firstOfKey.has(k));
-    const abortAt = matched.findIndex((k) => lacksLayerType(viewL.get(k)!.layer));
+    const abortAt = abortIndex(matched, (k) => viewL.get(k)!.layer);
     const aborted = new Set(abortAt < 0 ? [] : matched.slice(abortAt));
 
     layers.items.forEach((l, i) => {

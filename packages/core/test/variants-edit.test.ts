@@ -50,6 +50,23 @@ describe("setVariantValue", () => {
   });
 });
 
+describe("setVariantValue text preservation", () => {
+  it("syntax error has code syntax", () => {
+    expect(setVariantValue("{", 0, "a", 1)).toMatchObject({ ok: false, code: "syntax" });
+  });
+  it("leaves bytes outside the edited member unchanged", () => {
+    const t =
+      '// head\r\n{\r\n  "variants": [\r\n    { "name": "a", /* c1 */ "zeta": 1 }, // after a\r\n    { "name": "b" } /* tail */\r\n  ]\r\n}\r\n';
+    const out = apply(setVariantValue(t, 0, "zeta", 2), t);
+    expect(out).toBe(t.replace('"zeta": 1', '"zeta": 2'));
+    const out2 = apply(setVariantValue(t, 1, "title", "T"), t);
+    expect(out2.startsWith('// head\r\n{\r\n  "variants": [\r\n    { "name": "a", /* c1 */ "zeta": 1 }, // after a\r\n')).toBe(true);
+    expect(out2).toContain("/* tail */");
+    expect(out2.endsWith("]\r\n}\r\n")).toBe(true);
+    expect(JSON.parse(out2.replace(/\/\/.*|\/\*.*?\*\//g, "")).variants[1].title).toBe("T");
+  });
+});
+
 describe("variantOverrideKey", () => {
   it("override key format matches server", () => {
     const C = "wms/customers/fmi";
@@ -70,5 +87,10 @@ describe("variantOverrideKey", () => {
   it("refuses unaddressable paths", () => {
     expect(() => variantOverrideKey("q", ["a", 0])).toThrow();
     expect(() => variantOverrideKey("q", ["a.b"])).toThrow();
+  });
+  it("refuses an empty or dotted qid and an empty path", () => {
+    expect(() => variantOverrideKey("", ["a"])).toThrow();
+    expect(() => variantOverrideKey("a.b", ["a"])).toThrow();
+    expect(() => variantOverrideKey("q", [])).toThrow();
   });
 });

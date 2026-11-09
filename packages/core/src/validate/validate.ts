@@ -10,7 +10,7 @@ import { rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { compareBytes } from "../util/compare.js";
 import { dedupeIssues, issueAt, withLines } from "../util/issues.js";
 import { asString } from "../util/strings.js";
-import { collectViewLayers, styleKeyOf } from "./style-match.js";
+import { abortIndex, collectViewLayers, styleKeyOf } from "./style-match.js";
 import { expandWmsLayers } from "../variants/variants.js";
 
 /**
@@ -322,22 +322,21 @@ function checkStyles(ctx: Ctx, root: RNode): void {
     }
 
     const matched = viewKeys.filter((k) => styleL.has(k));
-    for (let i = 0; i < matched.length; i++) {
+    const abortAt = abortIndex(matched, (k) => viewL.get(k)!);
+    const end = abortAt < 0 ? matched.length : abortAt;
+    for (let i = 0; i < end; i++) {
       const view = viewL.get(matched[i])!;
-      const type = view.entries.get("layer_type");
-      if (type === undefined || (type.kind === "scalar" && type.value === null)) {
-        ctx.issues.push({
-          severity: "warning",
-          code: "style-aborted",
-          message:
-            `Style '${name}': view layer '${matched[i]}' has no layer_type, so the server stops applying the style ` +
-            `here and skips the overrides of qids ${matched.slice(i).join(", ")}`,
-          ...at(view),
-        });
-        break;
-      }
-      checkLayer(ctx, styled(view, type, styleL.get(matched[i])!));
+      checkLayer(ctx, styled(view, view.entries.get("layer_type")!, styleL.get(matched[i])!));
     }
+    if (abortAt >= 0)
+      ctx.issues.push({
+        severity: "warning",
+        code: "style-aborted",
+        message:
+          `Style '${name}': view layer '${matched[abortAt]}' has no layer_type, so the server stops applying the style ` +
+          `here and skips the overrides of qids ${matched.slice(abortAt).join(", ")}`,
+        ...at(viewL.get(matched[abortAt])!),
+      });
   }
 }
 

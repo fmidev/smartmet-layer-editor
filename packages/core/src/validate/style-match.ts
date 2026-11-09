@@ -41,8 +41,10 @@ export function collectViewLayers(root: RObject, keyOf: (l: RObject) => string):
   return out;
 }
 
-/** Whether the layer's layer_type is absent or null (handleStyles stops there). */
-export const lacksLayerType = (view: RObject): boolean => {
-  const t = view.entries.get("layer_type");
-  return t === undefined || (t.kind === "scalar" && t.value === null);
-};
+/** Index in `matched` (sorted matched view qids) where handleStyles stops: the first view layer without layer_type; -1 when none. */
+export function abortIndex(matched: string[], viewOf: (qid: string) => RObject): number {
+  return matched.findIndex((k) => {
+    const t = viewOf(k).entries.get("layer_type");
+    return t === undefined || (t.kind === "scalar" && t.value === null);
+  });
+}

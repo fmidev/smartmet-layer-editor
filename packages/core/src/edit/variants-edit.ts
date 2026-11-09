@@ -37,7 +37,7 @@ export function variantTable(productText: string): VariantTable {
 /** Set (or, with undefined, remove) a member of variants[variantIndex]. */
 export function setVariantValue(productText: string, variantIndex: number, key: string, value: JsonValue | undefined): OpResult {
   const doc = parse(productText);
-  if (!doc) return { ok: false, reason: "syntax error in file" };
+  if (!doc) return fail("syntax error in file", "syntax");
   const root = doc.value;
   const variants = isObj(root) ? root.variants : undefined;
   const variant = Array.isArray(variants) ? variants[variantIndex] : undefined;
@@ -54,6 +54,8 @@ export function setVariantValue(productText: string, variantIndex: number, key: 
  * segment containing a dot cannot be written (both throw).
  */
 export function variantOverrideKey(qid: string, path: JsonPath): string {
+  if (qid === "" || qid.includes(".")) throw new Error(`Not a valid qid: '${qid}'`);
+  if (path.length === 0) throw new Error("Parameter name cannot match qid exactly");
   for (const s of path) {
     if (typeof s === "number") throw new Error("A variant override cannot address an array element");
     if (s === "" || s.includes(".")) throw new Error(`A variant override cannot address the member '${s}'`);
