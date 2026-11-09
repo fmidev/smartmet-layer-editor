@@ -32,8 +32,23 @@ export interface ProblemsDto { products: (ProductEntry & { root: RootKind; custo
   codes: Partial<Record<IssueCode, number>>; failure?: string })[]; indexing: boolean; updating?: true; failed?: true }
 // "failed": the last build failed (logged by the server); a previous index, if any, keeps serving.
 export type IndexState = "building" | "ready" | "failed";
-export interface StatusDto { checkout: string; roots: RootKind[]; index: { state: IndexState; done: number; total: number; builtAt?: string } }
-export type EventDto = { type: "changed"; files: RelPath[] } | { type: "index"; state: IndexState; done: number; total: number; builtAt?: string };
+export interface StatusDto { checkout: string; roots: RootKind[]; index: { state: IndexState; done: number; total: number; builtAt?: string };
+  smartmet: SmartmetStatusDto }
+export type EventDto = { type: "changed"; files: RelPath[] } | { type: "index"; state: IndexState; done: number; total: number; builtAt?: string }
+  | { type: "smartmet"; status: SmartmetStatusDto };
+
+/**
+ * GET /api/smartmet: the SmartMet Server the preview uses. managed: a smartmetd started by the editor
+ * with the checkout's roots (`roots`: wms, dali, those that exist); external: --smartmet <url> (roots not
+ * verified, health-checked every 10 s); off: no preview (`reason` says why). `log`: the last 40 lines of
+ * the managed child's output, absolute checkout paths written `<checkout>`. POST /api/smartmet/restart
+ * restarts a managed server (409 otherwise).
+ */
+export interface SmartmetStatusDto {
+  mode: "managed" | "external" | "off";
+  state: "starting" | "ready" | "exited" | "unreachable" | "off";
+  url?: string; roots?: RelPath[]; pid?: number; exitCode?: number | null; log?: string[]; reason?: string;
+}
 
 // Editing (POST, JSON bodies). Every request names files checkout-relative; baseHash is the SHA-256
 // hex of the raw bytes the edits were made against (FileDto.hash / ProductDto.hash).

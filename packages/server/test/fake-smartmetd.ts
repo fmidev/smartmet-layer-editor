@@ -1,0 +1,34 @@
+// A stand-in for smartmetd for the manager and CLI tests.
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+/** A stand-in for smartmetd: FAKE_MODE=ready serves the readiness URL; exit prints and exits 3; stubborn ignores SIGTERM. */
+export const FAKE = `#!/usr/bin/env node
+const fs = require("node:fs");
+const http = require("node:http");
+const arg = (n) => process.argv[process.argv.indexOf(n) + 1];
+const reactor = fs.readFileSync(arg("--configfile"), "utf8");
+const wmsConf = /wms: \\{ configfile = "([^"]+)"/.exec(reactor)[1];
+const roots = [...fs.readFileSync(wmsConf, "utf8").matchAll(/^\\s*root\\s*=\\s*"([^"]+)"/gm)].map((m) => m[1]);
+if (process.env.FAKE_ARGS) fs.writeFileSync(process.env.FAKE_ARGS, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), preload: process.env.LD_PRELOAD ?? null }));
+for (const r of roots) console.log("Using root " + r);
+const mode = process.env.FAKE_MODE ?? "ready";
+if (mode === "exit") {
+  console.error("Error: cannot read " + roots[0] + "/customers");
+  process.exit(3);
+}
+if (mode === "stubborn") process.on("SIGTERM", () => console.log("ignoring SIGTERM"));
+if (mode === "slow") setInterval(() => {}, 1000);
+else
+  http.createServer((req, res) => {
+    if (req.url.startsWith("/wms?service=WMS&request=GetCapabilities&version=1.3.0")) { res.writeHead(200, { "content-type": "text/xml" }); res.end("<WMS_Capabilities/>"); }
+    else { res.writeHead(404); res.end(); }
+  }).listen(Number(arg("--port")), "127.0.0.1", () => console.log("listening"));
+`;
+
+/** Writes the fake as `<dir>/smartmetd` (executable); returns its path. */
+export function writeFakeSmartmetd(dir: string): string {
+  const bin = path.join(dir, "smartmetd");
+  fs.writeFileSync(bin, FAKE, { mode: 0o755 });
+  return bin;
+}

@@ -413,7 +413,7 @@ describe("helpers", () => {
 
 describe("App", () => {
   class FakeES { static last: FakeES; onopen?: () => void; onerror?: () => void; onmessage?: (m: { data: string }) => void; constructor() { FakeES.last = this; } close() {} }
-  const status: StatusDto = { checkout: "/co", roots: [], index: { state: "ready", done: 1, total: 1 } };
+  const status: StatusDto = { checkout: "/co", roots: [], index: { state: "ready", done: 1, total: 1 }, smartmet: { mode: "off", state: "off" } };
   const tree: TreeDto = { checkout: "/co", roots: [] };
   beforeEach(() => { vi.stubGlobal("EventSource", FakeES); });
   afterEach(() => { vi.unstubAllGlobals(); });

@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "files": [
+    "dist",
+    "smartmetd"
+  ],
   "exports": {
     "./dto": {
       "source": "./src/dto.ts",

@@ -8,6 +8,7 @@ import { openCheckout } from "@smartmet-layer-editor/core";
 import { registerApi } from "./api.js";
 import { confinedFs } from "./confine.js";
 import { securityHook } from "./security.js";
+import { SmartmetManager } from "./smartmetd.js";
 import { CheckoutState } from "./state.js";
 import { Editor } from "./write.js";
 
@@ -26,6 +27,8 @@ export interface AppOptions {
   debounceMs?: number;
   /** where server-side errors are reported (default console.error) */
   log?: (err: unknown) => void;
+  /** the SmartMet Server for the preview (default: off); stopped when the app closes */
+  smartmet?: SmartmetManager;
 }
 
 export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstance; state: CheckoutState }> {
@@ -52,9 +55,13 @@ export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstanc
     ...(opts.debounceMs !== undefined ? { debounceMs: opts.debounceMs } : {}),
   });
   const editor = new Editor(co, { written: (files) => state.noteWritten(files), log });
-  registerApi(app, co, state, editor);
+  const smartmet = opts.smartmet ?? new SmartmetManager({ mode: "off", reason: "not configured" });
+  registerApi(app, co, state, editor, smartmet);
   if (opts.uiDir !== undefined) await app.register(fastifyStatic, { root: path.resolve(opts.uiDir), prefix: "/" });
-  app.addHook("onClose", async () => state.close());
+  app.addHook("onClose", async () => {
+    state.close();
+    await smartmet.stop();
+  });
   state.start();
   return { app, state };
 }

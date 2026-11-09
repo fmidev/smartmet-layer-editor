@@ -7,8 +7,11 @@ import { parseArgs } from "node:util";
 import { createApp } from "./app.js";
 import type { EventDto } from "./dto.js";
 import { newToken } from "./security.js";
+import { SmartmetManager, type SmartmetConfig } from "./smartmetd.js";
 
-const USAGE = "Usage: smartmet-layer-editor --conf <dir> [--port <n>] [--no-watch] [--smartmet <url>]";
+const USAGE =
+  "Usage: smartmet-layer-editor --conf <dir> [--port <n>] [--no-watch] " +
+  "[--smartmet <url> | --no-smartmet | [--smartmetd <path>] [--smartmet-engines <dir>]]";
 
 function fail(code: number, message: string): never {
   console.error(message);
@@ -24,6 +27,9 @@ function parse() {
         watch: { type: "boolean", default: true },
         "no-watch": { type: "boolean", default: false },
         smartmet: { type: "string" },
+        "no-smartmet": { type: "boolean", default: false },
+        smartmetd: { type: "string" },
+        "smartmet-engines": { type: "string" },
       },
       allowNegative: true,
       strict: true,
@@ -50,19 +56,62 @@ if (!["wms", "dali", "csection"].some((r) => fs.existsSync(path.join(conf, r))))
   fail(2, `${values.conf} has none of wms/, dali/ or csection/`);
 }
 
+// The SmartMet Server for the preview: managed (default), external (--smartmet) or off (--no-smartmet).
+let smartmetCfg: SmartmetConfig;
+const managedOnly = values.smartmetd !== undefined || values["smartmet-engines"] !== undefined;
+// allowNegative parses --no-smartmet as smartmet = false (and --smartmet x --no-smartmet as false too).
+const smartmetArgs = process.argv.filter((a) => /^--(no-)?smartmet(=|$)/.test(a)).length;
+const smartmetUrl = typeof values.smartmet === "string" ? values.smartmet : undefined;
+if (values["no-smartmet"] || (values.smartmet as unknown) === false) {
+  if (smartmetArgs > 1 || managedOnly) fail(2, `--no-smartmet excludes the other --smartmet options. ${USAGE}`);
+  smartmetCfg = { mode: "off", reason: "--no-smartmet" };
+} else if (smartmetUrl !== undefined) {
+  if (smartmetArgs > 1) fail(2, `--smartmet given more than once. ${USAGE}`);
+  if (managedOnly) fail(2, `--smartmetd and --smartmet-engines apply to the managed server, not --smartmet <url>. ${USAGE}`);
+  let url: URL | undefined;
+  try {
+    url = new URL(smartmetUrl);
+  } catch {
+    url = undefined;
+  }
+  if (url === undefined || !["http:", "https:"].includes(url.protocol) || url.search !== "" || url.hash !== "")
+    fail(2, `Invalid --smartmet ${smartmetUrl}; expected an http(s) base URL such as http://host:8080`);
+  smartmetCfg = { mode: "external", url: url.href.replace(/\/+$/, "") };
+} else {
+  let engines: string | undefined;
+  if (values["smartmet-engines"] !== undefined) {
+    try {
+      engines = fs.realpathSync.native(values["smartmet-engines"]);
+      if (!fs.statSync(engines).isDirectory()) throw new Error();
+    } catch {
+      fail(2, `--smartmet-engines ${values["smartmet-engines"]} is not a directory`);
+    }
+  }
+  smartmetCfg = {
+    mode: "managed",
+    conf,
+    ...(values.smartmetd !== undefined ? { binary: values.smartmetd } : {}),
+    ...(engines !== undefined ? { engines } : {}),
+  };
+}
+const smartmet = new SmartmetManager(smartmetCfg);
+// Never leave the child behind: SIGINT/SIGTERM/SIGHUP stop it through app.close; any other exit kills it.
+process.on("exit", () => smartmet.killSync());
+
 const watch = values.watch && !values["no-watch"];
 const token = newToken();
 let listening = port;
 const uiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../ui/dist");
 const hasUi = fs.existsSync(path.join(uiDir, "index.html"));
 
-const { app, state } = await createApp({ conf, token, port: () => listening, watch, ...(hasUi ? { uiDir } : {}) });
+const { app, state } = await createApp({ conf, token, port: () => listening, watch, smartmet, ...(hasUi ? { uiDir } : {}) });
 
 const startedAt = Date.now();
 
 let shuttingDown = false;
 const shutdown = () => {
-  if (shuttingDown) return;
+  // A second signal does not wait for the SmartMet Server's graceful stop (the exit handler kills it).
+  if (shuttingDown) process.exit(1);
   shuttingDown = true;
   app.close().then(
     () => process.exit(0),
@@ -71,6 +120,7 @@ const shutdown = () => {
 };
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+process.on("SIGHUP", shutdown);
 
 try {
   await app.listen({ host: "127.0.0.1", port });
@@ -83,7 +133,7 @@ const addr = app.server.address();
 if (addr !== null && typeof addr === "object") listening = addr.port;
 
 console.log(`Slayer: http://127.0.0.1:${listening}/?token=${token}`);
-if (values.smartmet !== undefined) console.log("Preview arrives in a later version; --smartmet is ignored for now");
+reportSmartmet();
 if (!hasUi) console.log("UI not built; run npm run build");
 
 let lastProgress = 0;
@@ -102,3 +152,36 @@ const onIndex = (e: EventDto) => {
 state.subscribe(onIndex);
 const now = state.status();
 if (now.state === "ready") onIndex({ type: "index", ...now });
+
+/** Prints the SmartMet Server line, then its state changes, and starts it. */
+function reportSmartmet(): void {
+  const s = smartmet.status();
+  if (s.mode === "off") return console.log(`SmartMet Server: off${s.reason !== undefined && s.reason !== "--no-smartmet" ? ` (${s.reason})` : ""}`);
+  if (s.mode === "external") {
+    console.log(`SmartMet Server: external ${s.url} (roots not verified)`);
+    let last: string | undefined;
+    smartmet.onChange((now) => {
+      if (now.state === "unreachable" && last !== "unreachable") console.log(`SmartMet Server at ${now.url} is unreachable`);
+      else if (now.state === "ready" && last === "unreachable") console.log(`SmartMet Server at ${now.url} is reachable again`);
+      last = now.state;
+    });
+    return void smartmet.start();
+  }
+  let began = Date.now();
+  smartmet.onChange((now) => {
+    if (now.mode === "off") {
+      if (now.reason !== "stopped") console.log(`SmartMet Server: off (${now.reason ?? "unknown reason"}); running without a preview`);
+    } else if (now.state === "starting") {
+      began = Date.now();
+      const roots = (now.roots ?? []).map((r) => path.join(conf, r)).join(", ");
+      console.log(`SmartMet Server: managed on ${now.url} (roots ${roots})`);
+    } else if (now.state === "ready") {
+      console.log(`SmartMet Server ready in ${((Date.now() - began) / 1000).toFixed(1)} s`);
+    } else if (now.state === "exited") {
+      const how = [now.exitCode !== undefined && now.exitCode !== null ? ` with code ${now.exitCode}` : "", now.reason !== undefined ? ` (${now.reason})` : ""].join("");
+      console.log(`SmartMet Server exited${how}; running without a preview. Last lines:`);
+      for (const line of (now.log ?? []).slice(-10)) console.log(`  ${line}`);
+    }
+  });
+  void smartmet.start();
+}

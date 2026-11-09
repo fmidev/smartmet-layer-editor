@@ -52,6 +52,7 @@ import type {
   ProductDto,
   ProductEntry,
   RelPath,
+  SmartmetStatusDto,
   ResolvedText,
   SearchDto,
   SourceRef,
@@ -61,6 +62,7 @@ import type {
 import { toAbs, toRel } from "./paths.js";
 import type { CheckoutState } from "./state.js";
 import { registerScaleApi } from "./scale.js";
+import type { SmartmetManager } from "./smartmetd.js";
 import { sha256, type Editor, type Outcome } from "./write.js";
 
 /** Files larger than this are not sent (FileDto.tooLarge). */
@@ -171,7 +173,7 @@ function fileKind(rel: RelPath): FileDto["kind"] {
   return ext === "json" || ext === "css" || ext === "svg" ? ext : "other";
 }
 
-export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutState, editor: Editor): void {
+export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutState, editor: Editor, smartmet: SmartmetManager): void {
   const m = mapper(co);
 
   /** The absolute path of the `file` query parameter, or a 400 reply. */
@@ -186,7 +188,14 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
   };
   const notFound = (reply: FastifyReply) => reply.code(404).send({ error: "Not found" });
 
-  app.get("/api/status", async (): Promise<StatusDto> => ({ checkout: co.path, roots: co.roots, index: state.status() }));
+  app.get("/api/status", async (): Promise<StatusDto> => ({ checkout: co.path, roots: co.roots, index: state.status(), smartmet: smartmet.status() }));
+  app.get("/api/smartmet", async (): Promise<SmartmetStatusDto> => smartmet.status());
+  // Restarts a managed server; the answer comes at once (202), the outcome as smartmet events.
+  app.post("/api/smartmet/restart", async (_request, reply) => {
+    if (!smartmet.managed()) return reply.code(409).send({ error: "not-managed" });
+    void smartmet.restart();
+    return reply.code(202).send(smartmet.status());
+  });
 
   app.get("/api/tree", async (): Promise<TreeDto> => {
     const index = state.index();
@@ -453,7 +462,12 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
   app.get("/api/events", (_request, reply) => {
     const stream = new Readable({ read() {} });
     const send = (e: EventDto) => void stream.push(`data: ${JSON.stringify(e)}\n\n`);
-    const unsubscribe = state.subscribe(send);
+    const unsubscribeIndex = state.subscribe(send);
+    const unsubscribeSmartmet = smartmet.onChange((status) => send({ type: "smartmet", status }));
+    const unsubscribe = () => {
+      unsubscribeIndex();
+      unsubscribeSmartmet();
+    };
     const ping = setInterval(() => stream.push(": ping\n\n"), PING_MS);
     const end = () => {
       if (!streams.delete(end)) return;

@@ -119,6 +119,8 @@ export function App() {
         if (!hasStatus.current) loadStatus();
         else setStatus((s) => s && { ...s, index: { ...s.index, state: e.state, done: e.done, total: e.total, ...(e.builtAt !== undefined ? { builtAt: e.builtAt } : {}) } });
         if (e.state !== "building") { loadTree(); setChange((c) => ({ seq: c.seq + 1 })); }
+      } else if (e.type === "smartmet") {
+        setStatus((s) => s && { ...s, smartmet: e.status });
       } else { loadTree(); loadHistory(); setChange((c) => ({ seq: c.seq + 1, files: e.files })); }
     }, (c) => {
       setConnection(c);

@@ -33,7 +33,7 @@ describe("events", () => {
 });
 
 describe("App resync", () => {
-  const status = (state: "building" | "ready"): StatusDto => ({ checkout: "/co", roots: [], index: { state, done: 1, total: 2 } });
+  const status = (state: "building" | "ready"): StatusDto => ({ checkout: "/co", roots: [], index: { state, done: 1, total: 2 }, smartmet: { mode: "off", state: "off" } });
   const tree: TreeDto = { checkout: "/co", roots: [] };
 
   async function setup() {
