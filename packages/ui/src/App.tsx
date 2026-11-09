@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { HistoryDto, StatusDto, TreeDto } from "@smartmet-layer-editor/server/dto";
+import type { GitStatusDto, HistoryDto, StatusDto, TreeDto } from "@smartmet-layer-editor/server/dto";
 import { api, events, type Connection } from "./api";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { fetchHistory, hasUnsavedEdits, onHistoryChanged, undoRedo } from "./edit/session";
 import { FileView } from "./components/FileView";
+import { GitBanner, GitPanel } from "./components/GitPanel";
 import { Home } from "./components/Home";
 import { ProblemsView } from "./components/ProblemsView";
 import { Search } from "./components/Search";
@@ -23,11 +24,14 @@ function leavesEditor(from: Route, to: Route): boolean {
   return from.view === "product" && to.view === "product" && (from.mode ?? "resolved") !== (to.mode ?? "resolved");
 }
 
-function View({ route, tree, status, change, origin }: { route: Route; tree?: TreeDto; status?: StatusDto; change: Change; origin?: string }) {
+function View({ route, tree, status, change, origin, git, onGit }: {
+  route: Route; tree?: TreeDto; status?: StatusDto; change: Change; origin?: string; git?: GitStatusDto; onGit: (s: GitStatusDto) => void;
+}) {
   if (route.view === "home") return <Home status={status} tree={tree} />;
   if (route.view === "problems") return <ProblemsView change={change} />;
-  if (route.view === "product") return <ProductView route={route} change={change} />;
-  return <FileView route={route} change={change} fromProduct={origin} />;
+  if (route.view === "git") return <GitPanel git={git} onGit={onGit} />;
+  if (route.view === "product") return <div className="view-col"><GitBanner git={git} /><ProductView route={route} change={change} /></div>;
+  return <div className="view-col"><GitBanner git={git} /><FileView route={route} change={change} fromProduct={origin} /></div>;
 }
 
 export function App() {
@@ -43,6 +47,7 @@ export function App() {
   const historySeq = useRef(0);
   const [status, setStatus] = useState<StatusDto>();
   const [tree, setTree] = useState<TreeDto>();
+  const [git, setGit] = useState<GitStatusDto>();
   // Load errors by source; a later successful load of the same source clears its error.
   const [errors, setErrors] = useState<{ tree?: string; status?: string }>({});
   const error = errors.tree ?? errors.status;
@@ -72,6 +77,14 @@ export function App() {
     const n = ++statusSeq.current;
     api<StatusDto>("/api/status").then((s) => { if (n === statusSeq.current) { ok("status"); hasStatus.current = true; setStatus(s); } },
       (e: unknown) => { if (n === statusSeq.current) fail("status")(e); });
+  }, []);
+
+  // Git status: the SSE `git` event carries later changes; a failed load leaves the branch unshown.
+  const gitSeq = useRef(0);
+  const applyGit = useCallback((s: GitStatusDto) => { gitSeq.current++; setGit(s); }, []);
+  const loadGit = useCallback(() => {
+    const n = ++gitSeq.current;
+    api<GitStatusDto>("/api/git/status").then((s) => { if (n === gitSeq.current) setGit(s); }, () => { /* keeps the last known */ });
   }, []);
 
   const loadHistory = useCallback(() => {
@@ -119,6 +132,7 @@ export function App() {
     loadStatus();
     loadTree();
     loadHistory();
+    loadGit();
     return events((e) => {
       if (e.type === "index") {
         if (!hasStatus.current) loadStatus();
@@ -127,12 +141,13 @@ export function App() {
       } else if (e.type === "smartmet") {
         setStatus((s) => s && { ...s, smartmet: e.status });
       } else if (e.type === "changed") { loadTree(); loadHistory(); setChange((c) => ({ seq: c.seq + 1, files: e.files })); }
+      else if (e.type === "git") applyGit(e.status);
     }, (c) => {
       setConnection(c);
       if (c !== "open") wasDown.current = true;
-      else if (wasDown.current) { wasDown.current = false; loadStatus(); loadTree(); setChange((c) => ({ seq: c.seq + 1, reconnect: true })); } // events may have been missed
+      else if (wasDown.current) { wasDown.current = false; loadStatus(); loadTree(); loadGit(); setChange((c) => ({ seq: c.seq + 1, reconnect: true })); } // events may have been missed
     });
-  }, [loadTree, loadStatus, loadHistory]);
+  }, [loadTree, loadStatus, loadHistory, loadGit, applyGit]);
 
   const startDrag = (e: React.PointerEvent) => {
     dragging.current = true;
@@ -160,7 +175,7 @@ export function App() {
           onPointerUp={() => { dragging.current = false; }} />
         <main className="centre">
           <PreviewHost.Provider value={slot}>
-            {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} status={status} change={change} origin={origin} />}
+            {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} status={status} change={change} origin={origin} git={git} onGit={applyGit} />}
           </PreviewHost.Provider>
         </main>
         {previewOpen && <div className="splitter" role="separator" onPointerDown={startPreviewDrag} onPointerMove={onPreviewDrag}
@@ -176,7 +191,7 @@ export function App() {
           <div className="preview-host" ref={setPreviewHost} hidden={!previewOpen} />
         </aside>
       </div>
-      <StatusBar status={status} connection={connection}
+      <StatusBar status={status} connection={connection} git={git}
         undo={{ history, busy: historyBusy, message: historyMessage, onUndo: () => runHistory("undo"), onRedo: () => runHistory("redo") }} />
       {leaving !== undefined && (
         <ConfirmDialog title="Unsaved edits" confirm="Discard and leave" cancel="Stay"

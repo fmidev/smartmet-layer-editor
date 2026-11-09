@@ -8,6 +8,8 @@ describe("route", () => {
     const f: Route = { view: "file", file: "wms/customers/fmi/layers/a b#c.json", line: 7 };
     expect(parseRoute(formatRoute(f))).toEqual(f);
     expect(parseRoute("#/problems")).toEqual({ view: "problems" });
+    expect(parseRoute(formatRoute({ view: "git" }))).toEqual({ view: "git" });
+    expect(parseRoute("#/git/x")).toEqual({ view: "home" });
     expect(formatRoute({ view: "home" })).toBe("#/");
   });
 

@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
-import type { StatusDto, TreeDto } from "@smartmet-layer-editor/server/dto";
+import type { GitStatusDto, StatusDto, TreeDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/api";
 
@@ -60,7 +60,7 @@ describe("App resync", () => {
     expect(screen.getByText("Connection lost: reconnecting…")).toBeTruthy();
     setReady();
     await act(async () => { es.onopen!(); });
-    expect(calls.sort()).toEqual(["/api/status", "/api/tree"]);
+    expect(calls.sort()).toEqual(["/api/git/status", "/api/status", "/api/tree"]);
     expect(screen.getByText("Index ready")).toBeTruthy();
     expect(screen.queryByText(/Connection lost/)).toBeNull();
     act(() => { es.readyState = 2; es.onerror!(); });
@@ -85,7 +85,8 @@ describe("App resync", () => {
     vi.resetModules();
     const resolvers: ((t: TreeDto) => void)[] = [];
     const api = vi.fn((path: string) => path === "/api/status" ? Promise.resolve(status("ready"))
-      : path === "/api/history" ? Promise.resolve({ undo: [], redo: [] }) : new Promise<TreeDto>((r) => resolvers.push(r)));
+      : path === "/api/history" ? Promise.resolve({ undo: [], redo: [] }) : path === "/api/git/status" ? Promise.reject(new Error("no git"))
+      : new Promise<TreeDto>((r) => resolvers.push(r)));
     vi.doMock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()), api }));
     const { App } = await import("../src/App");
     render(<App />);
@@ -98,6 +99,17 @@ describe("App resync", () => {
     expect(document.querySelector(".home")!.textContent).toContain("Roots1Products0");
     expect(screen.queryByText("older")).toBeNull();
     expect(screen.getByText("newer")).toBeTruthy();
+  });
+
+  it("the git event updates the branch in the status bar", async () => {
+    await setup();
+    expect(document.querySelector(".git-branch")).toBeNull(); // the mocked git status is not a repository
+    const git: GitStatusDto = { isRepo: true, branch: "main", defaultBranch: "main", onDefault: true, changed: [], otherChanges: 0 };
+    await act(async () => { FakeES.last.onmessage!({ data: JSON.stringify({ type: "git", status: git }) }); });
+    expect(document.querySelector(".git-branch.on-default")!.textContent).toBe("main (editing on main)");
+    await act(async () => { FakeES.last.onmessage!({ data: JSON.stringify({ type: "git", status: { ...git, branch: "feature/A1-1", onDefault: false, ticket: "A1-1" } }) }); });
+    expect(document.querySelector(".git-branch")!.textContent).toBe("feature/A1-1");
+    expect(document.querySelector(".on-default")).toBeNull();
   });
 
   it("a load error is cleared when a later load succeeds", async () => {

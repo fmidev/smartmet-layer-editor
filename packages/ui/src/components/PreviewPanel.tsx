@@ -5,7 +5,8 @@ import { createContext, useEffect, useMemo, useRef, useState } from "react";
 import type { JsonValue } from "@smartmet-layer-editor/core";
 import type { NoServerDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, SmartmetStatusDto } from "@smartmet-layer-editor/server/dto";
 import { getBlob, getJson } from "../api";
-import { lineDiff, type DiffRow } from "../edit/session";
+import { lineDiff } from "../edit/session";
+import { DiffTable, hunks } from "./DiffView";
 
 /**
  * The right-hand preview column: the element to render into, whether it is shown (a hidden panel stays
@@ -40,15 +41,6 @@ export function problemOf(f: { status: number; body: unknown }): Problem {
   }
   if (typeof b?.error === "string") return { text: b.error };
   return { text: `Request failed (${f.status})` };
-}
-
-/** Changed rows with up to `context` unchanged lines around them; null marks skipped lines. */
-function hunks(rows: DiffRow[], context = 3): (DiffRow | null)[] {
-  const keep = new Array<boolean>(rows.length).fill(false);
-  rows.forEach((r, i) => { if (r.kind !== "same") for (let k = Math.max(0, i - context); k <= Math.min(rows.length - 1, i + context); k++) keep[k] = true; });
-  const out: (DiffRow | null)[] = [];
-  rows.forEach((r, i) => { if (keep[i]) out.push(r); else if (out.length === 0 || out[out.length - 1] !== null) out.push(null); });
-  return out;
 }
 
 const pretty = (v: unknown) => JSON.stringify(v, null, 2) ?? "null";
@@ -367,13 +359,7 @@ function CnfView({ product, variant, stages, tick, paused }: { product: string; 
       {cnf?.notes?.map((n) => <p key={n} className="note">{n}</p>)}
       {cnf?.equal && <p>The server and the editor resolve stage {cnf.stage} identically.</p>}
       {rows && (
-        <table className="diff">
-          <thead><tr><th>Server</th><th>Editor</th></tr></thead>
-          <tbody>{rows.map((r, i) => r === null
-            ? <tr key={i} className="diff-skip"><td>…</td><td>…</td></tr>
-            : <tr key={i} className={`diff-${r.kind}`}><td><pre>{r.left ?? ""}</pre></td><td><pre>{r.right ?? ""}</pre></td></tr>)}
-          </tbody>
-        </table>
+        <DiffTable rows={rows} left="Server" right="Editor" />
       )}
     </div>
   );
