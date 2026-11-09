@@ -1,9 +1,11 @@
 // Suggestions, the duplication report and refactorings (spec §8): the routes over core's analysis
 // (refactor/duplicates.ts), planners (refactor/actions.ts) and equivalence proof (refactor/proof.ts).
 //
-// - The report and the probe index come from CheckoutState's background analysis; the probe index is
-//   used only when it was computed at the current change generation, else the proof resolves every
-//   product of each touched root (slower, never unsound).
+// - The report and the probe index are CheckoutState's lazy computations (lazy.ts), each tagged with
+//   the change generation it was made at. The report and suggestions routes never wait: they serve the
+//   latest report (stale: true after a change) and ask for a new one in the background. Preview and
+//   apply prove only with the probe index of the current generation: they wait for it (25 s), else
+//   answer 503; the proof never falls back to resolving whole roots synchronously.
 // - A preview plans, proves and keeps the plan (10 minutes, at most 20). Applying re-checks the base
 //   hashes, re-plans (the plan must be the same), re-proves and writes the proven bytes as one undoable
 //   batch (Editor.writeFiles), all inside the writer's queue.
@@ -11,6 +13,8 @@
 //   stage-4 cnf of the affected layers are recorded before applying and compared once the server has
 //   picked the change up (§8.4); the result goes out as the SSE event `refactor-check`.
 import { randomBytes } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   affectedProducts,
@@ -37,6 +41,7 @@ import {
   type RNode,
 } from "@smartmet-layer-editor/core";
 import type {
+  AnalysisUpdatingDto,
   DuplicatesDto,
   EditResponse,
   ProofDto,
@@ -73,6 +78,10 @@ export interface RefactorOptions {
   maxCnfLayers?: number;
   /** upstream timeout per request (default 30 s) */
   timeoutMs?: number;
+  /** server check: the most time the snapshot before applying may take, else the check is skipped (default 15 s) */
+  snapshotBudgetMs?: number;
+  /** how long preview and apply wait for the probe index of the current state before answering 503 (default 25 s) */
+  analysisWaitMs?: number;
 }
 
 const MAX_ARRAY = 500;
@@ -166,6 +175,8 @@ interface Stored {
   plan: RefactorPlan;
   signature: string;
   baseHashes: Record<RelPath, string>;
+  /** the proof at preview held (else apply refuses; no server check is prepared) */
+  proofOk: boolean;
   expires: number;
 }
 
@@ -200,19 +211,26 @@ export function registerRefactorApi(
     throw err;
   };
 
-  /** The state of the analysis for a report: indexing, updating, failed. */
-  const flags = () => {
-    const a = state.analysisStatus();
-    const indexing = a.running || state.status().state === "building";
-    return {
+  /**
+   * The latest report (asking for the current one in the background) and its flags: indexing while
+   * a newer one is being made, updating when an older one is served meanwhile, stale when the one
+   * served is of an earlier state of the checkout, failed when making it failed.
+   */
+  const latestReport = () => {
+    state.report.request();
+    const latest = state.report.latest();
+    const indexing = state.report.pending() || (latest?.stale !== false && state.status().state === "building");
+    const flags = {
       indexing,
-      ...(indexing && state.latestAnalysis() !== undefined ? { updating: true as const } : {}),
-      ...(a.failed && !indexing ? { failed: true as const } : {}),
+      ...(indexing && latest !== undefined ? { updating: true as const } : {}),
+      ...(latest?.stale === true ? { stale: true as const } : {}),
+      ...(state.report.failed() ? { failed: true as const } : {}),
     };
+    return { report: latest?.value, flags };
   };
-
-  /** The probe index, only when it is of the current state of the checkout. */
-  const probes = (): ProbeIndex | undefined => state.currentAnalysis()?.probes;
+  const analysisWaitMs = opts.analysisWaitMs ?? 25_000;
+  const updating = (reply: FastifyReply) =>
+    reply.code(503).send({ error: "analysis-updating", reason: "The checkout is being analysed after a change; retry in a moment" } satisfies AnalysisUpdatingDto);
 
   const proofDto = (r: ProofResult): ProofDto => ({
     ok: r.ok,
@@ -230,7 +248,8 @@ export function registerRefactorApi(
     const abs = typeof product === "string" ? toAbs(co, product) : undefined;
     if (typeof product !== "string" || abs === undefined) return reply.code(400).send({ error: "Bad product parameter" });
     if (productRefOf(co, abs) === undefined || !co.fs.isFile(abs)) return reply.code(404).send({ error: "Not found" });
-    const report = state.latestAnalysis()?.report;
+    // Cheap: the latest report's suggestions (stale: true after a change), never waiting for a new one.
+    const { report, flags } = latestReport();
     const suggestions: SuggestionDto[] = [];
     for (const s of report === undefined ? [] : suggestionsFor(report, abs)) {
       if (s.kind === "use-include") {
@@ -256,12 +275,12 @@ export function registerRefactorApi(
         });
       }
     }
-    return { suggestions, ...flags() };
+    return { suggestions, ...flags };
   });
 
   app.get("/api/duplicates", async (): Promise<DuplicatesDto> => {
-    const report = state.latestAnalysis()?.report;
-    const out: DuplicatesDto = { ...flags(), files: [], blocks: [], variants: [], ranked: [] };
+    const { report, flags } = latestReport();
+    const out: DuplicatesDto = { ...flags, files: [], blocks: [], variants: [], ranked: [] };
     if (report === undefined) return out;
     const rels = (fs: string[]) => {
       const r = fs.map(rel);
@@ -320,6 +339,18 @@ export function registerRefactorApi(
     while (plans.size >= maxPlans) plans.delete(plans.keys().next().value!);
   };
 
+  /** Why a file cannot be created (as writeTarget checks it), or undefined: its directory must be a real directory, no symlink on the way. */
+  const createRefusal = (abs: string): string | undefined => {
+    const dir = path.dirname(abs);
+    try {
+      if (fs.realpathSync.native(dir) !== dir) return "its directory goes through a symbolic link";
+      if (!fs.statSync(dir).isDirectory()) return "its directory does not exist";
+    } catch {
+      return "its directory does not exist";
+    }
+    return undefined;
+  };
+
   /** The current bytes of a file (undefined: missing). */
   const bytesAt = (abs: string): Uint8Array | undefined => (co.fs.isFile(abs) ? co.fs.readBytes?.(abs) : undefined);
 
@@ -337,10 +368,16 @@ export function registerRefactorApi(
   app.post("/api/refactor/preview", async (request, reply) => {
     try {
       const req = parseRefactorRequest(co, request.body);
-      const pr = probes();
+      // The proof needs the probe index of the current state: wait for it (never prove without).
+      const pr = await state.probes.fresh(analysisWaitMs);
+      if (pr === undefined || state.probes.current() !== pr) return updating(reply);
       const r = planRefactor(co, req, pr);
       if (!r.ok) return reply.code(422).send({ error: "refused", reason: message(r.reason) });
       const files = filesOf(r.plan);
+      for (const c of r.plan.creates) {
+        const why = createRefusal(c.file);
+        if (why !== undefined) return reply.code(422).send({ error: "refused", reason: `${rel(c.file) ?? "?"}: ${why}` });
+      }
       const baseHashes: Record<RelPath, string> = {};
       const diff: RefactorPreviewDto["diff"] = [];
       for (const f of files) {
@@ -349,11 +386,11 @@ export function registerRefactorApi(
         const old = bytes === undefined ? undefined : (decodeUtf8(bytes) ?? "");
         diff.push({ file: f.rel, ...(old !== undefined ? { old } : {}), ...(f.text !== null ? { new: f.text } : {}) });
       }
-      const proof = proofDto(proveEquivalent(co, r.plan, pr !== undefined ? { probes: pr } : {}));
+      const proof = proofDto(proveEquivalent(co, r.plan, { probes: pr }));
       const now = Date.now();
       prune(now);
       const id = randomBytes(12).toString("base64url");
-      plans.set(id, { id, req, plan: r.plan, signature: signature(r.plan), baseHashes, expires: now + planTtl });
+      plans.set(id, { id, req, plan: r.plan, signature: signature(r.plan), baseHashes, proofOk: proof.ok, expires: now + planTtl });
       return { planId: id, kind: r.plan.kind, title: r.plan.title, diff, proof, baseHashes } satisfies RefactorPreviewDto;
     } catch (err) {
       return send(reply, err);
@@ -368,32 +405,43 @@ export function registerRefactorApi(
       plans.delete(body.planId);
       return reply.code(404).send({ error: "unknown-plan" });
     }
+    // The re-proof needs the probe index of the current state (checked again inside the queue).
+    if ((await state.probes.fresh(analysisWaitMs)) === undefined) return updating(reply);
 
-    // The server's view before (best effort: a failure skips the check, never the apply).
+    /** The first file not as at the preview. */
+    const changedFile = (): RelPath | undefined =>
+      Object.entries(stored.baseHashes).find(([r, hash]) => {
+        const bytes = bytesAt(toAbs(co, r)!);
+        return (bytes === undefined ? "" : sha256(bytes)) !== hash;
+      })?.[0];
+
+    // The server's view before (best effort: a failure skips the check, never the apply). Not when
+    // the apply is going to be refused anyway.
     let check: { base: string; before: Snapshot; targets: CheckTarget[] } | undefined;
     let skipped: string | undefined;
     const base = smartmet.baseUrl();
     if (base === undefined || smartmet.status().state !== "ready") skipped = "no SmartMet Server is running";
+    else if (!stored.proofOk || changedFile() !== undefined) skipped = "the refactoring cannot be applied as previewed";
     else {
-      const targets = checkTargets(co, stored.plan, probes(), opts.maxCnfLayers ?? 40);
+      const targets = checkTargets(co, stored.plan, state.probes.current(), maxCnf);
       if (targets.length === 0) skipped = "the refactoring changes no layer the server publishes";
       else {
-        const before = await snapshot(base, targets, fetchOpts());
+        const before = await snapshot(base, targets, { ...fetchOpts(), budgetMs: snapshotBudgetMs });
         if (before.error !== undefined) skipped = `the server could not be read before applying: ${message(before.error)}`;
         else check = { base, before, targets };
       }
     }
 
     const outcome = await editor.writeFiles((): FileBatch => {
-      for (const [r, hash] of Object.entries(stored.baseHashes)) {
-        const bytes = bytesAt(toAbs(co, r)!);
-        if ((bytes === undefined ? "" : sha256(bytes)) !== hash) conflict(r, bytes);
-      }
-      const pr = probes();
+      const changed = changedFile();
+      if (changed !== undefined) conflict(changed, bytesAt(toAbs(co, changed)!));
+      const pr = state.probes.current();
+      // The checkout changed while waiting (e.g. the server snapshot): the index is being made again.
+      if (pr === undefined) return stop(503, { error: "analysis-updating", reason: "The checkout changed; retry in a moment" });
       const again = planRefactor(co, stored.req, pr);
       if (!again.ok) return stop(409, { error: "stale", reason: message(again.reason) });
       if (signature(again.plan) !== stored.signature) return stop(409, { error: "stale", reason: "The refactoring would now make different changes; preview it again" });
-      const proof = proveEquivalent(co, again.plan, pr !== undefined ? { probes: pr } : {});
+      const proof = proveEquivalent(co, again.plan, { probes: pr });
       if (!proof.ok) return stop(422, { error: "proof-failed", proof: proofDto(proof) });
       let files;
       try {
@@ -409,12 +457,15 @@ export function registerRefactorApi(
     });
     if (outcome.status !== 200) return reply.code(outcome.status).send(outcome.body);
     plans.delete(stored.id);
+    // our own write has moved the generation already; a later move is someone else's change
+    const generation = state.generation();
     let serverCheck: ServerCheckStatus;
     if (check !== undefined) {
       serverCheck = { status: "pending" };
       const c = check;
-      void runCheck(stored.id, c.base, c.targets, c.before).catch((err) => {
-        if (!closed) state.publish({ type: "refactor-check", planId: stored.id, ok: false, checked: 0, differences: [], error: message(String((err as Error).message ?? err)) });
+      void runCheck(stored.id, stored.plan, c.base, c.targets, c.before, generation).catch((err) => {
+        if (!closed)
+          state.publish({ type: "refactor-check", planId: stored.id, ok: false, checked: 0, total: 0, truncated: false, waited: "timeout", differences: [], error: message(String((err as Error).message ?? err)) });
       });
     } else serverCheck = { status: "skipped", reason: skipped ?? "not checked" };
     return { ...(outcome.body as EditResponse), serverCheck };
@@ -422,6 +473,8 @@ export function registerRefactorApi(
 
   // ---- the server check ----
 
+  const maxCnf = opts.maxCnfLayers ?? 40;
+  const snapshotBudgetMs = opts.snapshotBudgetMs ?? 15_000;
   const fetchOpts = () => ({ timeoutMs: opts.timeoutMs ?? 30_000, maxBytes: MAX_ANSWER, signal: closing.signal });
   const sleep = (ms: number) =>
     new Promise<void>((resolve) => {
@@ -430,29 +483,43 @@ export function registerRefactorApi(
     });
 
   /** After applying: wait until the server shows the change (or surely would), then compare. */
-  async function runCheck(planId: string, base: string, targetsBefore: CheckTarget[], before: Snapshot): Promise<void> {
+  async function runCheck(planId: string, plan: RefactorPlan, base: string, targetsBefore: CheckTarget[], before: Snapshot, generation: number): Promise<void> {
     const pollMs = opts.pollMs ?? 5000;
     const settleMs = opts.settleMs ?? 45_000;
     const maxWaitMs = opts.maxWaitMs ?? 90_000;
     const start = Date.now();
-    const names = new Set(targetsBefore.flatMap((t) => (t.layer !== undefined ? [t.layer] : [])));
-    // The layers after: the affected products as they are now (a merge publishes new variants).
-    const targets = afterTargets(co, targetsBefore, opts.maxCnfLayers ?? 40);
-    for (const t of targets) if (t.layer !== undefined) names.add(t.layer);
+    // The layers after: the affected products as they are now, and the product files the plan
+    // created (a merge publishes the old layers as variants of a new file).
+    const targets = afterTargets(co, plan, targetsBefore, maxCnf);
+    const names = new Set([...targetsBefore, ...targets].flatMap((t) => (t.layer !== undefined ? [t.layer] : [])));
+    let waited: RefactorCheckEvent["waited"] = "settled";
     for (;;) {
-      await sleep(pollMs);
+      await sleep(Math.min(pollMs, settleMs));
       if (closed) return;
       const elapsed = Date.now() - start;
-      const caps = await fetchCaps(base, fetchOpts());
+      // Dali products are not in any capabilities: only the wait.
+      const caps = names.size === 0 ? {} : await fetchCaps(base, fetchOpts());
       const changed = caps.layers !== undefined && capsDiffer(before.caps!, caps.layers, names);
-      if (changed) await sleep(pollMs); // the change may come in more than one rescan
-      if (changed || elapsed >= settleMs || elapsed >= maxWaitMs) break;
+      if (changed) {
+        await sleep(pollMs); // the change may come in more than one rescan
+        waited = "changed";
+        break;
+      }
+      if (elapsed >= settleMs) break;
+      if (Date.now() - start >= maxWaitMs) {
+        waited = "timeout";
+        break;
+      }
     }
     if (closed) return;
     const after = await snapshot(base, targets, fetchOpts());
-    const event: RefactorCheckEvent = after.error !== undefined
-      ? { type: "refactor-check", planId, ok: false, checked: 0, differences: [], error: `the server could not be read after applying: ${message(after.error)}` }
-      : compareSnapshots(planId, before, after, names, targetsBefore, targets);
+    const all = new Set([...targetsBefore, ...targets].map((t) => t.key));
+    const truncated = [...targetsBefore, ...targets].some((t) => !t.cnf);
+    const event: RefactorCheckEvent =
+      after.error !== undefined
+        ? { type: "refactor-check", planId, ok: false, checked: 0, total: all.size, truncated, waited, differences: [], error: `the server could not be read after applying: ${message(after.error)}` }
+        : { ...compareSnapshots(planId, before, after, names, targetsBefore, targets), total: all.size, truncated, waited };
+    if (state.generation() !== generation) event.note = "The checkout changed during the check: a difference may come from another change.";
     if (!closed) state.publish(event);
   }
 }
@@ -499,29 +566,41 @@ export function checkTargets(co: Checkout, plan: RefactorPlan, probes: ProbeInde
   const all = affectedProducts(co, plan, probes);
   const ordered = [...all.filter((f) => first.has(f)), ...all.filter((f) => !first.has(f))];
   const out: CheckTarget[] = [];
+  let cnf = 0;
   for (const f of ordered) {
     const p = productRefOf(co, f);
     if (p === undefined) continue;
-    for (const t of layersOf(co, p)) out.push({ ...t, cnf: out.filter((x) => x.cnf).length < maxCnf });
+    for (const t of layersOf(co, p)) {
+      const compare = cnf < maxCnf;
+      if (compare) cnf++;
+      out.push({ ...t, cnf: compare });
+    }
   }
   return out;
 }
 
-/** The same products after applying (plus the files the plan created are not products: none). */
-function afterTargets(co: Checkout, before: CheckTarget[], maxCnf: number): CheckTarget[] {
+/**
+ * The layers after applying: those of the products checked before as they are now, and of every
+ * product file the plan created or edited. A layer whose cnf was compared before is compared after
+ * (a merge moves layers into variants of a new file under the same names); another one only while
+ * fewer than `maxCnf` are compared.
+ */
+function afterTargets(co: Checkout, plan: RefactorPlan, before: CheckTarget[], maxCnf: number): CheckTarget[] {
   const products = new Map<string, ProductRef>();
   for (const t of before) products.set(t.product.file, t.product);
-  const cnfKeys = new Set(before.filter((t) => t.cnf).map((t) => t.key));
-  const cnfProducts = new Set(before.filter((t) => t.cnf).map((t) => t.product.file));
-  const out: CheckTarget[] = [];
-  for (const p of products.values()) {
-    for (const t of layersOf(co, p)) {
-      // a layer compared before is compared after; a new one when its product was compared
-      const cnf = cnfKeys.has(t.key) || (cnfProducts.has(p.file) && out.filter((x) => x.cnf).length < maxCnf);
-      out.push({ ...t, cnf });
-    }
+  for (const f of [...plan.creates.map((c) => c.file), ...plan.edits.map((e) => e.file)]) {
+    const p = productRefOf(co, path.posix.normalize(f));
+    if (p !== undefined && !products.has(p.file)) products.set(p.file, p);
   }
-  return out;
+  const compared = new Set(before.filter((t) => t.cnf).map((t) => t.key));
+  const all = [...products.values()].flatMap((p) => layersOf(co, p));
+  let cnf = all.filter((t) => compared.has(t.key)).length;
+  return all.map((t) => {
+    if (compared.has(t.key)) return { ...t, cnf: true };
+    const compare = cnf < maxCnf;
+    if (compare) cnf++;
+    return { ...t, cnf: compare };
+  });
 }
 
 async function fetchCaps(base: string, o: { timeoutMs: number; maxBytes: number; signal?: AbortSignal }): Promise<{ layers?: Snapshot["caps"]; error?: string }> {
@@ -549,10 +628,15 @@ async function fetchCnf(base: string, t: CheckTarget, o: { timeoutMs: number; ma
   return { value: doc.value };
 }
 
-async function snapshot(base: string, targets: CheckTarget[], o: { timeoutMs: number; maxBytes: number; signal?: AbortSignal }): Promise<Snapshot> {
+/** The server's view of the targets; with `budgetMs`, all of it within that time or an error. */
+async function snapshot(base: string, targets: CheckTarget[], opts: { timeoutMs: number; maxBytes: number; signal?: AbortSignal; budgetMs?: number }): Promise<Snapshot> {
+  const budget = opts.budgetMs === undefined ? undefined : AbortSignal.timeout(opts.budgetMs);
+  const signals = [opts.signal, budget].filter((x): x is AbortSignal => x !== undefined);
+  const o = { timeoutMs: opts.timeoutMs, maxBytes: opts.maxBytes, ...(signals.length > 0 ? { signal: AbortSignal.any(signals) } : {}) };
+  const over = () => (budget?.aborted === true ? { cnf: new Map(), error: `no complete answer within ${Math.round(opts.budgetMs! / 1000)} s` } : undefined);
   const wms = targets.some((t) => t.layer !== undefined);
   const caps: { layers?: Snapshot["caps"]; error?: string } = wms ? await fetchCaps(base, o) : { layers: new Map() };
-  if (caps.error !== undefined) return { cnf: new Map(), error: caps.error };
+  if (caps.error !== undefined) return over() ?? { cnf: new Map(), error: caps.error };
   const cnf = new Map<string, { value?: JsonValue; error?: string }>();
   const todo = targets.filter((t) => t.cnf);
   let next = 0;
@@ -563,6 +647,8 @@ async function snapshot(base: string, targets: CheckTarget[], o: { timeoutMs: nu
     }
   };
   await Promise.all(Array.from({ length: Math.min(CNF_CONCURRENCY, todo.length) }, worker));
+  const late = over();
+  if (late !== undefined) return late;
   return { caps: caps.layers ?? new Map(), cnf };
 }
 
@@ -578,7 +664,14 @@ function capsDiffer(a: NonNullable<Snapshot["caps"]>, b: NonNullable<Snapshot["c
 
 const show = (v: string | undefined) => (v === undefined ? "(none)" : JSON.stringify(v));
 
-function compareSnapshots(planId: string, before: Snapshot, after: Snapshot, names: Set<string>, targetsBefore: CheckTarget[], targetsAfter: CheckTarget[]): RefactorCheckEvent {
+function compareSnapshots(
+  planId: string,
+  before: Snapshot,
+  after: Snapshot,
+  names: Set<string>,
+  targetsBefore: CheckTarget[],
+  targetsAfter: CheckTarget[],
+): Pick<RefactorCheckEvent, "type" | "planId" | "ok" | "checked" | "differences"> {
   const differences: RefactorCheckEvent["differences"] = [];
   const a = before.caps!;
   const b = after.caps!;

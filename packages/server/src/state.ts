@@ -13,6 +13,7 @@ import {
   type RootKind,
 } from "@smartmet-layer-editor/core";
 import type { EventDto, RelPath, StatusDto } from "./dto.js";
+import { Lazy, type LazyHost } from "./lazy.js";
 
 export interface CheckoutStateOptions {
   watch: boolean;
@@ -23,18 +24,10 @@ export interface CheckoutStateOptions {
   /** where errors of the watcher and the index build are reported (default console.error) */
   log?: (err: unknown) => void;
   /**
-   * After each index build, compute the duplication report and the probe index in the background
-   * (default false; the app turns it on).
+   * The duplication report and the probe index are computed lazily (when asked after a change); a
+   * background request waits this long after the last change (default 10 s). See lazy.ts.
    */
-  analyse?: boolean;
-}
-
-/** The duplication report and the probe index of one state of the checkout. */
-export interface Analysis {
-  report: DuplicationReport;
-  probes: ProbeIndex;
-  /** the change generation (CheckoutState.generation) when the analysis started */
-  generation: number;
+  analysisDebounceMs?: number;
 }
 
 const yieldToEventLoop = () => new Promise<void>((r) => setImmediate(r));
@@ -46,8 +39,6 @@ const isTempName = (rel: string) => {
 };
 
 class Closed extends Error {}
-/** The checkout changed while the analysis ran: it starts again after the next index build. */
-class Superseded extends Error {}
 
 /** How long the watcher's report of an own write is expected. */
 const OWN_WRITE_MS = 10_000;
@@ -71,10 +62,13 @@ export class CheckoutState {
   private own = new Map<RelPath, { sig: string; at: number }>();
   /** Counts changes of the checkout seen (own writes, watcher reports): see generation(). */
   private changes = 0;
-  private analysis: Analysis | undefined;
-  private analysing = false;
-  private analysisDirty = false;
-  private analysisFailed = false;
+  private lastChange = 0;
+  /** the generation the current index was built at (its build started then and succeeded) */
+  private indexGeneration = -1;
+  /** The duplication report: needs the index of the current generation (its usage index). */
+  readonly report: Lazy<DuplicationReport>;
+  /** The probe index (refactor/proof.ts): needs only the files. */
+  readonly probes: Lazy<ProbeIndex>;
 
   constructor(
     private readonly co: Checkout,
@@ -83,6 +77,32 @@ export class CheckoutState {
     this.debounceMs = opts.debounceMs ?? 300;
     this.pause = opts.pause ?? yieldToEventLoop;
     this.log = opts.log ?? ((err) => console.error(err));
+    const debounce = opts.analysisDebounceMs ?? 10_000;
+    const host = (what: "report" | "probes", ready: (urgent: boolean) => boolean): LazyHost => ({
+      generation: () => this.changes,
+      lastChangeAt: () => this.lastChange,
+      ready,
+      closed: () => this.closed,
+      pause: () => this.pause(),
+      log: (err) => this.log(err),
+      done: (state, generation) => this.emit({ type: "analysis", what, state, generation }),
+    });
+    this.report = new Lazy(
+      (pause) => analyseDuplication(this.co, this.current!.usage, { pause }),
+      host("report", () => !this.building && this.current !== undefined && this.indexGeneration === this.changes),
+      debounce,
+    );
+    // In the background not while the index builds (they would only compete for the CPU); for a
+    // waiting preview or apply at once, since it reads only the files.
+    this.probes = new Lazy((pause) => probeIndex(this.co, { pause }), host("probes", (urgent) => urgent || !this.building), debounce);
+  }
+
+  /** A change of the checkout was seen. */
+  private bump(): void {
+    this.changes++;
+    this.lastChange = Date.now();
+    this.report.changed();
+    this.probes.changed();
   }
 
   /** Starts the first index build and, with `watch`, the watcher. */
@@ -93,6 +113,8 @@ export class CheckoutState {
 
   close(): void {
     this.closed = true;
+    this.report.close();
+    this.probes.close();
     for (const { w } of this.watchers.values()) w.close();
     this.watchers.clear();
     clearTimeout(this.timer);
@@ -106,7 +128,7 @@ export class CheckoutState {
    */
   noteWritten(files: RelPath[]): void {
     if (this.closed || files.length === 0) return;
-    this.changes++;
+    this.bump();
     const at = Date.now();
     for (const rel of files) this.own.set(rel, { sig: this.signature(rel), at });
     this.emit({ type: "changed", files: [...files].sort() });
@@ -151,21 +173,6 @@ export class CheckoutState {
     return this.changes;
   }
 
-  /** The latest complete analysis (possibly of an earlier generation), if any. */
-  latestAnalysis(): Analysis | undefined {
-    return this.analysis;
-  }
-
-  /** The analysis, only when it was computed at the current generation. */
-  currentAnalysis(): Analysis | undefined {
-    return this.analysis !== undefined && this.analysis.generation === this.changes ? this.analysis : undefined;
-  }
-
-  /** True while the index or the analysis is being (re)built; failed: the last analysis failed. */
-  analysisStatus(): { running: boolean; failed: boolean } {
-    return { running: this.building || this.analysing, failed: this.analysisFailed };
-  }
-
   /** Sends an event to every subscriber (e.g. the result of a refactoring's server check). */
   publish(e: EventDto): void {
     if (!this.closed) this.emit(e);
@@ -192,50 +199,8 @@ export class CheckoutState {
     // After a failure the next change rebuilds again (flush → rebuild).
     this.progress = { ...this.progress, state: ok ? "ready" : "failed" };
     this.emitProgress();
-    if (ok && this.opts.analyse === true) void this.analyse();
-  }
-
-  /** Computes the analysis again; during a run, marks it dirty so exactly one more run follows. */
-  private async analyse(): Promise<void> {
-    if (this.analysing) {
-      this.analysisDirty = true;
-      return;
-    }
-    this.analysing = true;
-    try {
-      do {
-        this.analysisDirty = false;
-        await this.analyseOnce();
-      } while (this.analysisDirty && !this.closed);
-    } finally {
-      this.analysing = false;
-    }
-  }
-
-  private async analyseOnce(): Promise<void> {
-    const index = this.current;
-    if (index === undefined || this.closed) return;
-    const generation = this.changes;
-    const pause = async () => {
-      if (this.closed) throw new Closed();
-      await this.pause();
-      if (this.closed) throw new Closed();
-      // A newer index build follows a change, and starts the analysis again when it is done.
-      if (this.changes !== generation) throw new Superseded();
-    };
-    try {
-      const report = await analyseDuplication(this.co, index.usage, { pause });
-      const probes = await probeIndex(this.co, { pause });
-      if (this.closed || this.changes !== generation) return;
-      this.analysis = { report, probes, generation };
-      this.analysisFailed = false;
-      this.emit({ type: "analysis", state: "ready", generation });
-    } catch (err) {
-      if (err instanceof Closed || err instanceof Superseded) return;
-      this.analysisFailed = true;
-      this.log(err);
-      this.emit({ type: "analysis", state: "failed", generation });
-    }
+    this.report.kick();
+    this.probes.kick();
   }
 
   /** One build; false when it failed (logged). */
@@ -243,6 +208,7 @@ export class CheckoutState {
     const { builtAt } = this.progress;
     this.progress = { state: "building", done: 0, total: 0, ...(builtAt !== undefined ? { builtAt } : {}) };
     this.emitProgress();
+    const generation = this.changes;
     try {
       const index = await buildCheckoutIndex(this.co, {
         pause: async () => {
@@ -257,6 +223,7 @@ export class CheckoutState {
       });
       if (this.closed) return false;
       this.current = index;
+      this.indexGeneration = generation;
       this.progress = { ...this.progress, builtAt: new Date().toISOString() };
       return true;
     } catch (err) {
@@ -388,7 +355,7 @@ export class CheckoutState {
     if (this.closed || isTempName(rel)) return;
     // The watcher's report of an own write, the file still as the API left it, is no new change.
     const o = this.own.get(rel);
-    if (o === undefined || this.signature(rel) !== o.sig) this.changes++;
+    if (o === undefined || this.signature(rel) !== o.sig) this.bump();
     const now = Date.now();
     if (this.pending.size === 0) this.firstPendingAt = now;
     this.pending.add(rel);

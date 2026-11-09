@@ -42,8 +42,8 @@ export interface AppOptions {
   gh?: string;
   /** refactoring plan store and server check timings (tests) */
   refactor?: RefactorOptions;
-  /** compute the duplication report and probe index after each index build (default true) */
-  analyse?: boolean;
+  /** how long after the last change a background analysis waits (default 10 s; state.ts) */
+  analysisDebounceMs?: number;
 }
 
 export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstance; state: CheckoutState; git: GitService }> {
@@ -65,7 +65,7 @@ export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstanc
 
   const state = new CheckoutState(co, {
     watch: opts.watch ?? true,
-    analyse: opts.analyse ?? true,
+    ...(opts.analysisDebounceMs !== undefined ? { analysisDebounceMs: opts.analysisDebounceMs } : {}),
     log,
     ...(opts.pause !== undefined ? { pause: opts.pause } : {}),
     ...(opts.debounceMs !== undefined ? { debounceMs: opts.debounceMs } : {}),

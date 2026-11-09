@@ -36,8 +36,11 @@ export interface StatusDto { checkout: string; roots: RootKind[]; index: { state
   smartmet: SmartmetStatusDto }
 export type EventDto = { type: "changed"; files: RelPath[] } | { type: "index"; state: IndexState; done: number; total: number; builtAt?: string }
   | { type: "smartmet"; status: SmartmetStatusDto } | { type: "git"; status: GitStatusDto }
-  /** the duplication report (GET /api/duplicates) and suggestions were computed again (or failed) */
-  | { type: "analysis"; state: "ready" | "failed"; generation: number }
+  /**
+   * the duplication report (GET /api/duplicates, /api/suggestions) or the probe index (refactoring
+   * proofs) was computed again, or failed; both are computed lazily, when asked after a change
+   */
+  | { type: "analysis"; what: "report" | "probes"; state: "ready" | "failed"; generation: number }
   | RefactorCheckEvent;
 
 /**
@@ -306,7 +309,12 @@ export type SuggestionDto =
   | { kind: "use-include"; message: string; savingLines: number; target: { path: JsonPath; include: RelPath; name: string }; refactor: RefactorRequest }
   | { kind: "variant-of"; message: string; savingLines: number; target: { product: RelPath; group: RelPath[]; differing: JsonPath[] }; refactor: RefactorRequest };
 /** GET /api/suggestions?product=<rel>: the §8.2 suggestions for one product, largest saving first. */
-export interface SuggestionsDto { suggestions: SuggestionDto[]; indexing: boolean; updating?: true; failed?: true }
+/**
+ * Never waits for the analysis: after a change the previous report's suggestions come with `stale: true`
+ * (and `indexing` while a new one is made, asked for by this request); an `analysis` event (what "report")
+ * says when to fetch again.
+ */
+export interface SuggestionsDto { suggestions: SuggestionDto[]; indexing: boolean; updating?: true; stale?: true; failed?: true }
 
 /**
  * GET /api/duplicates: the ranked duplication report (§8.1). Each list is sorted by savingLines; `ranked`
@@ -316,13 +324,18 @@ export interface SuggestionsDto { suggestions: SuggestionDto[]; indexing: boolea
  * with `existingInclude`, use-include at each occurrence.
  */
 export interface DuplicatesDto {
-  indexing: boolean; updating?: true; failed?: true;
+  indexing: boolean; updating?: true; stale?: true; failed?: true;
   files: { files: RelPath[]; bytes: number; keep: RelPath; reason: string; savingLines: number; savingBytes: number; refactor: RefactorRequest }[];
   blocks: { hash: string; text: string; lines: number; occurrences: { file: RelPath; path: JsonPath }[]; existingInclude?: RelPath; savingLines: number; savingBytes: number }[];
   variants: { products: RelPath[]; differing: { path: JsonPath; values: Record<RelPath, JsonValue> }[]; addsQids: number; blockers: string[]; savingLines: number; savingBytes: number; refactor?: RefactorRequest }[];
   ranked: { kind: "files" | "block" | "variants"; index: number; savingLines: number; savingBytes: number }[];
 }
 
+/**
+ * 503 from /api/refactor/preview and /apply: the probe index of the current state of the checkout (needed by
+ * the proof) is still being made after a change (waited up to 25 s); retry.
+ */
+export interface AnalysisUpdatingDto { error: "analysis-updating"; reason: string }
 /** 422 from /api/refactor/preview: the refactoring cannot be planned (or would write outside the roots). */
 export interface RefactorRefusedDto { error: "refused"; reason: string }
 /** 409 from /api/refactor/apply: re-planning now gives a different plan (or none). */
@@ -336,7 +349,8 @@ export interface ProofDto { ok: boolean; checked: number; differences: ProofDiff
 
 /**
  * POST /api/refactor/preview (body RefactorRequest) → 200 RefactorPreviewDto, or 422 { error: "refused", reason }
- * when the refactoring cannot be planned. The plan is kept on the server for 10 minutes (at most 20 plans).
+ * when the refactoring cannot be planned (or would create a file in a missing or symlinked directory), or 503
+ * AnalysisUpdatingDto. The plan is kept on the server for 10 minutes (at most 20 plans).
  * diff: every file the plan writes; old absent = created, new absent = deleted. baseHashes: the SHA-256 of each
  * file now ("" = must not exist).
  */
@@ -362,8 +376,15 @@ export interface RefactorApplyResponse extends EditResponse { serverCheck: Serve
  */
 export interface RefactorCheckEvent {
   type: "refactor-check"; planId: string; ok: boolean;
-  /** layers compared (WMS layers and variants, dali products) */
+  /** layers whose stage-4 cnf was compared (WMS layers and variants, dali products) */
   checked: number;
+  /** affected layers (before and after); truncated: the cnf of some was not compared (at most 40 are) */
+  total: number; truncated: boolean;
+  /** changed: the capabilities changed and were compared after one more poll; settled: unchanged after the
+   * 30 s cache and a rescan (45 s); timeout: 90 s passed */
+  waited: "changed" | "settled" | "timeout";
+  /** e.g. the checkout changed (another edit) during the check */
+  note?: string;
   differences: { layer: string; what: "name" | "title" | "abstract" | "stage4"; detail: string }[];
   error?: string;
 }

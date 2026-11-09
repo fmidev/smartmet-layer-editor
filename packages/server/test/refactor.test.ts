@@ -57,7 +57,7 @@ afterEach(async () => {
   for (const u of upstreams.splice(0)) await u.close();
 });
 
-async function setup(o: { smartmet?: SmartmetManager; refactor?: RefactorOptions; pause?: () => Promise<void> } = {}): Promise<Ctx> {
+async function setup(o: { smartmet?: SmartmetManager; refactor?: RefactorOptions; pause?: () => Promise<void>; debounceMs?: number } = {}): Promise<Ctx> {
   const fx = writeFixture();
   fx.write(MAP, pretty(SHARED));
   fx.write(A, pretty(product("A", "ecmwf")));
@@ -75,6 +75,7 @@ async function setup(o: { smartmet?: SmartmetManager; refactor?: RefactorOptions
     ...(o.smartmet !== undefined ? { smartmet: o.smartmet } : {}),
     ...(o.refactor !== undefined ? { refactor: o.refactor } : {}),
     ...(o.pause !== undefined ? { pause: o.pause } : {}),
+    analysisDebounceMs: o.debounceMs ?? 0,
   });
   await app.listen({ host: "127.0.0.1", port: 0 });
   port = (app.server.address() as AddressInfo).port;
@@ -115,7 +116,7 @@ async function until<T>(f: () => Promise<T | undefined>, ms = 10_000): Promise<T
 const analysed = (c: Ctx) =>
   until(async () => {
     const r = await c.get("/api/duplicates");
-    return r.body.indexing === false && c.state.currentAnalysis() !== undefined ? (r.body as DuplicatesDto) : undefined;
+    return r.body.indexing === false && r.body.stale === undefined && c.state.report.current() !== undefined ? (r.body as DuplicatesDto) : undefined;
   });
 
 const snapshot = (c: Ctx) => {
@@ -151,18 +152,48 @@ describe("suggestions and report", () => {
     expect(block?.occurrences.map((o) => o.file)).toEqual(expect.arrayContaining([A, B, C]));
     expect(report.ranked.length).toBe(report.files.length + report.blocks.length + report.variants.length);
 
-    // after a write the previous report is served, marked updating
+    // after a write the previous report is served, marked updating and stale; so are suggestions
     let hold!: () => void;
     gate = new Promise<void>((r) => (hold = r));
     fs.writeFileSync(path.join(c.fx.conf, C), pretty(product("C2", "gfs")));
     c.state.noteWritten([C]);
     const during = await c.get("/api/duplicates");
-    expect(during.body).toMatchObject({ indexing: true, updating: true });
+    expect(during.body).toMatchObject({ indexing: true, updating: true, stale: true });
     expect(during.body.files).toEqual(report.files);
-    expect(c.state.currentAnalysis()).toBeUndefined(); // never used stale
+    const sug = await c.get(`/api/suggestions?product=${encodeURIComponent(A)}`);
+    expect(sug.body).toMatchObject({ indexing: true, stale: true });
+    expect(sug.body.suggestions.length).toBeGreaterThan(0);
+    expect(c.state.report.current()).toBeUndefined(); // never used stale
+    expect(c.state.probes.current()).toBeUndefined();
     gate = Promise.resolve();
     hold();
     await analysed(c);
+  });
+
+  it("analysis is lazy and debounced", async () => {
+    const c = await setup({ debounceMs: 400 });
+    await until(async () => (c.state.status().state === "ready" ? true : undefined));
+    await new Promise((r) => setTimeout(r, 100));
+    // nothing asked: nothing computed
+    expect(c.events.filter((e) => e.type === "analysis")).toEqual([]);
+    expect(c.state.report.latest()).toBeUndefined();
+    // the first request computes at once (no change seen yet)
+    await analysed(c);
+    expect(c.events.filter((e) => e.type === "analysis")).toEqual([{ type: "analysis", what: "report", state: "ready", generation: 0 }]);
+    // a change, then a request: the report is made 400 ms after the change, not before
+    fs.writeFileSync(path.join(c.fx.conf, C), pretty(product("C2", "gfs")));
+    const changedAt = Date.now();
+    c.state.noteWritten([C]);
+    c.events.length = 0;
+    expect((await c.get("/api/duplicates")).body).toMatchObject({ indexing: true, stale: true });
+    await analysed(c);
+    const done = Date.now();
+    expect(done - changedAt).toBeGreaterThanOrEqual(400);
+    // a change nobody asks about is not analysed
+    c.events.length = 0;
+    c.state.noteWritten([C]);
+    await new Promise((r) => setTimeout(r, 700));
+    expect(c.events.filter((e) => e.type === "analysis")).toEqual([]);
   });
 
   it("suggestions of a product carry their refactoring", async () => {
@@ -287,6 +318,70 @@ describe("preview and apply", () => {
     expect((await c.post("/api/refactor/apply", {})).status).toBe(400);
   });
 
+  it("stale plan: the same files would now be changed differently", async () => {
+    const c = await setup();
+    await analysed(c);
+    const keep = `${FMI}/layers/isobands/t.json`;
+    const copy = `${FMI}/layers/isobands/t-copy.json`;
+    const p = (await c.post("/api/refactor/preview", { kind: "consolidate", args: { files: [copy, keep], keep } })).body as RefactorPreviewDto;
+    expect(p.proof.ok).toBe(true);
+    expect(p.diff.map((d) => d.file)).toEqual([copy]);
+    // a new product starts using the copy: the base hashes still match, the plan does not
+    const user = `${FMI}/products/uses-copy.json`;
+    fs.writeFileSync(path.join(c.fx.conf, user), pretty({ title: "U", views: [{ layers: ["json:isobands/t-copy.json"] }] }));
+    c.state.noteWritten([user]);
+    const r = await c.post("/api/refactor/apply", { planId: p.planId });
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ error: "stale" });
+    expect(c.read(copy)).toBeDefined();
+  });
+
+  it("preview with a stale index waits for the analysis; apply after it", async () => {
+    const c = await setup();
+    await analysed(c);
+    // a change just before the preview: the preview waits for the new probe index
+    const gen = c.state.generation();
+    c.state.noteWritten([C]);
+    expect(c.state.probes.current()).toBeUndefined();
+    const p = await c.post("/api/refactor/preview", { kind: "use-include", args: { product: A, path: ["views", 0, "layers", 1], include: MAP } });
+    expect(p.status).toBe(200);
+    expect(c.state.generation()).toBe(gen + 1);
+    expect(c.events.some((e) => e.type === "analysis" && e.what === "probes" && e.generation === gen + 1)).toBe(true);
+    // another change before the apply: apply waits too
+    c.state.noteWritten([B]);
+    const r = await c.post("/api/refactor/apply", { planId: p.body.planId });
+    expect(r.status).toBe(200);
+    expect(c.read(A)).toContain("json:map.json");
+  });
+
+  it("503 while the analysis cannot finish in time", async () => {
+    let gate: Promise<void> = Promise.resolve();
+    let release!: () => void;
+    const c = await setup({ pause: () => gate, refactor: { analysisWaitMs: 100 } });
+    await analysed(c);
+    gate = new Promise<void>((r) => (release = r));
+    c.state.noteWritten([C]);
+    const p = await c.post("/api/refactor/preview", { kind: "use-include", args: { product: A, path: ["views", 0, "layers", 1], include: MAP } });
+    expect(p.status).toBe(503);
+    expect(p.body.error).toBe("analysis-updating");
+    gate = Promise.resolve();
+    release();
+  });
+
+  it("preview refuses a create in a missing or symlinked directory", async () => {
+    const c = await setup();
+    await analysed(c);
+    const occurrences = [A, B].map((file) => ({ file, path: ["views", 0, "layers", 1] }));
+    const missing = await c.post("/api/refactor/preview", { kind: "extract-include", args: { occurrences, newFile: `${FMI}/layers/nodir/x.json` } });
+    expect(missing.status).toBe(422);
+    expect(missing.body.reason).toMatch(/directory/);
+    fs.symlinkSync(path.join(c.fx.conf, `${FMI}/layers/isobands`), path.join(c.fx.conf, `${FMI}/layers/linked`));
+    c.state.noteWritten([`${FMI}/layers/linked`]);
+    const linked = await c.post("/api/refactor/preview", { kind: "extract-include", args: { occurrences, newFile: `${FMI}/layers/linked/x.json` } });
+    expect(linked.status).toBe(422);
+    expect(linked.body.reason).toMatch(/symbolic link|directory/);
+  });
+
   it("apply refused when proof fails", async () => {
     const c = await setup();
     await analysed(c);
@@ -349,21 +444,27 @@ describe("writer: whole-file batches", () => {
         ],
       }));
       expect(bad.status).toBe(400);
+      const iso = "wms/customers/fmi/layers/isobands/t.json";
+      const isoBytes = fs.readFileSync(path.join(fx.conf, iso));
       const ok = await ed.writeFiles(() => ({
         label: "batch",
         files: [
           { file: css, baseHash: sha256(cssBytes), after: undefined },
           { file: "wms/customers/fmi/layers/new.json", baseHash: "", after: new TextEncoder().encode("{}\n") },
+          { file: iso, baseHash: sha256(isoBytes), after: new TextEncoder().encode("{ }\n") },
         ],
       }));
       expect(ok.status).toBe(200);
       expect(fs.existsSync(path.join(fx.conf, css))).toBe(false);
-      expect(written).toEqual([[css, "wms/customers/fmi/layers/new.json"]]);
+      expect(fs.readFileSync(path.join(fx.conf, iso), "utf8")).toBe("{ }\n");
+      expect(written).toEqual([[css, "wms/customers/fmi/layers/new.json", iso]]);
+      expect(ed.history.dto().undo[0]).toMatchObject({ label: "batch", files: [css, "wms/customers/fmi/layers/new.json", iso] });
       const undo = await ed.undo({});
       expect(undo.status).toBe(200);
       expect(fs.readFileSync(path.join(fx.conf, css))).toEqual(cssBytes);
       expect(fs.statSync(path.join(fx.conf, css)).mode & 0o7777).toBe(mode);
       expect(fs.existsSync(path.join(fx.conf, "wms/customers/fmi/layers/new.json"))).toBe(false);
+      expect(fs.readFileSync(path.join(fx.conf, iso))).toEqual(isoBytes);
       // creating over an existing file is a conflict
       expect((await ed.writeFiles(() => ({ label: "c", files: [{ file: css, baseHash: "", after: new Uint8Array() }] }))).status).toBe(409);
     } finally {
@@ -420,7 +521,9 @@ describe("server check", () => {
     expect(r.status).toBe(200);
     expect(r.body.serverCheck).toEqual({ status: "pending" });
     const ok = await checkEvent(c, p.planId);
-    expect(ok).toMatchObject({ ok: true, differences: [] });
+    expect(ok).toMatchObject({ ok: true, differences: [], truncated: false, waited: "settled" });
+    expect(ok.total).toBeGreaterThanOrEqual(1);
+    expect(ok.note).toBeUndefined();
     expect(ok.checked).toBeGreaterThanOrEqual(1);
     expect(ok.error).toBeUndefined();
 
@@ -433,10 +536,50 @@ describe("server check", () => {
     s.cnf.set("fmi:r:b", { title: "Changed" });
     const bad = await checkEvent(c, q.planId);
     expect(bad.ok).toBe(false);
+    expect(bad.waited).toBe("changed");
     expect(bad.differences).toEqual([
       { layer: "fmi:r:b", what: "title", detail: '"B" → "Changed"' },
       { layer: "fmi:r:b", what: "stage4", detail: 'title: "B" → "Changed"' },
     ]);
+  });
+
+  it("server check of a merge into variants", async () => {
+    const s = await fakeServer();
+    for (const n of ["a", "b", "c"]) {
+      s.titles.set(`fmi:r:${n}`, n.toUpperCase());
+      s.cnf.set(`fmi:r:${n}`, { title: n.toUpperCase() });
+    }
+    const c = await setup({ smartmet: s.smartmet, refactor: { pollMs: 30, settleMs: 150, maxWaitMs: 2000, timeoutMs: 2000, maxCnfLayers: 2 } });
+    await analysed(c);
+    const p = (await c.post("/api/refactor/preview", { kind: "merge-variants", args: { products: [A, B, C] } })).body as RefactorPreviewDto;
+    expect(p.proof.ok).toBe(true);
+    const r = await c.post("/api/refactor/apply", { planId: p.planId });
+    expect(r.body.serverCheck).toEqual({ status: "pending" });
+    // the layers now come from the new file's variants: same names, same output
+    const e = await checkEvent(c, p.planId);
+    expect(e).toMatchObject({ ok: true, differences: [], total: 3, truncated: true, checked: 2 });
+  });
+
+  it("server check notes another change during the check, and skips a failed proof", async () => {
+    const s = await fakeServer();
+    for (const n of ["a", "b", "c", "n1", "n2"]) {
+      const sub = n.startsWith("n") ? "n" : "r";
+      s.titles.set(`fmi:${sub}:${n}`, n.toUpperCase());
+      s.cnf.set(`fmi:${sub}:${n}`, { title: n.toUpperCase() });
+    }
+    const c = await setup({ smartmet: s.smartmet, refactor: { pollMs: 30, settleMs: 300, maxWaitMs: 2000, timeoutMs: 2000 } });
+    await analysed(c);
+    const p = (await c.post("/api/refactor/preview", { kind: "use-include", args: { product: A, path: ["views", 0, "layers", 1], include: MAP } })).body as RefactorPreviewDto;
+    expect((await c.post("/api/refactor/apply", { planId: p.planId })).body.serverCheck).toEqual({ status: "pending" });
+    c.state.noteWritten([C]);
+    expect((await checkEvent(c, p.planId)).note).toMatch(/changed during the check/);
+
+    const caps = s.caps();
+    const f = (await c.post("/api/refactor/preview", { kind: "merge-variants", args: { products: [N1, N2] } })).body as RefactorPreviewDto;
+    expect(f.proof.ok).toBe(false);
+    const r = await c.post("/api/refactor/apply", { planId: f.planId });
+    expect(r.status).toBe(422);
+    expect(s.caps()).toBe(caps); // no snapshot for an apply that is refused anyway
   });
 
   it("server check is skipped when the server cannot be read", async () => {
