@@ -170,6 +170,33 @@ describe("duplication analysis", () => {
     expect(findVariantGroups(wms, 2).every((x) => x.products.length < 4)).toBe(true);
   });
 
+  it("variant groups: no untitled products, qid-needing and blocked groups ranked last with reasons (R9)", () => {
+    const layer = (producer: string, extra: object = {}) => ({ layer_type: "isoband", producer, parameter: "T", ...extra });
+    const prod = (title: string | undefined, l: object, extra: object = {}) => ({ ...(title !== undefined ? { title } : {}), views: [{ layers: [l] }], ...extra });
+    const { fs } = fixture({
+      // a qid on the layer: mergeable
+      "wms/customers/c/products/ok/a1.json": prod("A1", layer("e", { qid: "t" })),
+      "wms/customers/c/products/ok/a2.json": prod("A2", layer("h", { qid: "t" })),
+      // no qid: a merge adds one
+      "wms/customers/c/products/qid/b1.json": prod("B1", layer("e"), { x: 1 }),
+      "wms/customers/c/products/qid/b2.json": prod("B2", layer("h"), { x: 1 }),
+      // a difference inside a top-level array of arrays: blocked
+      "wms/customers/c/products/blocked/c1.json": prod("C1", layer("e"), { s: [["a"]] }),
+      "wms/customers/c/products/blocked/c2.json": prod("C2", layer("e"), { s: [["b"]] }),
+      // no title: never a candidate
+      "wms/customers/c/products/legend/d1.json": prod(undefined, layer("e"), { y: 1 }),
+      "wms/customers/c/products/legend/d2.json": prod(undefined, layer("h"), { y: 1 }),
+    });
+    const co = openCheckout(fs, "/conf");
+    const groups = findVariantGroups(readProducts(co, listProducts(co, "wms")));
+    expect(groups.map((g) => [g.products.map((f) => f.split("/").pop()), g.addsQids, g.blockers.length])).toEqual([
+      [["a1.json", "a2.json"], 0, 0],
+      [["b1.json", "b2.json"], 1, 0],
+      [["c1.json", "c2.json"], 0, 1],
+    ]);
+    expect(groups[2].blockers[0]).toMatch(/top-level array/);
+  });
+
   it("products with variants skipped", () => {
     const co = dupFixture();
     const groups = findVariantGroups(readProducts(co, listProducts(co, "wms")), 20);

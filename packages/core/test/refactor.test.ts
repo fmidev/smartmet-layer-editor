@@ -16,7 +16,7 @@ import {
   type PlanResult,
   type RefactorPlan,
 } from "../src/refactor/actions.js";
-import { overlayFs, planFiles, proveEquivalent } from "../src/refactor/proof.js";
+import { overlayFs, planFiles, probeIndex, proveEquivalent } from "../src/refactor/proof.js";
 
 const C = "/conf";
 const FMI = `${C}/wms/customers/fmi`;
@@ -164,7 +164,7 @@ describe("planExtractInclude", () => {
 });
 
 describe("planConsolidate", () => {
-  it("consolidate prefers resources and repoints", () => {
+  it("consolidate prefers resources and repoints", async () => {
     const co = base({
       "wms/customers/fmi/layers/iso/temp-copy.json": ISO,
       "wms/customers/other/layers/iso/temp.json": ISO,
@@ -181,6 +181,7 @@ describe("planConsolidate", () => {
     const iso = groups.find((g) => g.files.some((f) => f.endsWith("iso/temp.json")))!;
     expect(iso.keep).toBe(`${C}/wms/resources/layers/iso/temp.json`);
     const plan = must(planConsolidate(co, iso));
+    expect(must(planConsolidate(co, iso, { probes: await probeIndex(co) }))).toEqual(plan);
     expect(plan.kind).toBe("consolidate");
     expect([...plan.deletes].sort()).toEqual(
       [`${FMI}/layers/iso/temp-copy.json`, `${FMI}/layers/iso/temp.json`, `${C}/wms/customers/other/layers/iso/temp.json`].sort(),
@@ -278,14 +279,28 @@ describe("planMergeIntoVariants", () => {
   });
 
   it("merge refused for array difference", () => {
-    // a difference in a top-level array: no layer object to address it from
+    // a difference inside a top-level array of arrays: no layer object to address it from
     const co = base({
-      "wms/customers/fmi/products/temp/s1.json": wmsProduct("S1", "e", "T", { styles: ["a", "b"] }),
-      "wms/customers/fmi/products/temp/s2.json": wmsProduct("S2", "e", "T", { styles: ["a", "c"] }),
+      "wms/customers/fmi/products/temp/s1.json": wmsProduct("S1", "e", "T", { styles: [["a", "b"]] }),
+      "wms/customers/fmi/products/temp/s2.json": wmsProduct("S2", "e", "T", { styles: [["a", "c"]] }),
     });
     const r = planMergeIntoVariants(co, group(co, ["s1", "s2"]));
     expect(r.ok).toBe(false);
     expect(!r.ok && r.reason).toMatch(/array/);
+  });
+
+  it("overrides a top-level array of scalars whole (R7)", () => {
+    const co = base({
+      "wms/customers/fmi/products/temp/k1.json": wmsProduct("K1", "e", "T", { keyword: ["fmi", "temperature"] }),
+      "wms/customers/fmi/products/temp/k2.json": wmsProduct("K2", "e", "T", { keyword: ["fmi", "dewpoint"] }),
+    });
+    const plan = must(planMergeIntoVariants(co, group(co, ["k1", "k2"])));
+    const merged = JSON.parse(plan.creates[0].text);
+    expect(merged.variants.map((v: Record<string, unknown>) => v.keyword)).toEqual([
+      ["fmi", "temperature"],
+      ["fmi", "dewpoint"],
+    ]);
+    expect(proveEquivalent(co, plan)).toMatchObject({ ok: true, checked: 2 });
   });
 
   it("refuses products of other customers, other roots or with variants", () => {
@@ -382,5 +397,80 @@ describe("proveEquivalent", () => {
     expect(o.list("/r/a")).toEqual([{ name: "y.json", isDir: false }]);
     expect(new TextDecoder().decode(o.readBytes!("/r/b.json"))).toBe("4");
     expect(fs.readText("/r/b.json")).toBe("3");
+  });
+
+  // Review regressions: the proof derives the products to resolve from the change, not from the
+  // planner's `affected`.
+  const prod = (t: string, projection: unknown = { crs: "EPSG:3067", xsize: 10, ysize: 10, bbox: [0, 0, 1, 1] }) => ({
+    title: t,
+    projection,
+    views: [{ layers: ["json:shared.json"] }],
+  });
+
+  it("consolidate keeps a shared include's target for other customers (C1)", async () => {
+    const { fs } = fixture({
+      "wms/resources/layers/shared.json": { layer_type: "map", map: "json:x.json" },
+      "wms/customers/a/layers/x.json": { lines: true },
+      "wms/resources/layers/y.json": { lines: true },
+      "wms/customers/b/layers/x.json": { lines: false },
+      "wms/customers/a/products/pa.json": prod("A"),
+      "wms/customers/b/products/pb.json": prod("B"),
+    });
+    const co = openCheckout(fs, C);
+    const pa = `${C}/wms/customers/a/products/pa.json`;
+    const pb = `${C}/wms/customers/b/products/pb.json`;
+    const r = planConsolidate(co, { files: [`${C}/wms/customers/a/layers/x.json`, `${C}/wms/resources/layers/y.json`], keep: `${C}/wms/resources/layers/y.json` });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.reason).toMatch(/keeps its target/);
+    // the repointing a planner trusting its own `affected` would make: the proof finds pb
+    const bad: RefactorPlan = {
+      kind: "consolidate",
+      title: "bad",
+      edits: [{ file: `${C}/wms/resources/layers/shared.json`, json: [{ op: "set", path: ["map"], value: "json:y.json" }] }],
+      creates: [],
+      deletes: [`${C}/wms/customers/a/layers/x.json`],
+      affected: [pa],
+    };
+    const probes = await probeIndex(co);
+    expect(planConsolidate(co, { files: [`${C}/wms/customers/a/layers/x.json`, `${C}/wms/resources/layers/y.json`], keep: `${C}/wms/resources/layers/y.json` }, { probes }).ok).toBe(false);
+    expect(probes.productsProbing([`${C}/wms/resources/layers/shared.json`])).toEqual([pa, pb]);
+    for (const proof of [proveEquivalent(co, bad), proveEquivalent(co, bad, { probes })]) {
+      expect(proof.ok).toBe(false);
+      expect(proof.checked).toBe(2);
+      expect(proof.differences.map((d) => [d.product, d.what])).toEqual([[pb, "stage4"]]);
+    }
+  });
+
+  it("a created include that shadows another product's include is refused and fails the proof (C2)", async () => {
+    const { fs } = fixture({
+      "wms/resources/layers/shared.json": { layer_type: "map", map: { lines: true } },
+      "wms/resources/layers/proj.json": { crs: "EPSG:4326", xsize: 5, ysize: 5, bbox: [0, 0, 2, 2] },
+      "wms/customers/a/products/p1.json": prod("1"),
+      "wms/customers/a/products/p2.json": prod("2"),
+      "wms/customers/a/products/p3.json": prod("3", "json:proj.json"),
+      "wms/customers/b/products/q.json": prod("Q"),
+    });
+    const co = openCheckout(fs, C);
+    const occ = ["p1", "p2"].map((n) => ({ file: `${C}/wms/customers/a/products/${n}.json`, path: ["projection"] }));
+    const r = planExtractInclude(co, occ, `${C}/wms/customers/a/layers/proj.json`);
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.reason).toMatch(/shadow/);
+    const p3 = `${C}/wms/customers/a/products/p3.json`;
+    const ok = must(planExtractInclude(co, occ, `${C}/wms/customers/a/layers/proj-3067.json`));
+    const bad: RefactorPlan = {
+      ...ok,
+      creates: [{ ...ok.creates[0], file: `${C}/wms/customers/a/layers/proj.json` }],
+      edits: ok.edits.map((e) => ({ ...e, json: e.json!.map((j) => ({ ...j, value: "json:proj.json" })) })),
+    };
+    const probes = await probeIndex(co);
+    // p3 probed customers/a/layers/proj.json (missing) before finding resources/layers/proj.json
+    const touched = probes.productsProbing([`${C}/wms/customers/a/layers/proj.json`]);
+    expect(touched).toContain(p3);
+    expect(touched).not.toContain(`${C}/wms/customers/b/products/q.json`);
+    const proof = proveEquivalent(co, bad, { probes });
+    expect(proof.differences.map((d) => [d.product, d.what])).toEqual([[p3, "stage4"]]);
+    expect(proveEquivalent(co, ok, { probes })).toMatchObject({ ok: true, checked: 2 });
+    // without the index every product of the root is resolved
+    expect(proveEquivalent(co, ok)).toMatchObject({ ok: true, checked: 4 });
   });
 });

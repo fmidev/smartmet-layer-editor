@@ -96,12 +96,16 @@ export {
 } from "./refactor/duplicates.js";
 
 // Refactoring planners and the equivalence proof (spec §8.3–8.4)
+export { chooseVariantKey, type KeyChoice, type KeyContext } from "./refactor/variant-keys.js";
 export { planConsolidate, planExtractInclude, planMergeIntoVariants, planUseInclude, type PlanResult } from "./refactor/actions.js";
 export {
   overlayFs,
   planFiles,
+  probeIndex,
+  probingFs,
   productRefOf,
   proveEquivalent,
+  type ProbeIndex,
   type ProofDifference,
   type ProofResult,
   type RefactorKind,

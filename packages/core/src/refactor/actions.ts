@@ -9,41 +9,25 @@ import { suggestQid } from "../edit/layers.js";
 import type { FileEdits } from "../edit/scale-ops.js";
 import { resolveFilePath, resolveJsonInclude } from "../resolve/lookup.js";
 import { toJson } from "../resolve/rnode.js";
-import { asciiLower } from "../resolve/substitute.js";
-import { layersDir, listProducts, looksValidFilename, rootDir, type Checkout, type ProductRef, type RootKind } from "../tree/tree.js";
+import { asciiLower, collectQids } from "../resolve/substitute.js";
+import { bytesEqual, canonical, isObj, showPath, valueAt, type Obj } from "./common.js";
+import { chooseVariantKey, qidCounts, type KeyContext } from "./variant-keys.js";
+import { loadJsonFile } from "../resolve/preprocess.js";
+import type { RNode } from "../resolve/rnode.js";
+import { layersDir, listCustomers, listProducts, looksValidFilename, rootDir, type Checkout, type ProductRef, type RootKind } from "../tree/tree.js";
 import type { JsonPath, JsonValue } from "../types.js";
 import { compareBytes } from "../util/compare.js";
 import { normPath } from "../util/path.js";
 import { expandWmsLayers } from "../variants/variants.js";
 import type { BlockOccurrence } from "./duplicates.js";
-import { overlayFs, productRefOf, type RefactorKind, type RefactorPlan } from "./proof.js";
+import { overlayFs, productRefOf, type ProbeIndex, type RefactorKind, type RefactorPlan } from "./proof.js";
 
 export type { RefactorKind, RefactorPlan } from "./proof.js";
 export type PlanResult = { ok: true; plan: RefactorPlan } | { ok: false; reason: string };
 
-type Obj = { [k: string]: JsonValue };
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const refuse = (reason: string): PlanResult => ({ ok: false, reason });
 const planned = (kind: RefactorKind, title: string, p: Omit<RefactorPlan, "kind" | "title">): PlanResult => ({ ok: true, plan: { kind, title, ...p } });
 const relTo = (co: Checkout, f: string) => (f.startsWith(co.path + "/") ? f.slice(co.path.length + 1) : f);
-const showPath = (p: JsonPath) => p.map((s, i) => (typeof s === "number" ? `[${s}]` : i === 0 ? s : `.${s}`)).join("") || "(root)";
-
-function canonical(v: JsonValue | undefined): string {
-  if (v === undefined) return "";
-  if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
-  if (isObj(v)) return "{" + Object.keys(v).sort(compareBytes).map((k) => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}";
-  return JSON.stringify(v);
-}
-
-function valueAt(v: JsonValue | undefined, path: JsonPath): JsonValue | undefined {
-  let cur = v;
-  for (const s of path) {
-    if (typeof s === "number") cur = Array.isArray(cur) ? cur[s] : undefined;
-    else cur = isObj(cur) && Object.hasOwn(cur, s) ? cur[s] : undefined;
-    if (cur === undefined) return undefined;
-  }
-  return cur;
-}
 
 interface Doc {
   text: string;
@@ -83,24 +67,54 @@ const jsonResolves = (fs: Fs, co: Checkout, p: ProductRef, name: string, target:
 const cssResolves = (fs: Fs, co: Checkout, p: ProductRef, name: string, target: string) =>
   p.customer !== "" && resolveFilePath(fs, rootDir(co, p.root), p.customer, "/layers/", name).file === normPath(target);
 
+const resolves = (kind: "json" | "css") => (kind === "json" ? jsonResolves : cssResolves);
+
+/** The directories a name of each kind is looked up in, for the product. */
+function lookupDirs(co: Checkout, p: ProductRef, kind: "json" | "css"): string[] {
+  const base = rootDir(co, p.root);
+  const layers = layersDir(co, p.root, p.customer);
+  return kind === "json" ? [layers, base, `${base}/resources/layers`, `${base}/resources`] : [layers, base, `${base}/resources/layers/layers`, `${base}/resources/layers`, `${base}/resources`];
+}
+
+/** `target` is in the product's own customer's layers/ or under its root's resources/. */
+const ownOrShared = (co: Checkout, p: ProductRef, target: string) =>
+  normPath(target).startsWith(layersDir(co, p.root, p.customer) + "/") || normPath(target).startsWith(`${rootDir(co, p.root)}/resources/`);
+
 /**
- * The shortest name that resolves to `target` from every product (on `fs`), verified. As in the
- * duplication analysis, only a file in the product's own customer's layers/ or under its root's
- * resources/ is offered, never another customer's file (reachable by a root-relative name).
+ * The shortest name for `offer` that resolves, on `fs`, to each product's own wanted target
+ * (`offer` for some, an unchanged other file for others of a shared include), verified for every
+ * product. As in the duplication analysis, only a file in the product's own customer's layers/ or
+ * under its root's resources/ is offered, never another customer's file.
  */
-function refName(fs: Fs, co: Checkout, products: ProductRef[], target: string, kind: "json" | "css"): string | undefined {
+function refNameFor(fs: Fs, co: Checkout, wants: { p: ProductRef; target: string }[], offer: string, kind: "json" | "css"): string | undefined {
   const names = new Set<string>();
-  for (const p of products) {
-    const base = rootDir(co, p.root);
-    const layers = layersDir(co, p.root, p.customer);
-    if (!normPath(target).startsWith(layers + "/") && !normPath(target).startsWith(`${base}/resources/`)) return undefined;
-    const dirs = kind === "json" ? [layers, base, `${base}/resources/layers`, `${base}/resources`] : [layers, base, `${base}/resources/layers/layers`, `${base}/resources/layers`, `${base}/resources`];
-    for (const n of candidateNames(normPath(target), dirs)) names.add(n);
+  for (const w of wants) {
+    if (w.target !== offer) continue;
+    if (!ownOrShared(co, w.p, offer)) return undefined;
+    for (const n of candidateNames(normPath(offer), lookupDirs(co, w.p, kind))) names.add(n);
   }
-  const ok = kind === "json" ? jsonResolves : cssResolves;
-  return [...names]
-    .sort((a, b) => a.length - b.length || compareBytes(a, b))
-    .find((n) => products.every((p) => ok(fs, co, p, n, target)));
+  const ok = resolves(kind);
+  return [...names].sort((a, b) => a.length - b.length || compareBytes(a, b)).find((n) => wants.every((w) => ok(fs, co, w.p, n, w.target)));
+}
+
+/** The shortest name that resolves to `target` from every product (on `fs`), verified. */
+const refName = (fs: Fs, co: Checkout, products: ProductRef[], target: string, kind: "json" | "css") =>
+  refNameFor(fs, co, products.map((p) => ({ p, target })), target, kind);
+
+/**
+ * A name by which some product of the root resolved another file before and resolves `file`
+ * once it is created (the new file shadows a lower-priority candidate); undefined when none.
+ */
+function shadows(co: Checkout, after: Fs, root: RootKind, file: string): string | undefined {
+  for (const customer of listCustomers(co, root)) {
+    const p: ProductRef = { root, customer, file: "", name: "" };
+    for (const n of candidateNames(file, lookupDirs(co, p, "json"))) {
+      const layers = layersDir(co, root, customer) + "/";
+      const was = resolveJsonInclude(co.fs, rootDir(co, root), layers, n).file;
+      if (was !== undefined && was !== file && resolveJsonInclude(after, rootDir(co, root), layers, n).file === file) return was;
+    }
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -188,6 +202,8 @@ export function planExtractInclude(co: Checkout, occurrences: BlockOccurrence[],
 
   const text = blockText(docs.get(occ[0].file)!, occ[0].path, value!);
   const after = overlayFs(co.fs, new Map([[file, text]]));
+  const hidden = shadows(co, after, root!, file);
+  if (hidden !== undefined) return refuse(`${relTo(co, file)} would shadow ${relTo(co, hidden)}, which products reach by the same name; choose another name`);
   const edits = new Map<string, JsonEdit[]>();
   for (const o of occ) {
     const name = refName(after, co, [refs.get(o.file)!], file, "json");
@@ -218,29 +234,31 @@ interface Reference {
   path: JsonPath;
   kind: "json" | "css";
   value: string;
-  products: Map<string, ProductRef>;
+  /** every product reaching this string, with the file it resolves to from that product */
+  products: Map<string, { p: ProductRef; target: string }>;
 }
 
 /**
- * Every `json:` string and `css` name, in each product of the root and the files it includes
- * (as the product resolves them), that resolves to one of `targets`. A `css` name is a `css`
- * member, or a variant member whose key ends in `.css`.
+ * Every `json:` string and `css` name that resolves to a file, in each product of the root and the
+ * files it includes (as that product resolves them), with what it resolves to per product. A
+ * `css` name is a `css` member, or a variant member of the product whose key ends in `.css`.
  */
-function referencesTo(co: Checkout, root: RootKind, targets: Set<string>): Reference[] {
+function references(co: Checkout, root: RootKind, only?: Set<string>): Reference[] {
   const out = new Map<string, Reference>();
   const docs = new Map<string, Doc | null>();
   const load = (f: string) => {
     if (!docs.has(f)) docs.set(f, readDoc(co.fs, f) ?? null);
     return docs.get(f) ?? undefined;
   };
-  const record = (p: ProductRef, file: string, path: JsonPath, kind: "json" | "css", value: string) => {
+  const record = (p: ProductRef, file: string, path: JsonPath, kind: "json" | "css", value: string, target: string) => {
     const k = `${file}\0${JSON.stringify(path)}`;
     let r = out.get(k);
     if (r === undefined) out.set(k, (r = { file, path, kind, value, products: new Map() }));
-    r.products.set(p.file, p);
+    r.products.set(p.file, { p, target });
   };
   const base = rootDir(co, root);
   for (const p of listProducts(co, root)) {
+    if (only !== undefined && !only.has(p.file)) continue;
     const layers = layersDir(co, root, p.customer) + "/";
     const walkFile = (file: string, chain: string[]) => {
       const doc = load(file);
@@ -250,7 +268,7 @@ function referencesTo(co: Checkout, root: RootKind, targets: Set<string>): Refer
           if (!v.startsWith("json:")) return;
           const hit = resolveJsonInclude(co.fs, base, layers, v.slice(5)).file;
           if (hit === undefined) return;
-          if (targets.has(hit)) record(p, file, path, "json", v);
+          record(p, file, path, "json", v, hit);
           if (hit.endsWith(".json") && !chain.includes(hit)) walkFile(hit, [...chain, hit]);
         } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, i]));
         else if (isObj(v)) {
@@ -258,7 +276,7 @@ function referencesTo(co: Checkout, root: RootKind, targets: Set<string>): Refer
             const variantKey = file === p.file && path.length === 2 && path[0] === "variants";
             if (typeof x === "string" && x !== "" && (k === "css" || (variantKey && asciiLower(k).endsWith(".css")))) {
               const hit = resolveFilePath(co.fs, base, p.customer, "/layers/", x).file;
-              if (hit !== undefined && targets.has(hit)) record(p, file, [...path, k], "css", x);
+              if (hit !== undefined) record(p, file, [...path, k], "css", x, hit);
             } else walk(x, [...path, k]);
           }
         }
@@ -271,12 +289,31 @@ function referencesTo(co: Checkout, root: RootKind, targets: Set<string>): Refer
 }
 
 /**
- * Keep `group.keep` and delete the other copies (identical bytes, one root, JSON or CSS). Every
- * `json:` string and `css` name that resolves to a deleted copy, from any product that reaches
- * it, is repointed to the kept file with the shortest name that resolves to it from all of those
- * products once the copies are gone (unchanged when its current name already does).
+ * The references reaching a copy from some product, each with every product reaching it. With a
+ * probe index only the products that probe a copy, or a file holding such a reference, are
+ * walked (repeated until no new file turns up); otherwise every product of the root.
  */
-export function planConsolidate(co: Checkout, group: { files: string[]; keep: string }): PlanResult {
+function referencesToCopies(co: Checkout, root: RootKind, gone: Set<string>, probes?: ProbeIndex): Reference[] {
+  const hits = (refs: Reference[]) => refs.filter((r) => [...r.products.values()].some((u) => gone.has(u.target)));
+  if (probes === undefined) return hits(references(co, root));
+  let only = new Set(probes.productsProbing(gone));
+  for (;;) {
+    const found = hits(references(co, root, only));
+    const more = new Set([...only, ...probes.productsProbing(new Set(found.map((r) => r.file)))]);
+    if (more.size === only.size) return found;
+    only = more;
+  }
+}
+
+/**
+ * Keep `group.keep` and delete the other copies (identical bytes, one root, JSON or CSS). Every
+ * `json:` string and `css` name that resolves to a deleted copy from some product is repointed so
+ * that, once the copies are gone, it resolves to the kept file from each product that reached a
+ * copy and to the same file as before from every other product reaching that string (a shared
+ * include is used by several customers); the shortest such name, unchanged when the current one
+ * already does. Refused when there is none. `probes` (probeIndex) only makes it faster.
+ */
+export function planConsolidate(co: Checkout, group: { files: string[]; keep: string }, opts: { probes?: ProbeIndex } = {}): PlanResult {
   const files = [...new Set(group.files.map(normPath))];
   const keep = normPath(group.keep);
   if (files.length < 2 || !files.includes(keep)) return refuse("The group must hold the kept file and at least one copy");
@@ -284,14 +321,13 @@ export function planConsolidate(co: Checkout, group: { files: string[]; keep: st
   if (kind === undefined) return refuse("Only JSON include files or CSS files can be consolidated, not a mix");
   const root = rootOf(co, keep);
   if (root === undefined || files.some((f) => rootOf(co, f) !== root)) return refuse("The files must be in one root");
-  const bytes = (f: string) => {
-    const b = co.fs.readBytes?.(f);
-    if (b !== undefined) return Array.from(b).join(",");
-    return co.fs.readText(f);
-  };
+  const bytes = (f: string) => co.fs.readBytes?.(f) ?? (co.fs.readText(f) === undefined ? undefined : new TextEncoder().encode(co.fs.readText(f)));
   const want = bytes(keep);
   if (want === undefined) return refuse(`${relTo(co, keep)} cannot be read`);
-  for (const f of files) if (bytes(f) !== want) return refuse(`${relTo(co, f)} is not identical to ${relTo(co, keep)}`);
+  for (const f of files) {
+    const b = bytes(f);
+    if (b === undefined || !bytesEqual(b, want)) return refuse(`${relTo(co, f)} is not identical to ${relTo(co, keep)}`);
+  }
   for (const f of files) if (productRefOf(co, f) !== undefined) return refuse(`${relTo(co, f)} is a product file`);
 
   const dropped = files.filter((f) => f !== keep);
@@ -299,15 +335,18 @@ export function planConsolidate(co: Checkout, group: { files: string[]; keep: st
   const after = overlayFs(co.fs, new Map(dropped.map((f) => [f, null])));
   const edits = new Map<string, JsonEdit[]>();
   const affected = new Map<string, ProductRef>();
-  for (const r of referencesTo(co, root, gone)) {
-    for (const [f, p] of r.products) affected.set(f, p);
+  for (const r of referencesToCopies(co, root, gone, opts.probes)) {
+    const users = [...r.products.values()];
+    for (const u of users) affected.set(u.p.file, u.p);
     if (gone.has(r.file)) continue; // deleted with the copies; the kept file has the same text
-    const products = [...r.products.values()];
+    const wants = users.map((u) => ({ p: u.p, target: gone.has(u.target) ? keep : u.target }));
     const current = r.kind === "json" ? r.value.slice(5) : r.value;
-    const ok = r.kind === "json" ? jsonResolves : cssResolves;
-    if (products.every((p) => ok(after, co, p, current, keep))) continue;
-    const name = refName(after, co, products, keep, r.kind);
-    if (name === undefined) return refuse(`${relTo(co, r.file)} at ${showPath(r.path)}: no name reaches ${relTo(co, keep)} from every product using it`);
+    const ok = resolves(r.kind);
+    if (wants.every((w) => ok(after, co, w.p, current, w.target))) continue;
+    const name = refNameFor(after, co, wants, keep, r.kind);
+    if (name === undefined) {
+      return refuse(`${relTo(co, r.file)} at ${showPath(r.path)}: no name reaches ${relTo(co, keep)} from every product that reached a copy and keeps its target for the others`);
+    }
     const list = edits.get(r.file) ?? [];
     list.push({ op: "set", path: r.path, value: r.kind === "json" ? `json:${name}` : name });
     edits.set(r.file, list);
@@ -343,30 +382,6 @@ function leafPaths(v: JsonValue, path: JsonPath, out: JsonPath[]): JsonPath[] {
   return out;
 }
 
-/** Every `qid` and `id` string below v, ASCII lower-cased, with how often it occurs. */
-function names(v: JsonValue | undefined, out: Map<string, number>, keys = ["qid", "id"]): Map<string, number> {
-  if (Array.isArray(v)) for (const x of v) names(x, out, keys);
-  else if (isObj(v))
-    for (const [k, x] of Object.entries(v)) {
-      if (keys.includes(k) && typeof x === "string") out.set(asciiLower(x), (out.get(asciiLower(x)) ?? 0) + 1);
-      else names(x, out, keys);
-    }
-  return out;
-}
-
-/** A string starting with json: or ref: anywhere in v. */
-function holdsReference(v: JsonValue): boolean {
-  if (typeof v === "string") return v.startsWith("json:") || v.startsWith("ref:");
-  if (Array.isArray(v)) return v.some(holdsReference);
-  if (isObj(v)) return Object.values(v).some(holdsReference);
-  return false;
-}
-
-const isReference = (v: JsonValue | undefined) => typeof v === "string" && (v.startsWith("json:") || v.startsWith("ref:"));
-
-/** store_value walks lower-cased object members split at dots: each segment must survive that. */
-const addressable = (segs: JsonPath) => segs.length > 0 && segs.every((s) => typeof s === "string" && s !== "" && !s.includes(".") && asciiLower(s) === s);
-
 function commonPrefix(xs: string[]): string {
   let p = xs[0] ?? "";
   for (const x of xs) while (!x.startsWith(p)) p = p.slice(0, -1);
@@ -376,14 +391,10 @@ function commonPrefix(xs: string[]): string {
 /**
  * Merge wms products of one customer with the same structure into one new product file with
  * `variants` (spec §8.3). The new file is the first product as written plus a `variants` array:
- * per original, `name` = its layer name, its `title` and `abstract`, and one `<qid>.<path>` (or
- * top-level `<path>`) member per differing setting. Each difference is addressed from the
- * nearest ancestor object that has a qid (equal in every product and unique in the product);
- * failing that, from the top level when the path holds no array; failing that, a qid is added to
- * the nearest enclosing array element object (a layer or view; this changes the output, which
- * the proof reports). When the remaining path passes through an array, the whole first
- * array-valued member below that object is overridden (R6). Refused for a difference with no
- * enclosing layer object (e.g. inside a top-level array). The originals are deleted.
+ * per original, `name` = its layer name, its `title` and `abstract`, and one member per
+ * differing setting as chooseVariantKey (variant-keys.ts) maps it; a qid it needs is added to the
+ * object (this changes the output, which the proof reports). Refused when chooseVariantKey blocks
+ * a difference. The originals are deleted.
  */
 export function planMergeIntoVariants(co: Checkout, group: { products: string[] }): PlanResult {
   const files = [...new Set(group.products.map(normPath))];
@@ -412,86 +423,53 @@ export function planMergeIntoVariants(co: Checkout, group: { products: string[] 
     if (w.layers.length !== 1 || w.layers[0].issues.some((x) => x.severity === "error") || w.issues.some((x) => x.severity === "error"))
       return refuse(`${relTo(co, files[i])} does not resolve without errors`);
   }
-  const resolvedQids = names(toJson(before[0].layers[0].root!), new Map(), ["qid"]);
-  const rawQids = names(baseValue, new Map(), ["qid"]);
   const taken = new Map<string, number>();
-  for (const w of before) names(toJson(w.layers[0].root!), taken);
-  for (const d of docs) names(d.value, taken);
+  for (const w of before) qidCounts(toJson(w.layers[0].root!), taken, ["qid", "id"]);
+  for (const d of docs) qidCounts(d.value, taken, ["qid", "id"]);
 
   const values = (path: JsonPath) => docs.map((d) => valueAt(d.value, path));
   const differing = leafPaths(baseValue, [], []).filter((path) => new Set(values(path).map((v) => JSON.stringify(v))).size > 1);
-  const differs = (path: JsonPath) => differing.some((d) => d.length === path.length && d.every((s, i) => s === path[i]));
+  const differ = new Set(differing.map((d) => JSON.stringify(d)));
+  // collect_qids registers the last object with a qid (pre-order, members in sorted order): the
+  // object at `a` is addressable by its qid when it is the one registered, both in the file as
+  // written (references phase) and after the includes (expand phase).
+  const rawTree = loadJsonFile(co.fs, files[0], []);
+  if (rawTree === undefined) return refuse(`${relTo(co, files[0])} is not a readable product file`);
+  if (rawTree.kind === "object") rawTree.entries.delete("variants");
+  const registered = [collectQids(rawTree, [], true), collectQids(before[0].layers[0].root!, [], true)];
+  const at = (n: RNode | undefined, a: JsonPath) =>
+    n !== undefined && n.origin.file === files[0] && n.origin.via === undefined && JSON.stringify(n.origin.path) === JSON.stringify(a);
+  const ctx: KeyContext = {
+    base: baseValue,
+    values,
+    differs: (path: JsonPath) => differ.has(JSON.stringify(path)),
+    rawQids: qidCounts(baseValue),
+    allQids: new Set([...registered[0].keys(), ...registered[1].keys()]),
+    qidAt: (a) => {
+      const q = asciiLower(String((valueAt(baseValue, a) as Obj).qid));
+      return registered.every((m) => at(m.get(q), a)) ? q : undefined;
+    },
+  };
 
   const added = new Map<string, string>(); // path of the object (JSON) -> new qid
   const keys = new Map<string, JsonPath>(); // variant key -> value path
-  const qidOf = (a: JsonPath): string | undefined => {
-    const o = valueAt(baseValue, a);
-    const q = isObj(o) ? o.qid : undefined;
-    if (typeof q !== "string" || q === "" || q.includes(".") || differs([...a, "qid"])) return undefined;
-    const l = asciiLower(q);
-    return rawQids.get(l) === 1 && (resolvedQids.get(l) ?? 0) <= 1 ? l : undefined;
-  };
-  /** The overridden member below the object at a: up to the first array-valued member. */
-  const memberBelow = (a: JsonPath, path: JsonPath): JsonPath => {
-    const rest = path.slice(a.length);
-    const i = rest.findIndex((s) => typeof s === "number");
-    return i < 0 ? rest : rest.slice(0, i);
-  };
-  /**
-   * Every product's value can be stored in the phase the server applies it in: a json:/ref:
-   * string before the includes (the addressing qid is in the file itself), any other value after
-   * them, so it must not hold references (they would stay unresolved).
-   */
-  const storable = (vp: JsonPath) => values(vp).every((v) => v !== undefined && (isReference(v) || !holdsReference(v)));
-
   for (const path of differing) {
-    if (path[0] === "title" || path[0] === "abstract") continue;
-    if (path[path.length - 1] === "qid") return refuse(`The products differ in the qid at ${showPath(path)}`);
-    if (path[0] === "name") return refuse("The products differ in their top-level `name`, which a variant cannot override");
-    let key: string | undefined;
-    let vp: JsonPath | undefined;
-    // 1. the nearest ancestor with a qid
-    for (let n = path.length - 1; n >= 1 && key === undefined; n--) {
-      const a = path.slice(0, n);
-      const q = qidOf(a);
-      if (q === undefined) continue;
-      const m = memberBelow(a, path);
-      if (addressable(m) && storable([...a, ...m])) {
-        key = [q, ...m].join(".");
-        vp = [...a, ...m];
-      }
+    const c = chooseVariantKey(ctx, path);
+    if (c.kind === "lead") continue;
+    if (c.kind === "blocked") return refuse(`Cannot merge: ${c.reason}`);
+    if (c.kind === "key") {
+      keys.set(c.key, c.valuePath);
+      continue;
     }
-    // 2. the top level, when the path holds no array (or only below a nested object member)
-    if (key === undefined) {
-      const m = memberBelow([], path);
-      if ((m.length === path.length || m.length >= 2) && addressable(m) && !rawQids.has(m[0] as string) && !resolvedQids.has(m[0] as string) && storable(m)) {
-        key = m.join(".");
-        vp = m;
-      }
+    const ak = JSON.stringify(c.at);
+    let q = added.get(ak);
+    if (q === undefined) {
+      q = asciiLower(suggestQid(valueAt(baseValue, c.at)!, new Set(taken.keys())));
+      for (let i = 2; taken.has(q); i++) q = `${q}_${i}`;
+      taken.set(q, 1);
+      added.set(ak, q);
     }
-    // 3. a new qid on the nearest enclosing array element object
-    if (key === undefined) {
-      let n = path.length - 1;
-      while (n >= 1 && !(typeof path[n - 1] === "number" && isObj(valueAt(baseValue, path.slice(0, n))))) n--;
-      if (n < 1) {
-        return refuse(`The products differ at ${showPath(path)}, inside a top-level array: a variant can only override a whole top-level array, not a layer setting in it`);
-      }
-      const a = path.slice(0, n);
-      const m = memberBelow(a, path);
-      if (!addressable(m)) return refuse(`The setting ${showPath(path)} cannot be addressed by a variant key (upper case or a dot in a name)`);
-      if (!storable([...a, ...m])) return refuse(`The differing array ${showPath([...a, ...m])} holds json:/ref: references, which a variant value cannot carry`);
-      const ak = JSON.stringify(a);
-      let q = added.get(ak);
-      if (q === undefined) {
-        q = asciiLower(suggestQid(valueAt(baseValue, a)!, new Set(taken.keys())));
-        for (let i = 2; taken.has(q); i++) q = `${q}_${i}`;
-        taken.set(q, 1);
-        added.set(ak, q);
-      }
-      key = [q, ...m].join(".");
-      vp = [...a, ...m];
-    }
-    keys.set(key, vp!);
+    keys.set([q, ...c.member].join("."), [...c.at, ...c.member]);
   }
   // A member overridden whole covers the keys below it.
   const prefixOf = (a: JsonPath, b: JsonPath) => a.length < b.length && a.every((s, i) => b[i] === s);

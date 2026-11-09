@@ -8,13 +8,14 @@ import { applyJsonEdits } from "../jsondoc/edit.js";
 import { resolveFilePath } from "../resolve/lookup.js";
 import { resolveProduct } from "../resolve/product.js";
 import { toJson } from "../resolve/rnode.js";
-import { rootDir, wmsLayerName, type Checkout, type ProductRef } from "../tree/tree.js";
+import { listProducts, rootDir, wmsLayerName, type Checkout, type ProductRef, type RootKind } from "../tree/tree.js";
 import type { Issue, JsonValue } from "../types.js";
 import { compareBytes } from "../util/compare.js";
 import { normPath } from "../util/path.js";
 import { sha256Hex } from "../util/sha256.js";
 import { expandWmsLayers } from "../variants/variants.js";
 import type { FileEdits } from "../edit/scale-ops.js";
+import { canonical as canonicalJson } from "./common.js";
 
 export type RefactorKind = "use-include" | "extract-include" | "consolidate" | "merge-variants";
 
@@ -167,15 +168,7 @@ interface Published {
   errors: string[];
 }
 
-function canonical(v: JsonValue | undefined): string {
-  if (v === undefined) return "(absent)";
-  if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
-  if (v !== null && typeof v === "object") {
-    const keys = Object.keys(v).sort(compareBytes);
-    return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}";
-  }
-  return JSON.stringify(v);
-}
+const canonical = (v: JsonValue | undefined) => (v === undefined ? "(absent)" : canonicalJson(v));
 
 /**
  * The stage-4 value with every `css` file name replaced by the content of the file it resolves to
@@ -265,21 +258,110 @@ function firstDifference(a: JsonValue | undefined, b: JsonValue | undefined, pat
   return `${path === "" ? "(root)" : path}: ${show(a)} → ${show(b)}`;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Which products a change can affect
+
+const normKey = (p: string) => {
+  const c = normPath(p);
+  return c.length > 1 ? c.replace(/\/+$/, "") : c;
+};
+const parentOf = (p: string) => normKey(p).slice(0, Math.max(1, normKey(p).lastIndexOf("/")));
+
+/** An Fs that records every path it is asked about (files probed, directories listed). */
+export function probingFs(base: Fs, probed: (path: string) => void, listed: (dir: string) => void): Fs {
+  return {
+    readText: (abs) => (probed(normKey(abs)), base.readText(abs)),
+    readBytes(abs) {
+      probed(normKey(abs));
+      if (base.readBytes) return base.readBytes(abs);
+      const t = base.readText(abs);
+      return t === undefined ? undefined : new TextEncoder().encode(t);
+    },
+    isFile: (abs) => (probed(normKey(abs)), base.isFile(abs)),
+    isDir: (abs) => (probed(normKey(abs)), base.isDir(abs)),
+    list: (dir) => (listed(normKey(dir)), base.list(dir)),
+  };
+}
+
 /**
- * Resolve every affected product before (co) and after (co with the plan applied on an overlay
+ * For every product of the checkout, every path its resolution (as proveEquivalent resolves it,
+ * css files included) probes. A product whose probes avoid every changed path reads exactly the
+ * same files after a change, so it publishes exactly the same: the proof need not resolve it.
+ * Build it once per checkout state and reuse it; it must be rebuilt after the checkout changes.
+ */
+export interface ProbeIndex {
+  /** the checkout's roots when the index was built */
+  roots: RootKind[];
+  /** product files whose resolution probed one of the paths or listed a directory holding one */
+  productsProbing(paths: Iterable<string>): string[];
+}
+
+/** Resolve every product of every root with a recording Fs; awaits `pause` after every `batch` products. */
+export async function probeIndex(co: Checkout, opts: { pause?: () => Promise<void>; batch?: number } = {}): Promise<ProbeIndex> {
+  const batch = Math.max(1, opts.batch ?? 10);
+  const products: string[] = [];
+  const byPath = new Map<string, number[]>();
+  const byDir = new Map<string, number[]>();
+  const add = (m: Map<string, number[]>, k: string, i: number) => {
+    const l = m.get(k);
+    if (l === undefined) m.set(k, [i]);
+    else if (l[l.length - 1] !== i) l.push(i);
+  };
+  let n = 0;
+  for (const root of co.roots) {
+    for (const p of listProducts(co, root)) {
+      const i = products.push(p.file) - 1;
+      const fs = probingFs(co.fs, (f) => add(byPath, f, i), (d) => add(byDir, d, i));
+      publishedBy({ ...co, fs }, p);
+      if (++n % batch === 0) await opts.pause?.();
+    }
+  }
+  return {
+    roots: [...co.roots],
+    productsProbing(paths) {
+      const hit = new Set<number>();
+      for (const f of paths) {
+        for (const i of byPath.get(normKey(f)) ?? []) hit.add(i);
+        for (const i of byDir.get(parentOf(f)) ?? []) hit.add(i);
+      }
+      return [...hit].sort((a, b) => a - b).map((i) => products[i]);
+    },
+  };
+}
+
+/**
+ * The products to prove: the plan's own `affected`, every product file the plan creates, edits
+ * or deletes, and every product whose resolution probes a changed path (probes given), or else
+ * every product of each root the plan touches.
+ */
+function affectedBy(co: Checkout, plan: RefactorPlan, probes?: ProbeIndex): string[] {
+  const changed = [...plan.edits.map((e) => e.file), ...plan.creates.map((c) => c.file), ...plan.deletes].map(normKey);
+  const out = new Set(plan.affected.map(normKey));
+  for (const f of changed) if (productRefOf(co, f) !== undefined) out.add(f);
+  if (probes !== undefined) for (const f of probes.productsProbing(changed)) out.add(f);
+  else {
+    const roots = new Set(co.roots.filter((r) => changed.some((f) => f.startsWith(rootDir(co, r) + "/"))));
+    for (const r of roots) for (const p of listProducts(co, r)) out.add(p.file);
+  }
+  return [...out];
+}
+
+/**
+ * Resolve every affected product (see affectedBy: derived from the change itself, the planner's
+ * `affected` is not trusted alone) before (co) and after (co with the plan applied on an overlay
  * Fs) and compare what they publish: per WMS layer name (every variant) or per dali/csection
  * product, the title, the abstract and the stage-4 JSON (object member order ignored; `css`
  * names compared by the content of the file they resolve to). A layer published only before or
  * only after is a `name` difference; an error that appears only after (e.g. a failing variant,
  * which makes the server reject the whole file) is a `stage4` difference.
  */
-export function proveEquivalent(co: Checkout, plan: RefactorPlan): ProofResult {
+export function proveEquivalent(co: Checkout, plan: RefactorPlan, opts: { probes?: ProbeIndex } = {}): ProofResult {
   const applied = planFiles(co.fs, plan);
   if (!applied.ok) {
     return { ok: false, checked: 0, differences: [{ product: plan.affected[0] ?? "", what: "stage4", detail: `the plan cannot be applied: ${applied.reason}` }] };
   }
   const after: Checkout = { ...co, fs: overlayFs(co.fs, applied.files) };
-  const files = [...new Set(plan.affected.map(normPath))];
+  const files = affectedBy(co, plan, opts.probes);
   const was = publishedAll(co, files);
   const now = publishedAll(after, files);
   const differences: ProofDifference[] = [];

@@ -12,6 +12,8 @@ import type { UsageIndex } from "../usage/usage.js";
 import { compareBytes } from "../util/compare.js";
 import { normPath } from "../util/path.js";
 import { sha256Hex } from "../util/sha256.js";
+import { canonical, isObj, valueAt } from "./common.js";
+import { chooseVariantKey, qidCounts } from "./variant-keys.js";
 
 /** A product file as written: its text, parsed value (duplicate keys: the last wins) and tree. */
 export interface ProductSource {
@@ -66,6 +68,10 @@ export interface VariantGroup {
   products: string[];
   /** leaf paths whose values are not the same in every product, in the base's document order */
   differing: { path: JsonPath; values: Record<string, JsonValue> }[];
+  /** qids a merge would add (each changes the output, so the merge cannot be proven equivalent) */
+  addsQids: number;
+  /** why the group cannot be merged into variants (chooseVariantKey); empty when it can */
+  blockers: string[];
   savingLines: number;
   savingBytes: number;
 }
@@ -313,15 +319,6 @@ function nodeId(it: Interner, n: Node): number {
   return it.id(scalarKey(n));
 }
 
-function canonical(v: JsonValue): string {
-  if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
-  if (v !== null && typeof v === "object") {
-    const keys = Object.keys(v).sort();
-    return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}";
-  }
-  return JSON.stringify(v);
-}
-
 function nodeValue(n: Node): JsonValue {
   if (n.type === "object") return Object.fromEntries(members(n).map(([k, v]) => [k, nodeValue(v)]));
   if (n.type === "array") return (n.children ?? []).map(nodeValue);
@@ -559,6 +556,8 @@ interface Leaves {
   values: Map<string, string>;
   /** leaf paths in document order */
   order: { key: string; path: JsonPath; value: JsonValue }[];
+  /** the product's value */
+  value: JsonValue;
   lines: number;
   bytes: number;
 }
@@ -585,7 +584,7 @@ function leavesOf(p: ProductSource, lines: number): Leaves {
     }
   };
   walk(p.value, []);
-  return { file: p.product.file, values, order, lines, bytes: p.text.length };
+  return { file: p.product.file, values, order, value: p.value, lines, bytes: p.text.length };
 }
 
 class VariantCollector {
@@ -596,7 +595,8 @@ class VariantCollector {
   add(p: ProductSource, lines?: number): void {
     if (p.product.root !== "wms") return;
     const v = p.value;
-    if (v === null || typeof v !== "object" || Array.isArray(v) || Object.hasOwn(v, "variants")) return;
+    // A variant needs a title (R9): a product without one cannot become a variant.
+    if (!isObj(v) || Object.hasOwn(v, "variants") || !Object.hasOwn(v, "title")) return;
     const key = `${p.product.customer}\0${shapeId(this.it, v)}`;
     const leaves = leavesOf(p, lines ?? compactLines(p.text));
     const b = this.buckets.get(key);
@@ -625,9 +625,13 @@ class VariantCollector {
         rest = rest.filter((p) => !taken.has(p));
       }
     }
-    return out.sort(bySaving((g) => g.products[0]));
+    const by = bySaving((g: VariantGroup) => g.products[0]);
+    return out.sort((a, b) => variantTier(a) - variantTier(b) || by(a, b));
   }
 }
+
+/** Groups that cannot merge rank last, groups needing new qids (unprovable) before them (R9). */
+const variantTier = (g: VariantGroup) => (g.blockers.length > 0 ? 2 : g.addsQids > 0 ? 1 : 0);
 
 function diffKeys(a: Leaves, b: Leaves): string[] {
   const out: string[] = [];
@@ -647,12 +651,28 @@ function variantGroup(members: Leaves[], differing: Set<string>): VariantGroup {
     }));
   // One merged file: the base, a "variants" array, and per product an object with name, title
   // and one member per other differing value.
+  // How a merge would address each difference (planMergeIntoVariants does the same, also checking
+  // the qids of the resolved product).
+  const differ = new Set(diff.map((d) => JSON.stringify(d.path)));
+  const ctx = {
+    base: base.value,
+    values: (path: JsonPath) => members.map((m) => valueAt(m.value, path)),
+    differs: (path: JsonPath) => differ.has(JSON.stringify(path)),
+    rawQids: qidCounts(base.value),
+  };
+  const blockers = new Set<string>();
+  const qidAt = new Set<string>();
+  for (const d of diff) {
+    const c = chooseVariantKey(ctx, d.path);
+    if (c.kind === "blocked") blockers.add(c.reason);
+    else if (c.kind === "add-qid") qidAt.add(JSON.stringify(c.at));
+  }
   const n = members.length;
   const keys = diff.filter((d) => !(d.path.length === 1 && d.path[0] === "title")).length;
   const keyBytes = diff.reduce((s, d) => s + JSON.stringify(d.path).length + 12, 0);
   const savingLines = members.reduce((s, m) => s + m.lines, 0) - (base.lines + 2 + n * (4 + keys));
   const savingBytes = members.reduce((s, m) => s + m.bytes, 0) - (base.bytes + 20 + n * (40 + keyBytes));
-  return { products, differing: diff, savingLines, savingBytes };
+  return { products, differing: diff, addsQids: qidAt.size, blockers: [...blockers], savingLines, savingBytes };
 }
 
 /**
@@ -716,14 +736,16 @@ export async function analyseDuplication(
   return { checkout: co.path, files, blocks, variants: groups, includeMatches: scanner.matches, variantOf, includeUsers };
 }
 
-/** Every item of the report, largest saving first (lines, then bytes). */
+/** Every item of the report, largest saving first (lines, then bytes); see variantTier. */
 export function rankSavings(report: DuplicationReport): RankedSaving[] {
   const out: RankedSaving[] = [
     ...report.files.map((g, index) => ({ kind: "files" as const, index, savingLines: g.savingLines, savingBytes: g.savingBytes })),
     ...report.blocks.map((g, index) => ({ kind: "block" as const, index, savingLines: g.savingLines, savingBytes: g.savingBytes })),
     ...report.variants.map((g, index) => ({ kind: "variants" as const, index, savingLines: g.savingLines, savingBytes: g.savingBytes })),
   ];
-  return out.sort((a, b) => b.savingLines - a.savingLines || b.savingBytes - a.savingBytes);
+  // Variant groups that need new qids or cannot merge rank after everything else (R9).
+  const tier = (r: RankedSaving) => (r.kind === "variants" ? variantTier(report.variants[r.index]) : 0);
+  return out.sort((a, b) => tier(a) - tier(b) || b.savingLines - a.savingLines || b.savingBytes - a.savingBytes);
 }
 
 /** The §8.2 suggestions for one product file, largest saving first. */
@@ -740,7 +762,8 @@ export function suggestionsFor(report: DuplicationReport, product: string): Sugg
     });
   }
   const gi = report.variantOf.get(product);
-  if (gi !== undefined) {
+  // A group that cannot be merged is not suggested (the report shows its blockers).
+  if (gi !== undefined && report.variants[gi].blockers.length === 0) {
     const g = report.variants[gi];
     const other = g.products.find((f) => f !== product)!;
     const differing = g.differing.filter((d) => !deepEq(d.values[product], d.values[other])).map((d) => d.path);

@@ -10,9 +10,11 @@ import {
   planExtractInclude,
   planMergeIntoVariants,
   planUseInclude,
+  probeIndex,
   proveEquivalent,
   type Checkout,
   type PlanResult,
+  type ProbeIndex,
 } from "../../src/index.js";
 import { nodeFs } from "../../src/node.js";
 import { checkoutSuite } from "./setup.js";
@@ -24,6 +26,8 @@ interface Tally {
   refused: Map<string, number>;
   failed: Map<string, number>;
   checked: number;
+  /** milliseconds per proof */
+  proofMs: number[];
 }
 
 /** Short form of a reason: paths and quoted names elided so equal causes count together. */
@@ -34,8 +38,8 @@ const gist = (s: string) =>
     .replace(/"[^"]*"/g, '"…"')
     .slice(0, 160);
 
-function run(co: Checkout, plans: (() => PlanResult)[]): Tally {
-  const t: Tally = { proven: 0, refused: new Map(), failed: new Map(), checked: 0 };
+function run(co: Checkout, probes: ProbeIndex, plans: (() => PlanResult)[]): Tally {
+  const t: Tally = { proven: 0, refused: new Map(), failed: new Map(), checked: 0, proofMs: [] };
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
   for (const make of plans) {
     const r = make();
@@ -43,7 +47,9 @@ function run(co: Checkout, plans: (() => PlanResult)[]): Tally {
       bump(t.refused, gist(r.reason));
       continue;
     }
-    const proof = proveEquivalent(co, r.plan);
+    const t0 = performance.now();
+    const proof = proveEquivalent(co, r.plan, { probes });
+    t.proofMs.push(performance.now() - t0);
     t.checked += proof.checked;
     if (proof.ok) t.proven++;
     else {
@@ -54,9 +60,11 @@ function run(co: Checkout, plans: (() => PlanResult)[]): Tally {
   return t;
 }
 
+const median = (xs: number[]) => (xs.length === 0 ? 0 : [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]);
+
 const show = (name: string, n: number, t: Tally) =>
   [
-    `${name}: ${t.proven}/${n} proven (${t.checked} layers checked), ${[...t.refused.values()].reduce((a, b) => a + b, 0)} refused, ${[...t.failed.values()].reduce((a, b) => a + b, 0)} failed`,
+    `${name}: ${t.proven}/${n} proven (${t.checked} layers checked, median proof ${median(t.proofMs).toFixed(0)} ms), ${[...t.refused.values()].reduce((a, b) => a + b, 0)} refused, ${[...t.failed.values()].reduce((a, b) => a + b, 0)} failed`,
     ...[...t.refused].sort((a, b) => b[1] - a[1]).map(([k, v]) => `  refused ${v}x: ${k}`),
     ...[...t.failed].sort((a, b) => b[1] - a[1]).map(([k, v]) => `  failed ${v}x: ${k}`),
   ].join("\n");
@@ -72,11 +80,27 @@ checkoutSuite("whole checkout: refactoring planners and proof (§9 d)", (dir) =>
     const blocks = r.blocks.filter((b) => b.existingInclude === undefined).slice(0, TOP);
     const variants = r.variants.slice(0, TOP);
 
+    const tp = performance.now();
+    const probes = await probeIndex(co, { pause: async () => {} });
+    const probeSeconds = (performance.now() - tp) / 1000;
+
     const t0 = performance.now();
-    const consolidate = run(co, files.map((g) => () => planConsolidate(co, g)));
-    const use = run(co, withInclude.map(([file, ms]) => () => planUseInclude(co, { file, path: ms[0].path }, ms[0].include)));
+    const times: number[] = [];
+    const lap = (() => {
+      let t = t0;
+      return () => {
+        const n = performance.now();
+        times.push((n - t) / 1000);
+        t = n;
+      };
+    })();
+    const consolidate = run(co, probes, files.map((g) => () => planConsolidate(co, g, { probes })));
+    lap();
+    const use = run(co, probes, withInclude.map(([file, ms]) => () => planUseInclude(co, { file, path: ms[0].path }, ms[0].include)));
+    lap();
     const extract = run(
       co,
+      probes,
       blocks.map((b, i) => () => {
         const first = b.occurrences[0].file;
         const m = /^(.*\/(wms|dali|csection))\/customers\/([^/]+)\//.exec(first)!;
@@ -85,26 +109,28 @@ checkoutSuite("whole checkout: refactoring planners and proof (§9 d)", (dir) =>
         return planExtractInclude(co, b.occurrences, `${dir}/slayer-extracted/block-${i}.json`);
       }),
     );
-    const merge = run(co, variants.map((g) => () => planMergeIntoVariants(co, g)));
-    // Most of the largest groups are legends without a title; the largest groups with titles:
-    const titled = r.variants
-      .filter((g) => {
-        const m = planMergeIntoVariants(co, g);
-        return m.ok || !m.reason.includes("has no title");
-      })
-      .slice(0, TOP);
-    const mergeTitled = run(co, titled.map((g) => () => planMergeIntoVariants(co, g)));
+    lap();
+    const merge = run(co, probes, variants.map((g) => () => planMergeIntoVariants(co, g)));
+    lap();
+    const mergeAll = run(co, probes, r.variants.map((g) => () => planMergeIntoVariants(co, g)));
     const seconds = (performance.now() - t0) / 1000;
+    const tiers = (gs: typeof r.variants) =>
+      `${gs.filter((g) => g.blockers.length === 0 && g.addsQids === 0).length} mergeable, ${gs.filter((g) => g.blockers.length === 0 && g.addsQids > 0).length} need qids, ${gs.filter((g) => g.blockers.length > 0).length} blocked`;
     console.log(
       [
-        `planning and proving: ${seconds.toFixed(1)} s`,
+        `probe index: ${probeSeconds.toFixed(1)} s; planning and proving: ${seconds.toFixed(1)} s`,
         show("consolidate", files.length, consolidate),
         show("use-include", withInclude.length, use),
         show("extract-include", blocks.length, extract),
         show("merge-variants", variants.length, merge),
-        show("merge-variants, groups with titles", titled.length, mergeTitled),
+        show("merge-variants, every group", r.variants.length, mergeAll),
+        `variant groups: ${r.variants.length} (${tiers(r.variants)}); top ${TOP}: ${tiers(variants)}`,
+        ...[...new Map(r.variants.flatMap((g) => g.blockers.map((b) => gist(b))).map((b) => [b, 0])).keys()].map((b) => `  blocker: ${b}`),
+        `time per kind (plan + proof, s): ${times.map((x) => x.toFixed(1)).join(", ")}`,
       ].join("\n"),
     );
+    // Consolidation and extraction never change what is published (they are refused instead).
+    expect([...consolidate.failed, ...extract.failed, ...use.failed]).toEqual([]);
     expect(consolidate.proven + use.proven + extract.proven + merge.proven).toBeGreaterThan(0);
   });
 });
