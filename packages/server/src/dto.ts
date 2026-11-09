@@ -327,18 +327,25 @@ export type SuggestionDto =
 export interface SuggestionsDto { suggestions: SuggestionDto[]; indexing: boolean; updating?: true; stale?: true; failed?: true; unanalysed?: true; refactorDisabled?: string }
 
 /**
- * GET /api/duplicates: the ranked duplication report (§8.1). Each list is sorted by savingLines; `ranked`
- * orders every item (variant groups that need new qids or cannot merge last). A duplicate file group
- * carries its consolidate refactoring, a variant group its merge-variants one (only when `blockers` is
- * empty). A repeated block offers extract-include of its occurrences into a file the user names, or,
- * with `existingInclude`, use-include at each occurrence.
+ * GET /api/duplicates[?limit=<n>][&ranked=1]: the ranked duplication report (§8.1). Each list is sorted by
+ * savingLines and holds the first `limit` entries (default 100, max 2000); `totals` counts the entries
+ * before trimming. Lists inside an entry (files, occurrences, products, differing) are capped at 50 for
+ * display, with `more` (`moreDiffering`) counting those left out; the refactoring requests stay complete
+ * (`refactor` of a file or variant group lists every file/product; a block's `allOccurrences`, present only
+ * when `more` is set, lists every occurrence, which extract-include needs). `ranked` (every item ordered,
+ * variant groups that need new qids or cannot merge last, indexes into the returned lists) is only present
+ * with ranked=1. A duplicate file group carries its consolidate refactoring, a variant group its
+ * merge-variants one (only when `blockers` is empty). A repeated block offers extract-include of its
+ * occurrences into a file the user names, or, with `existingInclude`, use-include at each occurrence.
  */
 export interface DuplicatesDto {
   indexing: boolean; updating?: true; stale?: true; failed?: true; unanalysed?: true; refactorDisabled?: string;
-  files: { files: RelPath[]; bytes: number; keep: RelPath; reason: string; savingLines: number; savingBytes: number; refactor: RefactorRequest }[];
-  blocks: { hash: string; text: string; lines: number; occurrences: { file: RelPath; path: JsonPath }[]; existingInclude?: RelPath; savingLines: number; savingBytes: number }[];
-  variants: { products: RelPath[]; differing: { path: JsonPath; values: Record<RelPath, JsonValue> }[]; addsQids: number; blockers: string[]; savingLines: number; savingBytes: number; refactor?: RefactorRequest }[];
-  ranked: { kind: "files" | "block" | "variants"; index: number; savingLines: number; savingBytes: number }[];
+  totals: { files: number; blocks: number; variants: number };
+  limit: number;
+  files: { files: RelPath[]; more?: number; bytes: number; keep: RelPath; reason: string; savingLines: number; savingBytes: number; refactor: RefactorRequest }[];
+  blocks: { hash: string; text: string; lines: number; occurrences: { file: RelPath; path: JsonPath }[]; more?: number; allOccurrences?: { file: RelPath; path: JsonPath }[]; existingInclude?: RelPath; savingLines: number; savingBytes: number }[];
+  variants: { products: RelPath[]; more?: number; differing: { path: JsonPath; values: Record<RelPath, JsonValue> }[]; moreDiffering?: number; addsQids: number; blockers: string[]; savingLines: number; savingBytes: number; refactor?: RefactorRequest }[];
+  ranked?: { kind: "files" | "block" | "variants"; index: number; savingLines: number; savingBytes: number }[];
 }
 
 /**

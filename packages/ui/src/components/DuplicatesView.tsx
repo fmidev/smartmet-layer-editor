@@ -14,6 +14,36 @@ const bySaving = <T extends { savingLines: number; savingBytes: number }>(xs: T[
 
 const showPath = (p: JsonPath): string => p.map((s) => (typeof s === "number" ? `[${s}]` : `.${s}`)).join("") || "(whole file)";
 
+const PAGE = 25;
+const PEEK = 5;
+
+/** The first PEEK entries of a list, the rest behind a "+N more" button; `hidden` counts entries the server left out. */
+function Peek<T>({ items, hidden = 0, render }: { items: T[]; hidden?: number; render: (x: T) => React.ReactNode }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, PEEK);
+  return (
+    <ul>
+      {shown.map(render)}
+      {!all && items.length > PEEK && <li><button className="link" onClick={() => setAll(true)}>+{items.length - PEEK + hidden} more</button></li>}
+      {(all || items.length <= PEEK) && hidden > 0 && <li className="note">+{hidden} more not listed</li>}
+    </ul>
+  );
+}
+
+/** One section's list: PAGE entries at first, more on request; `total` is the server's count before it trimmed. */
+function Pager<T>({ items, total, render }: { items: T[]; total: number; render: (x: T) => React.ReactNode }) {
+  const [n, setN] = useState(PAGE);
+  const shown = items.slice(0, n);
+  return (
+    <>
+      <ol>{shown.map(render)}</ol>
+      <p className="note dup-count">{shown.length} of {total}{items.length < total && shown.length === items.length ? " (the server sent the first " + items.length + ")" : ""}
+        {shown.length < items.length && <> <button onClick={() => setN(n + PAGE)}>Show {Math.min(PAGE, items.length - shown.length)} more</button></>}
+      </p>
+    </>
+  );
+}
+
 const Saving = ({ lines, bytes }: { lines: number; bytes: number }) => <span className="note saving">saves {lines} lines ({bytes} bytes)</span>;
 
 const FileLink = ({ file }: { file: string }) => {
@@ -40,24 +70,22 @@ function BlockItem({ block, onRefactor }: { block: Block; onRefactor: ((r: Refac
   const [name, setName] = useState(() => defaultIncludeName(block));
   return (
     <li className="dup-item">
-      <div><strong>{block.occurrences.length} occurrences</strong> of a {block.lines}-line block <Saving lines={block.savingLines} bytes={block.savingBytes} /></div>
+      <div><strong>{block.occurrences.length + (block.more ?? 0)} occurrences</strong> of a {block.lines}-line block <Saving lines={block.savingLines} bytes={block.savingBytes} /></div>
       <pre className="dup-block">{block.text}</pre>
-      <ul>
-        {block.occurrences.map((o) => (
-          <li key={`${o.file}\0${JSON.stringify(o.path)}`}>
-            <FileLink file={o.file} /> <code>{showPath(o.path)}</code>
-            {block.existingInclude && onRefactor && (
-              <> <button onClick={() => onRefactor({ kind: "use-include", args: { product: o.file, path: o.path, include: block.existingInclude! } })}>Use include…</button></>
-            )}
-          </li>
-        ))}
-      </ul>
+      <Peek items={block.occurrences} hidden={block.more ?? 0} render={(o) => (
+        <li key={`${o.file}\0${JSON.stringify(o.path)}`}>
+          <FileLink file={o.file} /> <code>{showPath(o.path)}</code>
+          {block.existingInclude && onRefactor && (
+            <> <button onClick={() => onRefactor({ kind: "use-include", args: { product: o.file, path: o.path, include: block.existingInclude! } })}>Use include…</button></>
+          )}
+        </li>
+      )} />
       {block.existingInclude ? <p className="note">The same block is in <FileLink file={block.existingInclude} />: use it at each occurrence.</p> : onRefactor && (
         <div>
           <label>New include file{" "}
             <input value={name} size={60} spellCheck={false} onChange={(e) => setName(e.target.value.trim())} />
           </label>{" "}
-          <button disabled={name === ""} onClick={() => onRefactor({ kind: "extract-include", args: { occurrences: block.occurrences, newFile: name } })}>Extract to include…</button>
+          <button disabled={name === ""} onClick={() => onRefactor({ kind: "extract-include", args: { occurrences: block.allOccurrences ?? block.occurrences, newFile: name } })}>Extract to include…</button>
         </div>
       )}
     </li>
@@ -87,6 +115,7 @@ export function DuplicatesView() {
   if (!dto) return <p className="note">Loading the duplication report…</p>;
 
   const files = bySaving(dto.files), blocks = bySaving(dto.blocks), variants = bySaving(dto.variants);
+  const total = dto.totals ?? { files: files.length, blocks: blocks.length, variants: variants.length };
   const refactor = (request: RefactorRequest, note?: string) => openRefactor?.({ request, ...(note ? { note } : {}) });
   const enabled = dto.refactorDisabled === undefined;
   const state = dto.failed ? "The last analysis failed; see the server log."
@@ -105,45 +134,41 @@ export function DuplicatesView() {
 
       <section className="dup-section" aria-label="Duplicate files">
         <h3>Duplicate files ({files.length})</h3>
-        {files.length === 0 ? <p className="note">None.</p> : (
-          <ol>
-            {files.map((g) => (
+        {total.files === 0 ? <p className="note">None.</p> : (
+          <Pager items={files} total={total.files} render={(g) => (
               <li key={g.files.join("\0")} className="dup-item">
-                <div><strong>{g.files.length} identical files</strong> of {g.bytes} bytes <Saving lines={g.savingLines} bytes={g.savingBytes} /></div>
-                <ul>{g.files.map((f) => <li key={f}><FileLink file={f} />{f === g.keep && <span className="note"> (kept: {g.reason})</span>}</li>)}</ul>
+                <div><strong>{g.files.length + (g.more ?? 0)} identical files</strong> of {g.bytes} bytes <Saving lines={g.savingLines} bytes={g.savingBytes} /></div>
+                <Peek items={g.files} hidden={g.more ?? 0} render={(f) => <li key={f}><FileLink file={f} />{f === g.keep && <span className="note"> (kept: {g.reason})</span>}</li>} />
                 {enabled && <button onClick={() => refactor(g.refactor)}>Consolidate…</button>}
               </li>
-            ))}
-          </ol>
+          )} />
         )}
       </section>
 
       <section className="dup-section" aria-label="Repeated blocks">
         <h3>Repeated blocks ({blocks.length})</h3>
-        {blocks.length === 0 ? <p className="note">None.</p> : (
-          <ol>{blocks.map((b) => <BlockItem key={b.hash} block={b} onRefactor={enabled ? (r) => refactor(r) : undefined} />)}</ol>
+        {total.blocks === 0 ? <p className="note">None.</p> : (
+          <Pager items={blocks} total={total.blocks} render={(b) => <BlockItem key={b.hash} block={b} onRefactor={enabled ? (r) => refactor(r) : undefined} />} />
         )}
       </section>
 
       <section className="dup-section" aria-label="Variant groups">
         <h3>Variant groups ({variants.length})</h3>
-        {variants.length === 0 ? <p className="note">None.</p> : (
-          <ol>
-            {variants.map((g) => {
+        {total.variants === 0 ? <p className="note">None.</p> : (
+          <Pager items={variants} total={total.variants} render={(g) => {
               const qidNote = g.addsQids > 0 ? `This merge adds ${g.addsQids} qid${g.addsQids === 1 ? "" : "s"} to layers so that variants can override them; the proof will likely fail.` : undefined;
               return (
                 <li key={g.products.join("\0")} className="dup-item">
-                  <div><strong>{g.products.length} products</strong> differing at {g.differing.length} {g.differing.length === 1 ? "place" : "places"} <Saving lines={g.savingLines} bytes={g.savingBytes} /></div>
-                  <ul>{g.products.map((p) => <li key={p}><FileLink file={p} /></li>)}</ul>
-                  {g.differing.length > 0 && <p className="note">Differs at {g.differing.map((d) => showPath(d.path)).join(", ")}</p>}
+                  <div><strong>{g.products.length + (g.more ?? 0)} products</strong> differing at {g.differing.length + (g.moreDiffering ?? 0)} {g.differing.length + (g.moreDiffering ?? 0) === 1 ? "place" : "places"} <Saving lines={g.savingLines} bytes={g.savingBytes} /></div>
+                  <Peek items={g.products} hidden={g.more ?? 0} render={(p) => <li key={p}><FileLink file={p} /></li>} />
+                  {g.differing.length > 0 && <p className="note">Differs at {g.differing.map((d) => showPath(d.path)).join(", ")}{g.moreDiffering ? `, and ${g.moreDiffering} more` : ""}</p>}
                   {g.addsQids > 0 && <p className="note">Needs new qids: adds {g.addsQids} qid{g.addsQids === 1 ? "" : "s"}.</p>}
                   {g.blockers.length > 0 || !g.refactor
                     ? <div className="note">Cannot be merged: {g.blockers.length > 0 ? <ul>{g.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul> : "no refactoring offered"}</div>
                     : enabled && <button onClick={() => refactor(g.refactor!, qidNote)}>Merge into variants…</button>}
                 </li>
               );
-            })}
-          </ol>
+            }} />
         )}
       </section>
 

@@ -301,55 +301,90 @@ export function registerRefactorApi(
     return { suggestions, ...flags };
   });
 
-  app.get("/api/duplicates", async (): Promise<DuplicatesDto> => {
+  const DUP_LIST_CAP = 50;
+  app.get("/api/duplicates", async (req): Promise<DuplicatesDto> => {
     const { report, flags } = latestReport();
-    const out: DuplicatesDto = { ...flags, files: [], blocks: [], variants: [], ranked: [] };
+    const q = req.query as { limit?: string; ranked?: string };
+    const n = Number(q.limit);
+    const limit = q.limit !== undefined && Number.isInteger(n) && n >= 0 ? Math.min(n, 2000) : 100;
+    const out: DuplicatesDto = { ...flags, files: [], blocks: [], variants: [], totals: { files: 0, blocks: 0, variants: 0 }, limit };
+    if (q.ranked === "1") out.ranked = [];
     if (report === undefined) return out;
     const rels = (fs: string[]) => {
       const r = fs.map(rel);
       return r.some((x) => x === undefined) ? undefined : (r as RelPath[]);
     };
-    // Items with a path outside the checkout (none expected) are dropped; `ranked` is remapped.
-    const index = { files: new Map<number, number>(), block: new Map<number, number>(), variants: new Map<number, number>() };
+    const cap = <T>(xs: T[]): { list: T[]; more?: number } => (xs.length > DUP_LIST_CAP ? { list: xs.slice(0, DUP_LIST_CAP), more: xs.length - DUP_LIST_CAP } : { list: xs });
+    type Item<T> = { orig: number; dto: T };
+    const bySaving = <T extends { savingLines: number; savingBytes: number }>(xs: Item<T>[]) =>
+      xs.sort((a, b) => b.dto.savingLines - a.dto.savingLines || b.dto.savingBytes - a.dto.savingBytes || a.orig - b.orig);
+    // Items with a path outside the checkout (none expected) are dropped. Each list is sorted by saving
+    // and trimmed to `limit`; display lists inside an entry are capped (`more`), `refactor` stays complete.
+    const files: Item<DuplicatesDto["files"][number]>[] = [];
+    const blocks: Item<DuplicatesDto["blocks"][number]>[] = [];
+    const variants: Item<DuplicatesDto["variants"][number]>[] = [];
     report.files.forEach((g, i) => {
-      const files = rels(g.files);
+      const fs = rels(g.files);
       const keep = rel(g.keep);
-      if (files === undefined || keep === undefined) return;
-      index.files.set(i, out.files.length);
-      out.files.push({ files, bytes: g.bytes, keep, reason: message(g.reason), savingLines: g.savingLines, savingBytes: g.savingBytes, refactor: { kind: "consolidate", args: { files, keep } } });
+      if (fs === undefined || keep === undefined) return;
+      // the kept file always shows
+      const c = cap([keep, ...fs.filter((f) => f !== keep)]);
+      if (c.list.length === fs.length) c.list = fs;
+      files.push({ orig: i, dto: { files: c.list, ...(c.more ? { more: c.more } : {}), bytes: g.bytes, keep, reason: message(g.reason), savingLines: g.savingLines, savingBytes: g.savingBytes, refactor: { kind: "consolidate", args: { files: fs, keep } } } });
     });
     report.blocks.forEach((b, i) => {
-      const files = rels(b.occurrences.map((o) => o.file));
+      const fs = rels(b.occurrences.map((o) => o.file));
       const existing = b.existingInclude === undefined ? undefined : rel(b.existingInclude);
-      if (files === undefined) return;
-      index.block.set(i, out.blocks.length);
-      out.blocks.push({
-        hash: b.hash,
-        text: b.text,
-        lines: b.lines,
-        occurrences: b.occurrences.map((o, k) => ({ file: files[k], path: o.path })),
-        ...(existing !== undefined ? { existingInclude: existing } : {}),
-        savingLines: b.savingLines,
-        savingBytes: b.savingBytes,
+      if (fs === undefined) return;
+      const all = b.occurrences.map((o, k) => ({ file: fs[k], path: o.path }));
+      const c = cap(all);
+      blocks.push({
+        orig: i,
+        dto: {
+          hash: b.hash,
+          text: b.text,
+          lines: b.lines,
+          occurrences: c.list,
+          ...(c.more ? { more: c.more, allOccurrences: all } : {}),
+          ...(existing !== undefined ? { existingInclude: existing } : {}),
+          savingLines: b.savingLines,
+          savingBytes: b.savingBytes,
+        },
       });
     });
     report.variants.forEach((g, i) => {
       const products = rels(g.products);
       if (products === undefined) return;
-      index.variants.set(i, out.variants.length);
-      out.variants.push({
-        products,
-        differing: g.differing.map((d) => ({ path: d.path, values: Object.fromEntries(Object.entries(d.values).flatMap(([f, v]) => (rel(f) === undefined ? [] : [[rel(f)!, v]]))) as Record<RelPath, JsonValue> })),
-        addsQids: g.addsQids,
-        blockers: g.blockers.map(message),
-        savingLines: g.savingLines,
-        savingBytes: g.savingBytes,
-        ...(g.blockers.length === 0 ? { refactor: { kind: "merge-variants" as const, args: { products } } } : {}),
+      const cp = cap(products);
+      const differing = g.differing.map((d) => ({ path: d.path, values: Object.fromEntries(Object.entries(d.values).flatMap(([f, v]) => (rel(f) === undefined ? [] : [[rel(f)!, v]]))) as Record<RelPath, JsonValue> }));
+      const cd = cap(differing);
+      variants.push({
+        orig: i,
+        dto: {
+          products: cp.list,
+          ...(cp.more ? { more: cp.more } : {}),
+          differing: cd.list,
+          ...(cd.more ? { moreDiffering: cd.more } : {}),
+          addsQids: g.addsQids,
+          blockers: g.blockers.map(message),
+          savingLines: g.savingLines,
+          savingBytes: g.savingBytes,
+          ...(g.blockers.length === 0 ? { refactor: { kind: "merge-variants" as const, args: { products } } } : {}),
+        },
       });
     });
-    for (const r of rankSavings(report)) {
-      const k = index[r.kind].get(r.index);
-      if (k !== undefined) out.ranked.push({ ...r, index: k });
+    out.totals = { files: files.length, blocks: blocks.length, variants: variants.length };
+    const kept = { files: new Map<number, number>(), block: new Map<number, number>(), variants: new Map<number, number>() };
+    const take = <T extends { savingLines: number; savingBytes: number }>(xs: Item<T>[], m: Map<number, number>): T[] =>
+      bySaving(xs).slice(0, limit).map((x, k) => { m.set(x.orig, k); return x.dto; });
+    out.files = take(files, kept.files);
+    out.blocks = take(blocks, kept.block);
+    out.variants = take(variants, kept.variants);
+    if (out.ranked !== undefined) {
+      for (const r of rankSavings(report)) {
+        const k = kept[r.kind].get(r.index);
+        if (k !== undefined) out.ranked.push({ ...r, index: k });
+      }
     }
     return out;
   });

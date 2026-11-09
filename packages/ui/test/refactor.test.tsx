@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { DuplicatesDto, GitStatusDto, ProductDto, RefactorPreviewDto, RefactorRequest, SuggestionsDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatRoute, parseRoute, stashedFiles } from "../src/route";
@@ -158,6 +158,42 @@ describe("refactoring UI", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("report paginates: 25 at first, show more, capped lists expand", async () => {
+    const files = Array.from({ length: 60 }, (_, i) => {
+      const fs = [`wms/r/a${i}.json`, `wms/r/b${i}.json`];
+      return { files: fs, bytes: 10, keep: fs[0], reason: "r", savingLines: 100 - i, savingBytes: 10, refactor: { kind: "consolidate" as const, args: { files: fs, keep: fs[0] } } };
+    });
+    const occ = Array.from({ length: 8 }, (_, i) => ({ file: `wms/customers/fmi/products/o${i}.json`, path: ["layers", 0] as (string | number)[] }));
+    const report: DuplicatesDto = {
+      indexing: false, files, limit: 100, totals: { files: 60, blocks: 1, variants: 0 }, variants: [],
+      blocks: [{ hash: "abcdef123456", text: "{}", lines: 5, occurrences: occ, more: 3, allOccurrences: [...occ, ...[8, 9, 10].map((i) => ({ file: `wms/customers/fmi/products/o${i}.json`, path: ["layers", 0] as (string | number)[] }))], savingLines: 5, savingBytes: 50 }],
+    };
+    apiMock.mockResolvedValue(report);
+    render(<RefactorHost><DuplicatesView /></RefactorHost>);
+    await act(async () => {});
+    const sections = screen.getAllByRole("region");
+    expect(sections[0].querySelectorAll("li.dup-item").length).toBe(25);
+    expect(sections[0].textContent).toContain("25 of 60");
+    expect(sections[0].querySelectorAll("button").length).toBeGreaterThanOrEqual(26); // Consolidate each + Show more
+    await act(async () => { fireEvent.click(within(sections[0] as HTMLElement).getByRole("button", { name: "Show 25 more" })); });
+    expect(sections[0].querySelectorAll("li.dup-item").length).toBe(50);
+    expect(sections[0].textContent).toContain("50 of 60");
+    await act(async () => { fireEvent.click(within(sections[0] as HTMLElement).getByRole("button", { name: "Show 10 more" })); });
+    expect(sections[0].textContent).toContain("60 of 60");
+    expect(within(sections[0] as HTMLElement).queryByRole("button", { name: /Show/ })).toBeNull();
+    // occurrences: five, then "+6 more" (3 listed behind the button, 3 the server left out)
+    expect(sections[1].querySelectorAll(".dup-item ul li a").length).toBe(5);
+    await act(async () => { fireEvent.click(within(sections[1] as HTMLElement).getByRole("button", { name: "+6 more" })); });
+    expect(sections[1].querySelectorAll(".dup-item ul li a").length).toBe(8);
+    expect(sections[1].textContent).toContain("+3 more not listed");
+    expect(sections[1].textContent).toContain("11 occurrences");
+    // extract-include still gets every occurrence
+    postMock.mockResolvedValueOnce({ status: 422, body: { error: "refused", reason: "x" } });
+    await act(async () => { fireEvent.click(button("Extract to include…")); });
+    const req = postMock.mock.calls.at(-1)![1] as RefactorRequest;
+    expect((req.args as { occurrences: unknown[] }).occurrences.length).toBe(11);
+  });
+
   it("report sections ranked", async () => {
     const report: DuplicatesDto = {
       indexing: false,
@@ -174,7 +210,8 @@ describe("refactoring UI", () => {
         { products: [P, "wms/customers/fmi/products/c.json"], differing: [], addsQids: 0, blockers: ["c.json has no title"], savingLines: 50, savingBytes: 1200 },
         { products: [Q, "wms/customers/fmi/products/d.json"], differing: [{ path: ["layers", 0, "parameter"], values: {} }], addsQids: 2, blockers: [], savingLines: 20, savingBytes: 500, refactor: { kind: "merge-variants", args: { products: [Q, "wms/customers/fmi/products/d.json"] } } },
       ],
-      ranked: [],
+      totals: { files: 2, blocks: 2, variants: 3 },
+      limit: 100,
     };
     apiMock.mockResolvedValue(report);
     render(<RefactorHost><DuplicatesView /></RefactorHost>);
@@ -361,7 +398,8 @@ describe("refactoring UI", () => {
         { hash: "ffff00001111", text: "{}", lines: 9, occurrences: [{ file: P, path: ["layers", 2] }], existingInclude: INC, savingLines: 8, savingBytes: 80 },
       ],
       variants: [{ products: [P, Q], differing: [], addsQids: 0, blockers: [], savingLines: 40, savingBytes: 1000, refactor: merge }],
-      ranked: [],
+      totals: { files: 1, blocks: 1, variants: 1 },
+      limit: 100,
     };
     apiMock.mockResolvedValue(report);
     render(<RefactorHost><DuplicatesView /></RefactorHost>);

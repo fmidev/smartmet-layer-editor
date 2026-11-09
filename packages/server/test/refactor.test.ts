@@ -57,8 +57,9 @@ afterEach(async () => {
   for (const u of upstreams.splice(0)) await u.close();
 });
 
-async function setup(o: { smartmet?: SmartmetManager; refactor?: RefactorOptions; pause?: () => Promise<void>; debounceMs?: number; watch?: boolean } = {}): Promise<Ctx> {
+async function setup(o: { smartmet?: SmartmetManager; refactor?: RefactorOptions; pause?: () => Promise<void>; debounceMs?: number; watch?: boolean; extra?: (fx: ReturnType<typeof writeFixture>) => void } = {}): Promise<Ctx> {
   const fx = writeFixture();
+  o.extra?.(fx);
   fx.write(MAP, pretty(SHARED));
   fx.write(A, pretty(product("A", "ecmwf")));
   fx.write(B, pretty(product("B", "hirlam")));
@@ -132,6 +133,28 @@ const snapshot = (c: Ctx) => {
   return out;
 };
 
+describe("duplication report size", () => {
+  it("limit, totals, capped display lists with intact refactor requests", async () => {
+    const c = await setup({ extra: (fx) => { for (let i = 0; i < 60; i++) fx.write(`${FMI}/layers/dup/d${String(i).padStart(2, "0")}.json`, pretty(SHARED)); } });
+    const report = await analysed(c);
+    expect(report.limit).toBe(100);
+    expect(report.totals.files).toBe(report.files.length);
+    const g = report.files[0];
+    expect(g.files.length).toBe(50);
+    expect(g.more).toBeGreaterThanOrEqual(10);
+    expect((g.refactor.args as { files: string[] }).files.length).toBe(50 + g.more!);
+    expect((g.refactor.args as { files: string[] }).files).toEqual(expect.arrayContaining(g.files));
+    expect(g.files).toContain(g.keep);
+    const lim = (await c.get("/api/duplicates?limit=0")).body as DuplicatesDto;
+    expect(lim.files).toEqual([]);
+    expect(lim.totals).toEqual(report.totals);
+    expect(lim.limit).toBe(0);
+    expect(((await c.get("/api/duplicates?limit=999999")).body as DuplicatesDto).limit).toBe(2000);
+    expect(((await c.get("/api/duplicates?limit=abc")).body as DuplicatesDto).limit).toBe(100);
+    expect(((await c.get("/api/duplicates?limit=1&ranked=1")).body as DuplicatesDto).ranked!.every((r) => r.index === 0)).toBe(true);
+  });
+});
+
 describe("suggestions and report", () => {
   it("report while indexing", async () => {
     let release!: () => void;
@@ -150,7 +173,9 @@ describe("suggestions and report", () => {
     expect(report.files[0].refactor).toEqual({ kind: "consolidate", args: { files: report.files[0].files, keep: report.files[0].keep } });
     const block = report.blocks.find((b) => b.existingInclude === MAP);
     expect(block?.occurrences.map((o) => o.file)).toEqual(expect.arrayContaining([A, B, C]));
-    expect(report.ranked.length).toBe(report.files.length + report.blocks.length + report.variants.length);
+    expect(report.ranked).toBeUndefined();
+    const full = (await c.get("/api/duplicates?ranked=1")).body as DuplicatesDto;
+    expect(full.ranked!.length).toBe(full.files.length + full.blocks.length + full.variants.length);
 
     // after a write the previous report is served, marked updating and stale; so are suggestions
     let hold!: () => void;
