@@ -122,10 +122,11 @@ describe.runIf(conf !== undefined && process.env.SMARTMETD_REAL === "1")("editin
       expect(treeHash(copy)).toBe(originalHash);
       await until("the map to be the original again", 20_000, async () => (await map()).bytes.equals(first.bytes));
 
-      // Dali on the managed smartmetd itself
-      const dali = await fetch(`${(await smartmet()).url}/dali?customer=monitor&product=monitor-test`);
-      console.log("dali monitor-test:", dali.status, dali.headers.get("content-type"));
+      // Dali through the editor's preview proxy
+      const dali = await raw(`/api/preview/map?${q({ product: "dali/customers/monitor/products/monitor-test.json", time: "2008-08-05T12:00:00Z" })}`);
+      console.log("dali monitor-test:", dali.status, dali.type, dali.bytes.length);
       expect(dali.status).toBe(200);
+      expect(dali.type).toMatch(/^image\//);
       const bad = await raw(`/api/preview/map?${q({ product: "dali/customers/pv/products/raw.json", time: "2008-08-05T12:00:00Z" })}`);
       expect(bad.status).toBe(502);
       expect(bad.text.length).toBeGreaterThan(0);
