@@ -43,14 +43,14 @@ class Stop extends Error {
     super("stop");
   }
 }
-const stop = (status: number, body: Record<string, unknown>): never => {
+export const stop = (status: number, body: Record<string, unknown>): never => {
   throw new Stop({ status, body });
 };
 /** A requested path is echoed only when relative: an absolute one never goes back out. */
 const echo = (file: string | undefined) => (file !== undefined && !file.startsWith("/") ? { file } : {});
 const bad = (error: string, file?: string): never => stop(400, { error, ...echo(file) });
 const forbidden = (error: string, file: string): never => stop(403, { error, ...echo(file) });
-const refused = (file: RelPath, reason: string): never => stop(422, { error: "refused", file, reason } satisfies RefusedDto);
+export const refused = (file: RelPath, reason: string): never => stop(422, { error: "refused", file, reason } satisfies RefusedDto);
 
 // ---------------------------------------------------------------------------------------------
 // Request validation
@@ -227,7 +227,7 @@ const bytesOf = (c: Current) => (c.kind === "file" ? c.bytes : undefined);
 const hashOf = (c: Current) => (c.kind === "file" ? sha256(c.bytes) : "");
 
 /** 409: the file is `bytes` (undefined: missing), not what the request expected. */
-function conflict(file: RelPath, bytes: Uint8Array | undefined): never {
+export function conflict(file: RelPath, bytes: Uint8Array | undefined): never {
   const text = bytes === undefined ? undefined : decodeUtf8(bytes);
   const body: ConflictDto = { error: "conflict", file, currentHash: bytes === undefined ? "" : sha256(bytes), ...(text !== undefined ? { currentText: text } : {}) };
   return stop(409, body as unknown as Record<string, unknown>);
@@ -357,6 +357,16 @@ export class Editor {
 
   edit(body: unknown): Promise<Outcome> {
     return this.serial.run(() => this.guard(() => this.editNow(parseBatch(body))));
+  }
+
+  /**
+   * Runs `plan` in the write queue and applies the batch it returns exactly as /api/edit does (the
+   * same checks, conflicts, refusals and undo entry). `plan` reads the files it needs itself, so
+   * nothing can change between its reading and the write; it may throw a Stop (stop, refused,
+   * conflict) to answer instead. Its batch is trusted: it is not validated as a request body.
+   */
+  editPlanned(plan: () => BatchEditRequest): Promise<Outcome> {
+    return this.serial.run(() => this.guard(() => this.editNow(plan())));
   }
 
   undo(body: unknown): Promise<Outcome> {

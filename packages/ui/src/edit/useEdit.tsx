@@ -22,6 +22,11 @@ export interface EditTarget {
   usedBy?: ProductEntry[];
   /** The product the user came from: offers a private copy when it uses the file. */
   product?: string;
+  /**
+   * JSON only: called with the edits before they are sent; resolves with the edits to send instead, or
+   * undefined to cancel the save (e.g. the variant scope question).
+   */
+  beforeSave?: (edits: JsonEdit[]) => Promise<JsonEdit[] | undefined>;
 }
 
 interface CopyPlan { name: string; productHash: string; repoint: JsonEdit[] }
@@ -140,14 +145,20 @@ export function useEdit(target: EditTarget | undefined, reload: () => Promise<vo
     const c = tg.kind === "css" ? cssEdits(tg.fileText, text) : jsonEdits(tg.fileText, text);
     if (!c.ok) { setMessage({ kind: "error", text: c.reason }); return; }
     if (!c.edits.length) { setMessage({ kind: "note", text: "Nothing to save: the edit changes only formatting" }); return; }
-    const body: { json?: JsonEdit[]; css?: CssEdit[] } = tg.kind === "css" ? { css: c.edits as CssEdit[] } : { json: c.edits as JsonEdit[] };
+    // The editor stays read-only from here until the reloaded text is in place, so no keystroke is
+    // typed into a text that the reload then replaces.
+    savingRef.current = true; setSaving(true);
+    let json = c.edits as JsonEdit[];
+    if (tg.kind === "json" && tg.beforeSave) {
+      const changed = await tg.beforeSave(json).catch(() => undefined);
+      if (changed === undefined || targetRef.current?.file !== tg.file) { savingRef.current = false; setSaving(false); return; }
+      json = changed;
+    }
+    const body: { json?: JsonEdit[]; css?: CssEdit[] } = tg.kind === "css" ? { css: c.edits as CssEdit[] } : { json };
     const req: BatchEditRequest = copy && tg.product
       ? { copies: [{ from: tg.file, to: copy.name }], label: `Private copy ${copy.name} for ${tg.product}`,
           edits: [{ file: copy.name, baseHash: tg.hash, ...body }, { file: tg.product, baseHash: copy.productHash, json: copy.repoint }] }
       : { edits: [{ file: tg.file, baseHash: tg.hash, ...body }], label: `Edit ${tg.file}` };
-    // The editor stays read-only from here until the reloaded text is in place, so no keystroke is
-    // typed into a text that the reload then replaces.
-    savingRef.current = true; setSaving(true);
     try {
       const out = await saveBatch(req);
       if (targetRef.current?.file !== tg.file) return; // navigated away meanwhile

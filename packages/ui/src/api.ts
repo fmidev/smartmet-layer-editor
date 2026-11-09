@@ -1,4 +1,4 @@
-import type { EventDto } from "@smartmet-layer-editor/server/dto";
+import type { EventDto, ScaleDto, ScaleTarget, StylesDto } from "@smartmet-layer-editor/server/dto";
 
 const TOKEN_KEY = "smartmet-layer-editor.token";
 let memoryToken = "";
@@ -66,3 +66,14 @@ export function events(onEvent: (e: EventDto) => void, onConnection?: (c: Connec
   };
   return () => es.close();
 }
+
+/** GET /api/scale for a product layer or a layer file. */
+export function fetchScale(t: ScaleTarget): Promise<ScaleDto> {
+  const params: Record<string, string> = "layer" in t
+    ? { product: t.product, layer: JSON.stringify(t.layer), ...(t.variant !== undefined ? { variant: String(t.variant) } : {}) }
+    : { file: t.file, ...(t.product !== undefined ? { product: t.product } : {}) };
+  return api<ScaleDto>("/api/scale", params);
+}
+
+/** GET /api/styles: the product's styles with their overrides matched to base layers. */
+export const fetchStyles = (product: string): Promise<StylesDto> => api<StylesDto>("/api/styles", { product });

@@ -4,7 +4,9 @@ import type { CompletionDeps } from "../edit/completion";
 import { api, ApiError } from "../api";
 import { formatRoute, type Route } from "../route";
 import { useEdit, type EditTarget } from "../edit/useEdit";
+import { parseJsonDoc } from "@smartmet-layer-editor/core";
 import { CodeView } from "./CodeView";
+import { ScaleEditor } from "./ScaleEditor";
 import { IssueList } from "./IssueList";
 import { displayLineFor, type Change } from "./ProductView";
 
@@ -16,6 +18,7 @@ export function FileView({ route, change, onScrolled, fromProduct }: { route: Fi
   const [dto, setDto] = useState<FileDto>();
   const [problem, setProblem] = useState<string>();
   const [asFile, setAsFile] = useState(false);
+  const [scale, setScale] = useState(false);
   const seq = useRef(0);
 
   const load = (): Promise<void> => {
@@ -38,7 +41,7 @@ export function FileView({ route, change, onScrolled, fromProduct }: { route: Fi
   const reload = useCallback(() => loadRef.current(), []);
 
   useEffect(() => {
-    setDto(undefined); setProblem(undefined); setAsFile(false);
+    setDto(undefined); setProblem(undefined); setAsFile(false); setScale(false);
     load();
     return () => { seq.current++; };
   }, [file]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -88,6 +91,8 @@ export function FileView({ route, change, onScrolled, fromProduct }: { route: Fi
     return m;
   }, [dto, compact, file]);
 
+  const isScale = useMemo(() => dto?.kind === "json" && dto.text !== undefined && scaleFile(parseJsonDoc(dto.text).value), [dto]);
+
   if (problem) return <p className="error" role="alert">{problem}</p>;
   if (!dto) return <p className="note">Loading…</p>;
 
@@ -101,12 +106,14 @@ export function FileView({ route, change, onScrolled, fromProduct }: { route: Fi
             <button aria-pressed={asFile} disabled={edit.dirty} onClick={() => setAsFile(true)}>As in file</button>
           </span>
         )}
-        {edit.bar}
+        {isScale && <button aria-pressed={scale} disabled={edit.dirty} onClick={() => setScale(!scale)}>Colour scale</button>}
+        {!scale && edit.bar}
       </header>
       {edit.overlays}
       <div className="pbody">
         <div className="code-pane">
-          {text === undefined ? <p className="note">{dto.tooLarge ? "File too large to display" : "No text available"}</p> : (
+          {scale ? <ScaleEditor target={{ file }} change={change} onClose={() => setScale(false)} />
+          : text === undefined ? <p className="note">{dto.tooLarge ? "File too large to display" : "No text available"}</p> : (
             <CodeView text={text} highlightLine={lineTarget} lineNumbers={compact?.sourceLines} issueLines={issueLines} scrollTo={scrollTo} onScrolled={onScrolled}
               {...(target ? { ...edit.editorProps, schema } : {})} />
           )}
@@ -131,4 +138,12 @@ export function FileView({ route, change, onScrolled, fromProduct }: { route: Fi
       <IssueList issues={dto.issues} productFile={file} />
     </div>
   );
+}
+
+/** An isoband / isoline layer, or an array of bands (objects with lolimit, hilimit or value). */
+function scaleFile(v: unknown): boolean {
+  if (Array.isArray(v)) return v.length > 0 && v.every((b) => b !== null && typeof b === "object" && ("lolimit" in b || "hilimit" in b || "value" in b));
+  if (v === null || typeof v !== "object") return false;
+  const t = (v as { layer_type?: unknown }).layer_type;
+  return t === "isoband" || t === "isoline";
 }

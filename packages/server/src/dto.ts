@@ -87,3 +87,65 @@ export interface DependentsDto {
   copiedIds: { id: string; file?: RelPath; line?: number; via?: "include" | "ref" | "substitution" }[];
   blocked?: string;
 }
+
+// Colour scales (spec §4.5). A scale is addressed by a layer of a product (the resolved tree's path, as
+// in OutlineDto, of the variant with index `variant`, default the first layer), or by an isoband /
+// isoline layer file (its CSS is that of `product`, default the first product using the file).
+export type ScaleTarget = { product: RelPath; layer: JsonPath; variant?: number } | { file: RelPath; product?: RelPath };
+export type ColourSourceDto = "css" | "inline" | "layer" | "none";
+/** A colour as written: `hex` (#rrggbb) and `alpha` for an rgba colour, `text` as written (or "none" …). */
+export interface ColourDto { kind: "rgba" | "none" | "transparent" | "currentColor" | "opaque"; text: string; hex?: string; alpha?: number }
+export interface ScaleBandDto {
+  lo?: number; hi?: number; value?: number;
+  qid?: string; className?: string; autoQid?: boolean; autoClass?: boolean;
+  fill?: ColourDto; stroke?: ColourDto;
+  colourSource: ColourSourceDto; strokeSource: ColourSourceDto;
+  /** the band's object: where it is written (file, line) and its path in that file */
+  source: SourceRef; path: JsonPath;
+  /** the band object has an `attributes` member written in it (false: none, or it comes from an include) */
+  hasAttributes: boolean; attributesIncluded?: boolean;
+}
+export interface ScaleDto {
+  kind: "isoband" | "isoline" | "isoline-generator";
+  bands: ScaleBandDto[];
+  generator?: Record<string, JsonValue>; generatorSource?: SourceRef; generatorPath?: JsonPath;
+  autoqid?: string; autoclass?: string;
+  /** the layer's `css` as written and the file it resolves to */
+  css?: string; cssFile?: RelPath;
+  layerSource: SourceRef;
+  /** detectPattern: the {}-pattern the names follow */
+  pattern?: { qid?: string; className?: string };
+  /** checkScale and the CSS file's own issues */
+  issues: IssueDto[];
+  /** SHA-256 of every file the scale is read from (bands, layer, CSS, the product): the op's baseHashes */
+  hashes: Record<RelPath, string>;
+  /** products using each of those files (absent until indexed) */
+  usedBy?: Record<RelPath, ProductEntry[]>;
+  /** the product the scale was read in (for a file target: the CSS context) */
+  product?: RelPath;
+  /** file target: the products using the file and the CSS file each gives it (at most 30) */
+  contexts?: { product: RelPath; name: string; cssFile?: RelPath }[];
+  /** why operations are refused here (e.g. the scale is set by a variant) */
+  readOnly?: string;
+}
+export type ScaleOp = "split" | "merge" | "insert" | "shift" | "regenerate" | "palette" | "copyPalette" | "colour" | "generator";
+/**
+ * POST /api/scale/op. The server re-reads the scale, runs the core operation and applies its edits as one
+ * batch through the /api/edit path. Every file named in baseHashes (send ScaleDto.hashes) must be unchanged
+ * and every file the op touches must be among them (409 otherwise). A refused op answers 422 (RefusedDto).
+ * args: split {index, at}; merge {index}; insert {index, lo?, hi?, value?, colour?}; shift {delta, from?, to?}
+ * (band indices, `to` exclusive); regenerate {pattern: {qid?, className?}}; palette {stops (2–5), from?, to?};
+ * copyPalette {source: ScaleTarget}; colour {index, colour, which: "fill" | "stroke"}; generator {key, value}.
+ */
+export interface ScaleOpRequest { target: ScaleTarget; op: ScaleOp; args: Record<string, unknown>; baseHashes: Record<RelPath, string>; label?: string }
+
+/** GET /api/styles?product=<rel>: styleModel of the resolved product. */
+export interface StyleOverrideDto {
+  qid?: string; tag?: string;
+  /** path in the resolved product, where it is written, and its value */
+  path: JsonPath; source?: SourceRef; value: JsonValue;
+  issue?: IssueCode;
+  /** the matched base (view) layer */
+  base?: { path: JsonPath; layerType?: string; qid?: string; source?: SourceRef };
+}
+export interface StylesDto { styles: { name: string; title?: JsonValue; source?: SourceRef; overrides: StyleOverrideDto[] }[] }

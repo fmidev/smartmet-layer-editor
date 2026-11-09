@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { parseJsonDoc } from "@smartmet-layer-editor/core";
+import { parseJsonDoc, type JsonEdit } from "@smartmet-layer-editor/core";
 import type { IncludesDto, IssueDto, OutlineDto, ProductDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
-import { formatRoute, type Route } from "../route";
+import { formatRoute, type ProductMode, type Route } from "../route";
+import { touchesBaseLayers, variantOnlyEdits } from "../edit/variant-scope";
 import { useEdit, type EditTarget } from "../edit/useEdit";
 import { CodeView, type Mark } from "./CodeView";
 import { IssueList } from "./IssueList";
 import { LayerActions, layersArrayAt, nodeLabel, type MoveTarget, type Notice } from "./LayerActions";
 import { Outline } from "./Outline";
+import { ScaleEditor, type VariantContext } from "./ScaleEditor";
+import { ScopeDialog } from "./ScopeDialog";
+import { StylesView } from "./StylesView";
+import { VariantsTable } from "./VariantsTable";
 
 export interface Change { seq: number; /** absent: anything may have changed (reconnect) */ files?: string[] }
 type ProductRoute = Extract<Route, { view: "product" }>;
@@ -39,7 +44,7 @@ export function displayLineFor(sourceLines: number[], line: number): number {
 
 export function ProductView({ route, change, onScrolled }: { route: ProductRoute; change: Change; onScrolled?: (pos: number) => void }) {
   const file = route.file;
-  const wanted = route.mode === "raw" ? "raw" : "resolved";
+  const wanted: ProductMode = route.mode ?? "resolved";
   const [dto, setDto] = useState<ProductDto>();
   const [problem, setProblem] = useState<string>();
   const [scrollTo, setScrollTo] = useState<{ line?: number; pos?: number }>();
@@ -47,6 +52,8 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const shown = useRef<Set<string>>(new Set());
   const loadedFor = useRef<string | undefined>(undefined);
   const [notice, setNotice] = useState<Notice>();
+  const [scaleNode, setScaleNode] = useState<OutlineDto>(); // the layer whose colour scale is open
+  const [scopeAsk, setScopeAsk] = useState<{ edits: JsonEdit[]; resolve: (e: JsonEdit[] | undefined) => void }>();
 
   const load = (): Promise<void> => {
     const n = ++seq.current;
@@ -70,7 +77,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
 
   useEffect(() => { // new file: start clean
     loadedFor.current = file;
-    setDto(undefined); setProblem(undefined); setScrollTo(undefined); setNotice(undefined);
+    setDto(undefined); setProblem(undefined); setScrollTo(undefined); setNotice(undefined); setScaleNode(undefined);
     shown.current = new Set([file]);
     load();
     return () => { seq.current++; };
@@ -88,11 +95,21 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const go = (r: ProductRoute) => { window.location.hash = formatRoute(r); };
 
   const resolved = layer?.resolved;
-  const mode = resolved ? wanted : "raw"; // nothing to resolve (e.g. unparseable): show the raw text
+  const mode: ProductMode = resolved || wanted === "variants" || wanted === "styles" ? wanted : "raw"; // nothing to resolve (e.g. unparseable): show the raw text
   useEffect(() => { setScrollTo(undefined); }, [mode, layerIndex]); // positions differ per text
+  useEffect(() => { setScaleNode(undefined); }, [layerIndex, mode]);
+  // A line to show in the Raw editor (e.g. a style override's Edit), once the text is there.
+  const hasText = dto !== undefined;
+  useEffect(() => {
+    if (mode === "raw" && route.line !== undefined && dto) setScrollTo({ line: displayLineFor(dto.raw.sourceLines, route.line) });
+  }, [mode, route.line, hasText]); // eslint-disable-line react-hooks/exhaustive-deps
+  // With variants, an edit of a base-layer value asks: all variants, or this variant only.
+  const variantName = layer ? layer.name ?? `Layer ${layerIndex + 1}` : "";
+  const beforeSave = useMemo(() => !dto?.hasVariants || !layer ? undefined : (edits: JsonEdit[]) =>
+    touchesBaseLayers(edits) ? new Promise<JsonEdit[] | undefined>((resolve) => setScopeAsk({ edits, resolve })) : Promise.resolve(edits), [dto, layer]);
   // The Raw tab edits the product file through its compact text; Resolved stays read-only.
   const target = useMemo<EditTarget | undefined>(() => mode !== "raw" || !dto || dto.text === undefined || !dto.hash ? undefined
-    : { file, kind: "json", fileText: dto.text, hash: dto.hash, shownText: dto.raw.text }, [mode, dto, file]);
+    : { file, kind: "json", fileText: dto.text, hash: dto.hash, shownText: dto.raw.text, ...(beforeSave ? { beforeSave } : {}) }, [mode, dto, file, beforeSave]);
   const edit = useEdit(target, reload);
   const includes = useMemo(() => target ? { includes: (prefix: string) =>
     api<IncludesDto>("/api/includes", { product: file, prefix }) } : undefined, [target, file]);
@@ -161,6 +178,26 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
       {...(edit.dirty ? { blocked: "Save or discard your edits first" } : {})} notify={setNotice} onChanged={() => { void reload(); }} />;
   };
   const text = mode === "raw" ? dto.raw.text : resolved?.text;
+  const hasStyles = p.root === "wms" && root !== null && typeof root === "object" && !Array.isArray(root) && Array.isArray(root.styles);
+  const scaleButton = (n: OutlineDto) => n.layerType === "isoband" || n.layerType === "isoline"
+    ? <button className="scale-button" aria-label={`Colour scale of ${n.qid ?? n.layerType}`} title="Colour scale" onClick={() => setScaleNode(n)}>scale</button> : null;
+  const variantCtx: VariantContext | undefined = dto.hasVariants && layer && scaleNode && dto.text !== undefined && dto.hash ? {
+    index: layer.index, name: variantName, productFile: file, productText: dto.text, productHash: dto.hash, qids,
+    ...(scaleNode.qid !== undefined ? { layerQid: scaleNode.qid } : {}), ...(scaleNode.inFile ? { layerPath: scaleNode.path } : {}),
+  } : undefined;
+  const pane = () => {
+    if (mode === "styles") return <StylesView product={file} change={change} />;
+    if (mode === "variants") return dto.text === undefined || !dto.hash ? <p className="note">The product file cannot be read.</p> : (
+      <VariantsTable productFile={file} text={dto.text} hash={dto.hash} selected={layer?.index} notify={setNotice} onChanged={() => { void reload(); }}
+        onSelect={(vi) => { const at = dto.layers.findIndex((l) => l.index === vi); if (at >= 0) go({ ...route, layer: at }); }} />
+    );
+    if (scaleNode) return <ScaleEditor target={{ product: file, layer: scaleNode.path, ...(dto.hasVariants && layer ? { variant: layer.index } : {}) }}
+      change={change} onClose={() => setScaleNode(undefined)} {...(variantCtx ? { variant: variantCtx } : {})} />;
+    return text === undefined ? <p className="note">No resolved text for this layer.</p> : (
+      <CodeView text={text} lineNumbers={mode === "raw" ? dto.raw.sourceLines : undefined} marks={marks}
+        issueLines={issueLines} tooltip={tooltip} scrollTo={scrollTo} onScrolled={onScrolled} {...(target ? { ...edit.editorProps, schema: includes } : {})} />
+    );
+  };
   return (
     <div className="product">
       <header className="phead">
@@ -170,10 +207,21 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
         <span className="toggle">
           <button aria-pressed={mode === "resolved"} onClick={() => go({ ...route, mode: "resolved" })}>Resolved</button>
           <button aria-pressed={mode === "raw"} onClick={() => go({ ...route, mode: "raw" })}>Raw</button>
+          {hasStyles && <button aria-pressed={mode === "styles"} onClick={() => go({ ...route, mode: "styles" })}>Styles</button>}
+          {dto.hasVariants && <button aria-pressed={mode === "variants"} onClick={() => go({ ...route, mode: "variants" })}>Variants</button>}
         </span>
         {edit.bar}
       </header>
       {edit.overlays}
+      {scopeAsk && dto.text !== undefined && layer && (
+        <ScopeDialog variant={variantName} plan={(qid) => {
+          const added = qid === undefined ? undefined : (() => { const r = variantOnlyEdits(dto.text!, scopeAsk.edits, layer.index, qids); return !r.ok && "needsQid" in r ? { layer: r.needsQid.layer, qid } : undefined; })();
+          return variantOnlyEdits(dto.text!, scopeAsk.edits, layer.index, qids, added);
+        }}
+          onAll={() => { scopeAsk.resolve(scopeAsk.edits); setScopeAsk(undefined); }}
+          onVariant={(edits) => { scopeAsk.resolve(edits); setScopeAsk(undefined); }}
+          onCancel={() => { scopeAsk.resolve(undefined); setScopeAsk(undefined); }} />
+      )}
       {notice && <p className={notice.kind === "error" ? "error" : "note"} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>}
       {dto.hasVariants && (
         <p className="note">This file publishes only its variants ({dto.layers.length} layers){" "}
@@ -183,13 +231,8 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
         </p>
       )}
       <div className="pbody">
-        {layer && <aside className="outline-pane"><Outline nodes={layer.outline} onPick={pick} productFile={file} variant={dto.hasVariants ? layer?.name : undefined} actions={actions} /></aside>}
-        <div className="code-pane">
-          {text === undefined ? <p className="note">No resolved text for this layer.</p> : (
-            <CodeView text={text} lineNumbers={mode === "raw" ? dto.raw.sourceLines : undefined} marks={marks}
-              issueLines={issueLines} tooltip={tooltip} scrollTo={scrollTo} onScrolled={onScrolled} {...(target ? { ...edit.editorProps, schema: includes } : {})} />
-          )}
-        </div>
+        {layer && <aside className="outline-pane"><Outline nodes={layer.outline} onPick={pick} productFile={file} variant={dto.hasVariants ? layer?.name : undefined} actions={actions} extra={scaleButton} /></aside>}
+        <div className="code-pane">{pane()}</div>
       </div>
       <IssueList issues={dto.issues} productFile={file} />
     </div>

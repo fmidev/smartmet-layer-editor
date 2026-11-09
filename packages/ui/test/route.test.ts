@@ -15,6 +15,16 @@ describe("route", () => {
     expect(parseRoute("#/product/a.json")).toEqual({ view: "product", file: "a.json", mode: "resolved" });
   });
 
+  it("styles and variants modes; a raw line", () => {
+    for (const r of [
+      { view: "product" as const, file: "a.json", mode: "styles" as const },
+      { view: "product" as const, file: "a.json", mode: "variants" as const, layer: 2 },
+      { view: "product" as const, file: "a.json", mode: "raw" as const, line: 12 },
+    ]) expect(parseRoute(formatRoute(r))).toEqual(r);
+    expect(parseRoute("#/product/a.json?mode=resolved&line=3")).toEqual({ view: "product", file: "a.json", mode: "resolved" });
+    expect(parseRoute("#/product/a.json?mode=zap")).toEqual({ view: "product", file: "a.json", mode: "resolved" });
+  });
+
   it("unknown hash is home", () => {
     for (const h of ["", "#", "#/nope", "#/product", "#/product/%E0%A4%A", "#/problems/x"]) {
       expect(parseRoute(h)).toEqual({ view: "home" });

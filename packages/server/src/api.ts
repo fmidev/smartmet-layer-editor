@@ -60,6 +60,7 @@ import type {
 } from "./dto.js";
 import { toAbs, toRel } from "./paths.js";
 import type { CheckoutState } from "./state.js";
+import { registerScaleApi } from "./scale.js";
 import { sha256, type Editor, type Outcome } from "./write.js";
 
 /** Files larger than this are not sent (FileDto.tooLarge). */
@@ -438,6 +439,8 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
     }));
     return { products, indexing, ...(indexing && index !== undefined ? { updating: true as const } : {}), ...(st === "failed" ? { failed: true as const } : {}) };
   });
+
+  registerScaleApi(app, co, state, editor, { rel: m.rel, message: m.message, issue: m.issue, entry: m.entry, lineFinder: () => lineFinder(co), productAt: (rel, abs) => productAt(co, rel, abs) });
 
   const answer = (reply: FastifyReply, o: Outcome) => reply.code(o.status).send(o.body);
   app.post("/api/edit", async (request, reply) => answer(reply, await editor.edit(request.body)));

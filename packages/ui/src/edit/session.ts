@@ -4,7 +4,7 @@ import {
   applyCssEdits, applyJsonEdits, editsFromCompact, parseCssDoc, parseJsonDoc, resolveJsonInclude,
   type CssEdit, type Fs, type JsonEdit, type JsonPath, type JsonValue,
 } from "@smartmet-layer-editor/core";
-import type { BatchEditRequest, ConflictDto, EditResponse, HistoryDto, HistoryErrorDto, RefusedDto, WriteFailedDto } from "@smartmet-layer-editor/server/dto";
+import type { BatchEditRequest, ConflictDto, EditResponse, HistoryDto, HistoryErrorDto, RefusedDto, ScaleOpRequest, WriteFailedDto } from "@smartmet-layer-editor/server/dto";
 import { api, post } from "../api";
 
 export const CSS_REFUSED = "Edit this CSS change in a text editor; only declaration values can be changed here";
@@ -166,15 +166,20 @@ export type SaveOutcome =
   | { kind: "refused"; reason: string }
   | { kind: "failed"; message: string };
 
-export async function saveBatch(req: BatchEditRequest): Promise<SaveOutcome> {
+export const saveBatch = (req: BatchEditRequest): Promise<SaveOutcome> => postEdit("/api/edit", req);
+
+/** A colour scale operation, run and written by the server (one batch, one undo step). */
+export const scaleOp = (req: ScaleOpRequest): Promise<SaveOutcome> => postEdit("/api/scale/op", req);
+
+async function postEdit(path: string, req: unknown): Promise<SaveOutcome> {
   try {
-    const r = await post<unknown>("/api/edit", req);
+    const r = await post<unknown>(path, req);
     if (r.status === 200) { historyChanged(); return { kind: "saved", response: r.body as EditResponse }; }
-    if (r.status === 409) return { kind: "conflict", conflict: r.body as ConflictDto };
+    if (r.status === 409 && (r.body as { error?: string } | undefined)?.error === "conflict") return { kind: "conflict", conflict: r.body as ConflictDto };
     if (r.status === 422) return { kind: "refused", reason: (r.body as RefusedDto).reason };
     if (r.status === 500) {
       const w = r.body as WriteFailedDto;
-      return { kind: "failed", message: `Writing ${w.file} failed${w.written?.length ? ` after writing ${w.written.join(", ")}` : ""}; see the server log` };
+      if (w?.error === "write-failed") return { kind: "failed", message: `Writing ${w.file} failed${w.written?.length ? ` after writing ${w.written.join(", ")}` : ""}; see the server log` };
     }
     const reason = (r.body as { reason?: string; error?: string } | undefined);
     return { kind: "failed", message: reason?.reason ?? reason?.error ?? `Save failed (${r.status})` };

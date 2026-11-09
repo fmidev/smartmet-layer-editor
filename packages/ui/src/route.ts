@@ -1,6 +1,9 @@
+export type ProductMode = "raw" | "resolved" | "styles" | "variants";
+const MODES: string[] = ["raw", "styles", "variants"];
+
 export type Route =
   | { view: "home" }
-  | { view: "product"; file: string; layer?: number; mode?: "raw" | "resolved" }
+  | { view: "product"; file: string; layer?: number; mode?: ProductMode; /** raw mode: the product file's line to show */ line?: number }
   | { view: "file"; file: string; line?: number }
   | { view: "problems" };
 
@@ -22,9 +25,12 @@ export function parseRoute(hash: string): Route {
       const line = int(q.get("line"));
       return line === undefined ? { view: "file", file } : { view: "file", file, line };
     }
-    const r: Route = { view: "product", file, mode: q.get("mode") === "raw" ? "raw" : "resolved" };
+    const mode = q.get("mode");
+    const r: Route = { view: "product", file, mode: mode !== null && MODES.includes(mode) ? (mode as ProductMode) : "resolved" };
     const layer = int(q.get("layer"));
     if (layer !== undefined) r.layer = layer;
+    const line = int(q.get("line"));
+    if (line !== undefined && r.mode === "raw") r.line = line;
     return r;
   }
   return { view: "home" };
@@ -38,7 +44,8 @@ export function formatRoute(r: Route): string {
     case "product": {
       const q: string[] = [];
       if (r.layer !== undefined) q.push(`layer=${r.layer}`);
-      if (r.mode === "raw") q.push("mode=raw");
+      if (r.mode !== undefined && r.mode !== "resolved") q.push(`mode=${r.mode}`);
+      if (r.line !== undefined && r.mode === "raw") q.push(`line=${r.line}`);
       return `#/product/${encodeURIComponent(r.file)}${q.length ? `?${q.join("&")}` : ""}`;
     }
   }

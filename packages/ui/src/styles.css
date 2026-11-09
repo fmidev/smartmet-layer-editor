@@ -110,3 +110,22 @@ table.diff .diff-add td:last-child, table.diff .diff-change td:last-child { back
 .menu button { text-align: left; border: 0; background: none; padding: 3px 10px; color: inherit; cursor: pointer; }
 .menu button:hover:not(:disabled) { background: var(--hover); }
 .compact-json { white-space: pre-wrap; overflow-wrap: anywhere; display: block; max-height: 40vh; overflow: auto; }
+/* Colour scale editor, styles and variants views */
+.scale-button { font-size: 11px; padding: 0 4px; margin-left: 4px; }
+.scale-editor { padding: 8px; overflow: auto; }
+.scale-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.scale-head h3 { margin: 0; font-size: 14px; }
+.scale-toolbar, .scale-tool, .generator { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.scale-body { display: flex; gap: 12px; align-items: flex-start; }
+table.bands, .overrides, .variants-table table { border-collapse: collapse; font-size: 12px; }
+table.bands td, table.bands th, .overrides td, .overrides th, .variants-table td, .variants-table th { border-bottom: 1px solid var(--border); padding: 2px 4px; text-align: left; vertical-align: top; }
+tr.selected { background: var(--sel); }
+.swatch { display: inline-block; width: 18px; height: 14px; border: 1px solid var(--border); vertical-align: middle; margin-right: 4px; }
+.colour-bar rect.selected { stroke: var(--fg); stroke-width: 2px; }
+.colour-bar-bg { fill: none; stroke: var(--border); }
+.colour-bar-tick { font-size: 10px; fill: var(--muted); }
+.scale-picker .picker-list { list-style: none; padding: 0; max-height: 240px; overflow: auto; }
+.styles-view section { margin-bottom: 12px; }
+.styles-view h3 { font-size: 14px; margin: 4px 0; }
+.overrides tr.issue-row { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.scope-qid { margin-top: 8px; }
