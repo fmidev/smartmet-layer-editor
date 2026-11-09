@@ -56,7 +56,7 @@ const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * Replaces `abs` as a whole path with `name`: followed by "/", the end, punctuation, or a "." that ends a
  * sentence; not when the name continues (a sibling such as `<abs>-old` or `<abs>.d`).
  */
-const redact = (abs: string, name: string) => {
+export const redact = (abs: string, name: string) => {
   const re = new RegExp(`${escapeRegExp(abs)}(?=/|$|[^\\w.~+-]|\\.(?:$|[^\\w~+-]))`, "g");
   return (line: string) => line.replace(re, name);
 };

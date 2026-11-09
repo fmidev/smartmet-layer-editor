@@ -177,3 +177,38 @@ export interface StyleOverrideDto {
   base?: { path: JsonPath; layerType?: string; qid?: string; source?: SourceRef };
 }
 export interface StylesDto { styles: { name: string; title?: JsonValue; source?: SourceRef; overrides: StyleOverrideDto[] }[] }
+
+// Preview (spec §6). The server builds every upstream request itself from validated parameters and
+// forwards only GET /wms and /dali on the SmartMet Server's base URL (30 s timeout, no redirects).
+/** 503 from every /api/preview route: no server to render on (see `status`). */
+export interface NoServerDto { error: "no-server"; status: SmartmetStatusDto }
+/**
+ * 502 (map, options, cnf) or 404 (legend: "no-legend"): the server refused or failed. `status` is the
+ * upstream HTTP status (0: no answer, e.g. a timeout); `text` the WMS ServiceException, X-WMS-Error or
+ * X-Dali-Error text with the checkout path written `<checkout>`.
+ */
+export interface PreviewErrorDto { error: "server" | "no-legend"; status: number; text: string }
+/**
+ * GET /api/preview/map?product=<rel>&variant=<name>&style=<name>&time=<ISO 8601 UTC>&elevation=<n>&width=<px>&height=<px>&format=png|svg
+ * answers the image bytes (WMS GetMap in EPSG:3857; Dali: customer, product, type and time only, the product
+ * sets its own size). GET /api/preview/legend?product=…&variant=…&style=… answers a PNG legend.
+ * GET /api/preview/options?product=<rel>&variant=<name> answers PreviewOptionsDto (from the server's
+ * GetCapabilities, cached 30 s per server).
+ */
+export interface PreviewOptionsDto {
+  times?: string[]; defaultTime?: string; elevations?: number[]; styles?: { name: string; title?: string }[];
+  /** the layer is in the server's capabilities (always false for Dali products) */
+  listed: boolean; note?: string;
+}
+/**
+ * GET /api/preview/cnf?product=<rel>&variant=<name>&stage=1..4: the server's resolution of the product
+ * (`type=cnf` / `format=cnf`) beside core's for the same stage (ResolutionStage: 1 parsed, 2 query-string
+ * references, 3 includes, 4 ref: paths; the WMS GetMap stages are one lower from 2 on, and its stage 1
+ * is core's 1 and 2). `differences`: the first paths where they differ (at most 50).
+ */
+export interface PreviewCnfDto {
+  server: JsonValue; core: JsonValue; equal: boolean; stage: 1 | 2 | 3 | 4;
+  differences: { path: JsonPath; server?: JsonValue; core?: JsonValue }[];
+  /** what the comparison leaves out, or why some difference is expected */
+  notes?: string[];
+}

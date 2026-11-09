@@ -6,6 +6,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { openCheckout } from "@smartmet-layer-editor/core";
 import { registerApi } from "./api.js";
+import type { PreviewOptions } from "./preview.js";
 import { confinedFs } from "./confine.js";
 import { securityHook } from "./security.js";
 import { SmartmetManager } from "./smartmetd.js";
@@ -29,6 +30,8 @@ export interface AppOptions {
   log?: (err: unknown) => void;
   /** the SmartMet Server for the preview (default: off); stopped when the app closes */
   smartmet?: SmartmetManager;
+  /** preview proxy limits (tests) */
+  preview?: PreviewOptions;
 }
 
 export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstance; state: CheckoutState }> {
@@ -56,7 +59,7 @@ export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstanc
   });
   const editor = new Editor(co, { written: (files) => state.noteWritten(files), log });
   const smartmet = opts.smartmet ?? new SmartmetManager({ mode: "off", reason: "not configured" });
-  registerApi(app, co, state, editor, smartmet);
+  registerApi(app, co, state, editor, smartmet, opts.preview);
   if (opts.uiDir !== undefined) await app.register(fastifyStatic, { root: path.resolve(opts.uiDir), prefix: "/" });
   app.addHook("onClose", async () => {
     state.close();

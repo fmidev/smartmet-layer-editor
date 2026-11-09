@@ -61,6 +61,7 @@ import type {
 } from "./dto.js";
 import { toAbs, toRel } from "./paths.js";
 import type { CheckoutState } from "./state.js";
+import { registerPreviewApi, type PreviewOptions } from "./preview.js";
 import { registerScaleApi } from "./scale.js";
 import type { SmartmetManager } from "./smartmetd.js";
 import { sha256, type Editor, type Outcome } from "./write.js";
@@ -173,7 +174,7 @@ function fileKind(rel: RelPath): FileDto["kind"] {
   return ext === "json" || ext === "css" || ext === "svg" ? ext : "other";
 }
 
-export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutState, editor: Editor, smartmet: SmartmetManager): void {
+export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutState, editor: Editor, smartmet: SmartmetManager, preview: PreviewOptions = {}): void {
   const m = mapper(co);
 
   /** The absolute path of the `file` query parameter, or a 400 reply. */
@@ -450,6 +451,8 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
   });
 
   registerScaleApi(app, co, state, editor, { rel: m.rel, message: m.message, issue: m.issue, entry: m.entry, lineFinder: () => lineFinder(co), productAt: (rel, abs) => productAt(co, rel, abs) });
+
+  registerPreviewApi(app, co, smartmet, (rel, abs) => productAt(co, rel, abs), preview);
 
   const answer = (reply: FastifyReply, o: Outcome) => reply.code(o.status).send(o.body);
   app.post("/api/edit", async (request, reply) => answer(reply, await editor.edit(request.body)));
