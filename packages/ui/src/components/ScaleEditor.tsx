@@ -68,7 +68,7 @@ function Cell({ value, onCommit, label, disabled, size = 8 }: { value: string; o
 }
 
 /** A colour input that reports on the native change event (the picker closed), not on every input. */
-function ColourInput({ value, label, disabled, onCommit }: { value: string; label: string; disabled?: boolean; onCommit: (hex: string) => void }) {
+function ColourInput({ value, label, disabled, onCommit, resetKey }: { value: string; label: string; disabled?: boolean; onCommit: (hex: string) => void; resetKey?: number }) {
   const ref = useRef<HTMLInputElement>(null);
   const commit = useRef(onCommit);
   commit.current = onCommit;
@@ -79,7 +79,8 @@ function ColourInput({ value, label, disabled, onCommit }: { value: string; labe
     el.addEventListener("change", on);
     return () => el.removeEventListener("change", on);
   }, [value]);
-  useEffect(() => { if (ref.current) ref.current.value = value; }, [value]);
+  // resetKey changes when the colour was not applied (refused op, cancelled dialog): show the band's colour again
+  useEffect(() => { if (ref.current) ref.current.value = value; }, [value, resetKey]);
   return <input ref={ref} type="color" aria-label={label} defaultValue={value} disabled={disabled} />;
 }
 
@@ -143,6 +144,8 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
   const [acked, setAcked] = useState<Set<string>>(new Set());
   const [usage, setUsage] = useState<{ file: string; users: ProductEntry[]; action: Action }>();
   const [scope, setScope] = useState<Action>();
+  const [resetN, setResetN] = useState(0);
+  const resetColours = () => setResetN((n) => n + 1);
   const seq = useRef(0);
 
   const key = JSON.stringify(target);
@@ -178,6 +181,7 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
     else if (out.kind === "conflict") setMessage({ kind: "error", text: `${out.conflict.file} changed on disk; the scale was reloaded, try again` });
     else setMessage({ kind: "error", text: out.kind === "refused" ? out.reason : out.message });
     if (out.kind === "saved" || out.kind === "conflict") void load();
+    if (out.kind !== "saved") resetColours();
   };
 
   const send = async (a: Action) => {
@@ -319,7 +323,7 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
                     <td><Cell label={`class ${i + 1}`} value={b.className ?? ""} size={16} disabled={locked || b.attributesIncluded} onCommit={(v) => setClass(i, v)} />{b.autoClass && <span className="note" title={`autoclass ${dto.autoclass}`}> auto</span>}</td>
                     <td>
                       <span className="swatch" data-testid={`swatch-${i}`} style={{ background: c?.hex ?? "transparent", opacity: alpha }} title={c?.text ?? "none"} />
-                      <ColourInput label={`colour ${i + 1}`} value={hex} disabled={locked} onCommit={(h) => setColour(i, h, alpha)} />
+                      <ColourInput resetKey={resetN} label={`colour ${i + 1}`} value={hex} disabled={locked} onCommit={(h) => setColour(i, h, alpha)} />
                       <span className="note"> {sourceOf(b)}</span>
                     </td>
                     <td><Cell label={`alpha ${i + 1}`} value={c?.kind === "rgba" ? String(alpha) : ""} size={4} disabled={locked || c?.kind !== "rgba"}
@@ -341,7 +345,7 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
         <UsageDialog file={usage.file} usedBy={usage.users}
           onEditShared={() => { const next = new Set(acked).add(usage.file); setAcked(next); const a = usage.action; setUsage(undefined); perform(a, next); }}
           onPrivateCopy={() => undefined}
-          onCancel={() => setUsage(undefined)} />
+          onCancel={() => { setUsage(undefined); resetColours(); }} />
       )}
       {scope && variant && (
         <ScopeDialog variant={variant.name} plan={scopePlan(scope)}
@@ -352,7 +356,7 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
             void saveBatch({ edits: [{ file: variant.productFile, baseHash: variant.productHash, json }], label: `${a.label} (variant ${variant.name})` })
               .then((out) => outcome(out, a.label)).finally(() => setBusy(false));
           }}
-          onCancel={() => setScope(undefined)} />
+          onCancel={() => { setScope(undefined); resetColours(); }} />
       )}
     </div>
   );

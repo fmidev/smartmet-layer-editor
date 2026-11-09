@@ -68,7 +68,7 @@ describe("package entries", () => {
         "regenerateNames",
         "ScaleOpError",
         "setBandColour",
-    "setBandStrokeWidth",
+        "setBandStrokeWidth",
         "setGenerator",
         "setVariantValue",
         "variantOverrideKey",

@@ -121,6 +121,25 @@ describe("scale editor", () => {
     expect(colourText("#0000ff", 1)).toBe("#0000ff");
   });
 
+  it("the colour input shows the band's colour again after a refused op or a cancelled dialog", async () => {
+    await show(dto({ usedBy: { [P]: [], [L]: [{ file: P, name: "t" }], [CSS]: [{ file: P, name: "t" }, { file: "wms/customers/fmi/products/u.json", name: "u" }] } }));
+    const input = () => screen.getByLabelText("colour 1") as HTMLInputElement;
+    input().value = "#00ff00";
+    fireEvent.change(input());
+    await flush();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel (discard my edit)" }));
+    await flush();
+    expect(input().value).toBe("#0000ff");
+    input().value = "#00ff00";
+    fireEvent.change(input());
+    postMock.mockResolvedValueOnce({ status: 422, body: { error: "refused", file: P, reason: "no" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit the shared file" }));
+    await flush();
+    expect(screen.getByRole("alert").textContent).toBe("no");
+    expect(input().value).toBe("#0000ff");
+  });
+
   it("shared css asks first", async () => {
     await show(dto({ usedBy: { [P]: [], [L]: [{ file: P, name: "t" }], [CSS]: [{ file: P, name: "t" }, { file: "wms/customers/fmi/products/u.json", name: "u" }] } }));
     fireEvent.click(screen.getByRole("button", { name: "Apply palette…" }));
