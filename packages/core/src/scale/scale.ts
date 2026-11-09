@@ -29,6 +29,8 @@ export interface Band {
   autoClass?: boolean;
   /** the band object as written (resolved: includes expanded); scale operations copy it */
   raw: JsonValue;
+  /** the band's `attributes` object comes from a json: / ref: include, not from the band itself */
+  attributesIncluded?: boolean;
   origin: Origin;
 }
 
@@ -214,7 +216,10 @@ function readIsoband(n: RObject): Omit<Band, keyof BandColours> {
     else if (k === "lolimit") b.lo = asDouble(c);
     else if (k === "hilimit") b.hi = asDouble(c);
     else if (k === "value") b.lo = b.hi = asDouble(c);
-    else if (k === "attributes") b.attributes = readAttributes(c);
+    else if (k === "attributes") {
+      b.attributes = readAttributes(c);
+      if (c.origin.via === "include" || c.origin.via === "ref" || c.origin.file !== n.origin.file) b.attributesIncluded = true;
+    }
   }
   return b;
 }
@@ -226,7 +231,10 @@ function readIsoline(n: RObject): Omit<Band, keyof BandColours> {
     const c = n.entries.get(k)!;
     if (k === "qid") b.qid = asString(c);
     else if (k === "value") b.value = asDouble(c) ?? 0;
-    else if (k === "attributes") b.attributes = readAttributes(c);
+    else if (k === "attributes") {
+      b.attributes = readAttributes(c);
+      if (c.origin.via === "include" || c.origin.via === "ref" || c.origin.file !== n.origin.file) b.attributesIncluded = true;
+    }
   }
   return b;
 }

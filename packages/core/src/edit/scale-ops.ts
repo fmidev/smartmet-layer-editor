@@ -114,6 +114,9 @@ function nameBy(scale: Scale, pattern: string, lo: number | undefined, hi: numbe
 }
 
 const hasLimits = (scale: Scale, b: Band) => scale.kind !== "isoband" || b.lo !== undefined || b.hi !== undefined;
+/** Both limits defined (R6: only such bands carry pattern names); isolines always. */
+const closedLimits = (scale: Scale, lo: number | undefined, hi: number | undefined) => scale.kind !== "isoband" || (lo !== undefined && hi !== undefined);
+const closed = (scale: Scale, b: Band) => closedLimits(scale, b.lo, b.hi);
 const loOf = (scale: Scale, b: Band) => (scale.kind === "isoband" ? b.lo : b.value);
 const hiOf = (scale: Scale, b: Band) => (scale.kind === "isoband" ? b.hi : b.value);
 
@@ -146,6 +149,50 @@ function ensureRules(out: Out, scale: Scale, from: string | undefined, classes: 
     if (!single(cls) || added.has(cls) || rulesOf(scale.cssDoc, cls).length > 0) continue;
     added.add(cls);
     out.css(scale.cssFile, { op: "addRule", className: cls, decls: { ...decls } });
+  }
+}
+
+/**
+ * Moves CSS rules for bands whose class changes (`moves`: band → new class). For each new class
+ * the old class's declarations (merged, R17) are added (addRule) or set on its existing rule
+ * (setDecl); an old rule is removed only when no band of this scale uses the class afterwards and
+ * it has exactly one rule. Refused when an old or new class is in `sharedClasses`, when one new
+ * class would get two different styles, when a styled class would get a name that is not a valid
+ * CSS class (e.g. decimal limits: `T_0_2,5`), or when a target rule is defined more than once.
+ */
+function moveClasses(out: Out, scale: Scale, moves: Map<Band, string | undefined>, sharedClasses: Set<string>): void {
+  for (const [b, nc] of moves)
+    for (const c of [b.className, nc])
+      if (c !== undefined && sharedClasses.has(c)) refuse(`Class ${c} is used by another scale; renaming it would change that scale too`);
+  if (!cssUsable(scale)) return;
+  const doc = scale.cssDoc;
+  const file = scale.cssFile;
+  const finalUsed = new Set(scale.bands.map((b) => (moves.has(b) ? moves.get(b) : b.className)));
+  const wanted = new Map<string, Record<string, string>>();
+  for (const [b, nc] of moves) {
+    if (!single(b.className)) continue;
+    const decls = declsOf(doc, b.className);
+    if (Object.keys(decls).length === 0) continue;
+    if (!single(nc)) return refuse(`The new class name '${nc ?? ""}' of band ${b.qid ?? ""} is not a valid CSS class name; its style cannot follow it`);
+    const prev = wanted.get(nc);
+    if (prev !== undefined && JSON.stringify(prev) !== JSON.stringify(decls)) refuse(`Bands with different styles would get one class ${nc}`);
+    wanted.set(nc, decls);
+  }
+  const removed = new Set<string>();
+  for (const b of moves.keys()) {
+    const old = b.className;
+    if (!single(old) || finalUsed.has(old) || removed.has(old) || rulesOf(doc, old).length !== 1) continue;
+    removed.add(old);
+    out.css(file, { op: "removeRule", className: old });
+  }
+  for (const [nc, decls] of wanted) {
+    const existing = removed.has(nc) ? 0 : rulesOf(doc, nc).length;
+    if (existing > 1) refuse(`Rule .${nc} is defined ${existing} times in ${scale.css}; fix that first`);
+    if (existing === 0) out.css(file, { op: "addRule", className: nc, decls });
+    else {
+      const have = declsOf(doc, nc);
+      for (const [prop, value] of Object.entries(decls)) if (have[prop] !== value) out.css(file, { op: "setDecl", className: nc, prop, value });
+    }
   }
 }
 
@@ -189,8 +236,8 @@ function candidates(name: string, args: string[]): string[] {
 }
 
 function detectOne(scale: Scale, nameOf: (b: Band) => string | undefined): string | undefined {
-  // Bands without limits (the missing-value band) are left out: their names rarely follow the pattern.
-  const bands = scale.bands.filter((b) => hasLimits(scale, b));
+  // R6: only closed bands; open-ended and missing-value bands are usually named otherwise.
+  const bands = scale.bands.filter((b) => closed(scale, b));
   if (bands.length === 0 || bands.some((b) => !nameOf(b))) return undefined;
   const first = bands[0];
   return candidates(nameOf(first)!, autoArgs(scale, first)).find((p) =>
@@ -201,8 +248,8 @@ function detectOne(scale: Scale, nameOf: (b: Band) => string | undefined): strin
 /**
  * The `{}`-pattern the scale's qids / classes follow under formatAuto's rules (`.` → `,`,
  * `inf` / `-inf` / `nan` for missing limits), e.g. `Temperature_{}_{}`; undefined when neither
- * follows one. Every band with a limit (isolines: every band) must match; bands without limits
- * are ignored. Two placeholders are preferred to one.
+ * follows one. Every closed band (both limits; isolines: every band) must match; open-ended and
+ * missing-value bands are ignored (R6). Two placeholders are preferred to one.
  */
 export function detectPattern(scale: Scale): { qid?: string; className?: string } | undefined {
   if (scale.kind === "isoline-generator") return undefined;
@@ -238,21 +285,26 @@ export function splitBand(scale: Scale, i: number, at: number): FileEdits {
   if (b.hi === undefined) delete second.hilimit;
   out.json(pos.file, { op: "set", path: [...b.origin.path, "hilimit"], value: at });
 
+  // R6: a closed piece takes the pattern name; an open-ended piece keeps the old name.
+  const closed1 = closedLimits(scale, b.lo, at);
+  const closed2 = closedLimits(scale, at, b.hi);
   const qid = literalQid(b);
   if (qid !== undefined) {
     if (pat?.qid !== undefined) {
-      out.json(pos.file, { op: "set", path: [...b.origin.path, "qid"], value: nameBy(scale, pat.qid, b.lo, at) });
-      second.qid = nameBy(scale, pat.qid, at, b.hi);
+      const q1 = closed1 ? nameBy(scale, pat.qid, b.lo, at) : qid;
+      if (q1 !== qid) out.json(pos.file, { op: "set", path: [...b.origin.path, "qid"], value: q1 });
+      second.qid = closed2 ? nameBy(scale, pat.qid, at, b.hi) : closed1 ? qid : uniqueQid(scale, qid);
     } else second.qid = uniqueQid(scale, qid);
   }
 
   let cls1 = literalClass(b);
   let cls2 = cls1;
   if (cls1 !== undefined && pat?.className !== undefined) {
-    cls1 = nameBy(scale, pat.className, b.lo, at);
-    cls2 = nameBy(scale, pat.className, at, b.hi);
-    out.json(pos.file, { op: "set", path: [...b.origin.path, "attributes", "class"], value: cls1 });
-    (second.attributes as Obj).class = cls2;
+    const old = cls1;
+    if (closed1) cls1 = nameBy(scale, pat.className, b.lo, at);
+    if (closed2) cls2 = nameBy(scale, pat.className, at, b.hi);
+    if (cls1 !== old) out.json(pos.file, { op: "set", path: [...b.origin.path, "attributes", "class"], value: cls1 });
+    (second.attributes as Obj).class = cls2!;
   }
   ensureRules(out, scale, b.className, [effectiveClass(scale, cls1, b.lo, at), effectiveClass(scale, cls2, at, b.hi)]);
 
@@ -282,10 +334,12 @@ export function mergeBands(scale: Scale, i: number): FileEdits {
   if (hi === undefined) {
     if ("hilimit" in rawOf(a)) out.json(file, { op: "remove", path: [...a.origin.path, "hilimit"] });
   } else out.json(file, { op: "set", path: [...a.origin.path, "hilimit"], value: hi });
-  if (literalQid(a) !== undefined && pat?.qid !== undefined)
+  // R6: an open-ended result keeps band i's names.
+  const named = closedLimits(scale, lo, hi);
+  if (named && literalQid(a) !== undefined && pat?.qid !== undefined)
     out.json(file, { op: "set", path: [...a.origin.path, "qid"], value: nameBy(scale, pat.qid, lo, hi) });
   let cls = literalClass(a);
-  if (cls !== undefined && pat?.className !== undefined) {
+  if (named && cls !== undefined && pat?.className !== undefined) {
     cls = nameBy(scale, pat.className, lo, hi);
     out.json(file, { op: "set", path: [...a.origin.path, "attributes", "class"], value: cls });
   }
@@ -324,7 +378,8 @@ export function insertBand(scale: Scale, i: number, band: { lo?: number; hi?: nu
     lo = hi = band.value;
   }
 
-  const pat = detectPattern(scale);
+  // R6: an open-ended new band gets no pattern name.
+  const pat = closedLimits(scale, lo, hi) ? detectPattern(scale) : undefined;
   if (pat?.qid !== undefined && !scale.bands.every((b) => b.autoQid)) obj.qid = nameBy(scale, pat.qid, lo, hi);
   if (scale.kind === "isoband" && band.value !== undefined) obj.value = band.value;
   else if (scale.kind === "isoband") {
@@ -339,6 +394,8 @@ export function insertBand(scale: Scale, i: number, band: { lo?: number; hi?: nu
   const prop = scale.kind === "isoband" ? "fill" : "stroke";
 
   const out = new Out();
+  if (cls !== undefined && band.colour !== undefined && scale.cssDoc !== undefined && !cssUsable(scale))
+    refuse(`${scale.css ?? "The CSS file"} has a syntax error; fix it before giving the new band a colour`);
   const inCss = single(cls) && cssUsable(scale);
   let colour: string | undefined;
   if (band.colour !== undefined) colour = colourText(band.colour, undefined);
@@ -368,16 +425,26 @@ const literalOrUndef = (v: JsonValue | undefined) => (typeof v === "string" && v
  * Adds `delta` to the limits (isolines: values) of bands from..to-1 (band indices, default all).
  * For a partial shift the touching limit of a neighbouring band outside the range moves too, so
  * no gap or overlap appears; refused if a band would become inverted. Literal qids / classes are
- * not renamed (regenerateNames does that).
+ * not renamed (regenerateNames does that); classes made by autoclass change with the limits, so
+ * their CSS rules are moved as in regenerateNames (refused for a class in `sharedClasses`, or a
+ * new name that is not a valid CSS class).
  */
-export function shiftLimits(scale: Scale, delta: number, from = 0, to = scale.bands.length): FileEdits {
+export function shiftLimits(scale: Scale, delta: number, from = 0, to = scale.bands.length, sharedClasses: Set<string> = new Set()): FileEdits {
   noGenerator(scale, "shift");
   if (!Number.isFinite(delta)) refuse("The shift must be a finite number");
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to > scale.bands.length || from > to)
     refuse(`Band range out of range: ${from}…${to}`);
   const inRange = scale.bands.slice(from, to);
   const out = new Out();
-  const set = (b: Band, key: string, v: number) => out.json(b.origin.file, { op: "set", path: [...b.origin.path, key], value: tidy(v) });
+  // new limits per moved band (isolines: lo = hi = value)
+  const moved = new Map<Band, { lo: number | undefined; hi: number | undefined }>();
+  const set = (b: Band, key: string, v: number) => {
+    out.json(b.origin.file, { op: "set", path: [...b.origin.path, key], value: tidy(v) });
+    const m = moved.get(b) ?? { lo: loOf(scale, b), hi: hiOf(scale, b) };
+    if (key !== "hilimit") m.lo = tidy(v);
+    if (key !== "lolimit") m.hi = tidy(v);
+    moved.set(b, m);
+  };
   const check = (b: Band, lo: number | undefined, hi: number | undefined) => {
     if ((lo ?? -Infinity) - (hi ?? Infinity) > TOL)
       refuse(`Band ${b.qid ?? ""} would be inverted: lolimit ${show(lo, "-inf")} above hilimit ${show(hi, "inf")}`);
@@ -404,6 +471,15 @@ export function shiftLimits(scale: Scale, delta: number, from = 0, to = scale.ba
       check(b, lo, hi);
     }
   }
+  // Auto classes follow the limits: their rules must follow too.
+  const moves = new Map<Band, string | undefined>();
+  if (scale.autoclass !== undefined)
+    for (const [b, m] of moved) {
+      if (!b.autoClass) continue;
+      const nc = nameBy(scale, scale.autoclass, m.lo, m.hi);
+      if (nc !== b.className) moves.set(b, nc);
+    }
+  moveClasses(out, scale, moves, sharedClasses);
   return out.result();
 }
 
@@ -411,14 +487,13 @@ export function shiftLimits(scale: Scale, delta: number, from = 0, to = scale.ba
 // regenerateNames
 
 /**
- * Renames qids / classes of the bands with limits (isolines: all bands) by `pattern` (formatAuto
- * rules). When every band is auto-named, the layer's autoqid / autoclass is changed instead;
- * otherwise literal names are written into the bands. A renamed class moves its CSS rule:
- * removeRule (only when no band of this scale still uses the old class, and the class has one
- * rule) + addRule with the old class's declarations, or setDecl on each declaration when the new
- * class already has a rule. Refused when the result has duplicate qids, when two bands with
- * different styles would get one class, or when an old or new class is in `sharedClasses` (classes
- * used by other scales, from the caller's usage index).
+ * Renames qids / classes by `pattern` (formatAuto rules). When every band is auto-named the
+ * layer's autoqid / autoclass is changed, which renames every band, open-ended and missing-value
+ * ones included (server semantics). Otherwise literal names are written into the closed bands
+ * only (R6); open-ended bands keep their names. Renamed classes move their CSS rules
+ * (moveClasses: removeRule + addRule, or setDecl onto an existing rule). Refused when the result
+ * has duplicate qids, or by moveClasses (shared classes from the caller's usage index, styles
+ * that would collide, invalid class names).
  */
 export function regenerateNames(
   scale: Scale,
@@ -428,11 +503,14 @@ export function regenerateNames(
   noGenerator(scale, "rename");
   const out = new Out();
   const layer = scale.layerOrigin;
-  const targets = scale.bands.filter((b) => hasLimits(scale, b));
   const name = (p: string, b: Band) => nameBy(scale, p, loOf(scale, b), hiOf(scale, b));
+  // Literal names: closed bands only (R6). A changed layer pattern renames every auto band.
+  const literalTargets = scale.bands.filter((b) => closed(scale, b));
 
   if (pattern.qid !== undefined) {
     const p = pattern.qid;
+    const allAuto = scale.bands.every((b) => b.autoQid);
+    const targets = allAuto ? scale.bands : literalTargets;
     const finalQids = scale.bands.map((b) => (targets.includes(b) ? name(p, b) : b.qid));
     const seen = new Set<string>();
     for (const q of finalQids) {
@@ -440,7 +518,7 @@ export function regenerateNames(
       if (seen.has(q)) refuse(`The pattern gives a duplicate qid '${q}'`);
       seen.add(q);
     }
-    if (scale.bands.every((b) => b.autoQid)) {
+    if (allAuto) {
       if (scale.autoqid !== p) out.json(layer.file, { op: "set", path: [...layer.path, "autoqid"], value: p });
     } else
       for (const b of targets)
@@ -449,51 +527,15 @@ export function regenerateNames(
 
   if (pattern.className !== undefined) {
     const p = pattern.className;
-    const renamed = targets.filter((b) => b.className !== name(p, b));
-    for (const b of renamed)
-      for (const c of [b.className, name(p, b)])
-        if (c !== undefined && sharedClasses.has(c)) refuse(`Class ${c} is used by another scale; renaming it would change that scale too`);
-
     const allAuto = scale.bands.every((b) => b.autoClass);
+    const targets = allAuto ? scale.bands : literalTargets;
+    const moves = new Map<Band, string | undefined>();
+    for (const b of targets) if (b.className !== name(p, b)) moves.set(b, name(p, b));
     if (allAuto) {
       if (scale.autoclass !== p) out.json(layer.file, { op: "set", path: [...layer.path, "autoclass"], value: p });
     } else
-      for (const b of renamed) out.json(b.origin.file, { op: "set", path: [...b.origin.path, "attributes", "class"], value: name(p, b) });
-
-    if (cssUsable(scale)) {
-      const doc = scale.cssDoc;
-      const file = scale.cssFile;
-      const finalUsed = new Set(scale.bands.map((b) => (renamed.includes(b) ? name(p, b) : b.className)));
-      // new class → declarations from the old class (must agree when several bands map to it)
-      const wanted = new Map<string, Record<string, string>>();
-      for (const b of renamed) {
-        const nc = name(p, b);
-        if (!single(b.className) || !single(nc)) continue;
-        const decls = declsOf(doc, b.className);
-        if (Object.keys(decls).length === 0) continue;
-        const prev = wanted.get(nc);
-        if (prev !== undefined && JSON.stringify(prev) !== JSON.stringify(decls))
-          refuse(`The pattern gives class ${nc} to bands with different styles`);
-        wanted.set(nc, decls);
-      }
-      const removed = new Set<string>();
-      for (const b of renamed) {
-        const old = b.className;
-        if (!single(old) || finalUsed.has(old) || removed.has(old) || rulesOf(doc, old).length !== 1) continue;
-        removed.add(old);
-        out.css(file, { op: "removeRule", className: old });
-      }
-      for (const [nc, decls] of wanted) {
-        const existing = removed.has(nc) ? 0 : rulesOf(doc, nc).length;
-        if (existing > 1) refuse(`Rule .${nc} is defined ${existing} times in ${scale.css}; fix that first`);
-        if (existing === 0) out.css(file, { op: "addRule", className: nc, decls });
-        else {
-          const have = declsOf(doc, nc);
-          for (const [prop, value] of Object.entries(decls))
-            if (have[prop] !== value) out.css(file, { op: "setDecl", className: nc, prop, value });
-        }
-      }
-    }
+      for (const [b, nc] of moves) out.json(b.origin.file, { op: "set", path: [...b.origin.path, "attributes", "class"], value: nc! });
+    moveClasses(out, scale, moves, sharedClasses);
   }
   return out.result();
 }
@@ -527,6 +569,7 @@ function writeColours(scale: Scale, assign: Map<Band, Colour | string>, prop: "f
   const byClass = new Map<string, string>();
   for (const [b, c] of assign) {
     const source = prop === "fill" ? b.colourSource : b.strokeSource;
+    if (source !== "css" && b.attributesIncluded) refuse("The band's attributes come from an include; edit that file");
     if (source === "css" && scale.cssDoc !== undefined && scale.cssFile !== undefined) {
       const cls = winningClass(scale.cssDoc, b, prop)!;
       const rules = rulesOf(scale.cssDoc, cls);

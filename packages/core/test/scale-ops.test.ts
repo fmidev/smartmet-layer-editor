@@ -187,7 +187,7 @@ describe("detectPattern", () => {
   it("detectPattern none", () => {
     expect(detectPattern(load(inlineIsobandFiles()))).toBeUndefined();
   });
-  it("autoqid and decimal commas, open limits", () => {
+  it("decimal commas; open and missing-value bands ignored (R6)", () => {
     const f = inlineIsobandFiles();
     f[PRODUCT] = json({
       views: [
@@ -196,8 +196,10 @@ describe("detectPattern", () => {
             {
               layer_type: "isoband",
               isobands: [
-                { qid: "r_-inf_0,5", hilimit: 0.5 },
-                { qid: "r_0,5_inf", lolimit: 0.5 },
+                { qid: "r_low", hilimit: 0.5 },
+                { qid: "r_0,5_1,5", lolimit: 0.5, hilimit: 1.5 },
+                { qid: "r_1,5_2,5", lolimit: 1.5, hilimit: 2.5 },
+                { qid: "r_high", lolimit: 2.5 },
                 { qid: "r_missing" },
               ],
             },
@@ -492,5 +494,91 @@ describe("generator", () => {
     expect(() => setGenerator(s, "startvalue", 20)).toThrow(/endvalue/);
     expect(() => setGenerator(s, "colour", 1)).toThrow(ScaleOpError);
     expect(() => setGenerator(load(isolineFiles()), "interval", 1)).toThrow(ScaleOpError);
+  });
+});
+
+describe("fix round 1", () => {
+  it("shift on an autoclass scale moves the CSS rules", () => {
+    const files = autoFiles();
+    const { scale, files: after } = run(files, shiftLimits(load(files), 5));
+    expect(scale.bands.map((b) => b.className)).toEqual(["T_5_10", "T_10_15"]);
+    expect(hex(scale)).toEqual(["#ff0000", undefined]);
+    expect(after[CSS]).toContain(".T_5_10 { fill: #ff0000; }");
+    expect(after[CSS]).not.toContain("T_0_5");
+    expect(() => shiftLimits(load(files), 2.5)).toThrow(/not a valid CSS class/);
+    expect(() => shiftLimits(load(files), 5, 0, 2, new Set(["T_0_5"]))).toThrow(/another scale/);
+  });
+
+  it("all-auto regenerate moves the rules of every auto band, the missing-value band included", () => {
+    const files = autoFiles();
+    files[PRODUCT] = files[PRODUCT].replace('"isobands": [', '"isobands": [\n                {},');
+    files[CSS] += ".T_nan_nan { fill: #cccccc; }\n";
+    const s = load(files);
+    expect(s.bands[0].className).toBe("T_nan_nan");
+    const { scale, files: after } = run(files, regenerateNames(s, { qid: "U_{}_{}", className: "U_{}_{}" }, new Set()));
+    expect(scale.bands.map((b) => b.className)).toEqual(["U_nan_nan", "U_0_5", "U_5_10"]);
+    expect(hex(scale)).toEqual(["#cccccc", "#ff0000", undefined]);
+    expect(after[CSS]).not.toContain("T_nan_nan");
+    expect(() => regenerateNames(s, { className: "U_{}_{}" }, new Set(["T_nan_nan"]))).toThrow(/T_nan_nan/);
+    expect(() => regenerateNames(s, { className: "U_{}_{}" }, new Set(["U_nan_nan"]))).toThrow(/U_nan_nan/);
+  });
+
+  /** isobandFiles plus an open top band named differently. */
+  function openFiles(): Files {
+    const f = isobandFiles();
+    const bands = JSON.parse(f[BANDS]);
+    bands.push({ qid: "Temperature_20", lolimit: 20, attributes: { class: "Temperature_20" } });
+    f[BANDS] = json(bands);
+    f[CSS] += ".Temperature_20 { fill: #ff00ff; }\n";
+    return f;
+  }
+
+  it("R6: detectPattern ignores open bands; regenerate leaves them as written", () => {
+    const files = openFiles();
+    expect(detectPattern(load(files))).toEqual({ qid: "Temperature_{}_{}", className: "Temperature_{}_{}" });
+    const { scale, files: after } = run(files, regenerateNames(load(files), { qid: "T2m_{}_{}", className: "T2m_{}_{}" }, new Set()));
+    expect(scale.bands.map((b) => b.qid)).toEqual(["T2m_-10_0", "T2m_0_10", "T2m_10_20", "Temperature_20"]);
+    expect(scale.bands[3].className).toBe("Temperature_20");
+    expect(after[CSS]).toContain(".Temperature_20 { fill: #ff00ff; }");
+    expect(hex(scale)).toEqual(["#0000ff", "#00ff00", "#ff0000", "#ff00ff"]);
+  });
+
+  it("R6: split / merge / insert keep old names on open-ended pieces", () => {
+    const files = openFiles();
+    const sp = run(files, splitBand(load(files), 3, 30));
+    expect(sp.scale.bands.slice(3).map((b) => [b.lo ?? null, b.hi ?? null, b.qid, b.className])).toEqual([
+      [20, 30, "Temperature_20_30", "Temperature_20_30"],
+      [30, null, "Temperature_20", "Temperature_20"],
+    ]);
+    expect(hex(sp.scale).slice(3)).toEqual(["#ff00ff", "#ff00ff"]);
+
+    const mg = run(files, mergeBands(load(files), 2));
+    expect(mg.scale.bands.slice(2).map((b) => [b.lo ?? null, b.hi ?? null, b.qid, b.className])).toEqual([[10, null, "Temperature_10_20", "Temperature_10_20"]]);
+
+    const ins = run(files, insertBand(load(files), 0, { hi: -10 }));
+    expect(JSON.parse(ins.files[BANDS])[0]).toEqual({ hilimit: -10 });
+  });
+
+  it("insert refuses a colour when the CSS file has a syntax error", () => {
+    const files = isobandFiles();
+    files[CSS] += ".broken { fill: red;\n";
+    expect(() => insertBand(load(files), 0, { lo: -20, hi: -10, colour: "#abcdef" })).toThrow(/syntax error/);
+  });
+
+  it("colours refuse attributes from an include", () => {
+    const files = inlineIsobandFiles();
+    files[PRODUCT] = json({ views: [{ layers: [{ layer_type: "isoband", isobands: [{ lolimit: 0, hilimit: 1, attributes: "json:attrs/a.json" }] }] }] });
+    files[`${C}/layers/attrs/a.json`] = json({ fill: "#ff0000" });
+    const s = load(files);
+    expect(s.bands[0].colourSource).toBe("inline");
+    expect(() => setBandColour(s, 0, "#000000", "fill")).toThrow(/include/);
+  });
+
+  it("a copied rule merges the declarations of duplicate rules (R17)", () => {
+    const files = isobandFiles();
+    files[CSS] += ".Temperature_0_10 { fill: #00aa00; }\n";
+    const { scale, files: after } = run(files, splitBand(load(files), 1, 5));
+    expect(after[CSS]).toContain(".Temperature_5_10 { fill: #00aa00; stroke-width: 0.5; }");
+    expect(hex(scale)[2]).toBe("#00aa00");
   });
 });
