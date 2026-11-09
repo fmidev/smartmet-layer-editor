@@ -48,6 +48,12 @@ describe("package entries", () => {
   it("the main entry exports exactly the public API", () => {
     expect(Object.keys(main).sort()).toEqual(
       [
+        "addLayer",
+        "addQid",
+        "deleteLayer",
+        "duplicateLayer",
+        "moveLayer",
+        "suggestQid",
         "applyCssEdits",
         "applyJsonEdits",
         "diffJson",

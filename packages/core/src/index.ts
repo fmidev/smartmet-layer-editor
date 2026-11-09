@@ -29,6 +29,7 @@ export {
 export { locatePath, offsetToLine, parseJsonDoc, type JsonDoc } from "./jsondoc/parse.js";
 export { applyJsonEdits, type EditResult, type JsonEdit } from "./jsondoc/edit.js";
 export { diffJson, editsFromCompact } from "./jsondoc/diff.js";
+export { addLayer, addQid, deleteLayer, duplicateLayer, moveLayer, suggestQid, type OpFailCode, type OpResult } from "./edit/layers.js";
 export { applyCssEdits, parseCssDoc, type CssDoc, type CssEdit, type CssRuleInfo } from "./cssdoc/cssdoc.js";
 
 // Display
