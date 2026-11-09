@@ -15,12 +15,19 @@ import * as os from "node:os";
 import * as path from "node:path";
 import {
   addLayer,
+  applyCssEdits,
   applyJsonEdits,
   editsFromCompact,
+  expandWmsLayers,
   listProducts,
   openCheckout,
   parseJsonDoc,
+  readScale,
+  setBandColour,
   setVariantValue,
+  splitBand,
+  type FileEdits,
+  type RNode,
   variantOverrideKey,
   type JsonEdit,
   type JsonPath,
@@ -47,7 +54,7 @@ function git(real: string, args: string[]): string {
 
 /** git status --porcelain and a hash over the path and content of every tracked and untracked (not ignored) file. */
 function snapshotReal(real: string): { status: string; hash: string; files: number } {
-  const status = git(real, ["status", "--porcelain"]);
+  const status = git(real, ["status", "--porcelain", "--ignored"]);
   const names = git(real, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).split("\0").filter(Boolean).sort();
   const h = createHash("sha256");
   for (const n of names) {
@@ -196,6 +203,29 @@ if (!conf) {
     const product = (rel: string) => get<ProductDto>(`/api/product?file=${q(rel)}`);
     const scaleOf = (t: { product: string; layer: JsonPath; variant?: number }) =>
       get<ScaleDto>(`/api/scale?product=${q(t.product)}&layer=${q(JSON.stringify(t.layer))}${t.variant !== undefined ? `&variant=${t.variant}` : ""}`);
+    /** The texts core's scale operation produces from the files on disk now (checkout-relative path to text). */
+    const expectedScale = (t: { product: string; layer: JsonPath; variant?: number }, op: (scale: NonNullable<ReturnType<typeof readScale>>) => FileEdits): Map<string, string> => {
+      const co = openCheckout(confinedFs(copy), copy);
+      const p = listProducts(co, "wms").find((x) => x.file === path.join(copy, t.product));
+      if (!p) throw new Error(`no product ${t.product}`);
+      const w = expandWmsLayers(co, p, t.variant === undefined ? {} : { only: t.variant });
+      let n: RNode | undefined = w.layers[0]?.root;
+      for (const seg of t.layer) {
+        if (n === undefined) break;
+        n = typeof seg === "number" ? (n.kind === "array" ? n.items[seg] : undefined) : n.kind === "object" ? n.entries.get(seg) : undefined;
+      }
+      const scale = n === undefined ? undefined : readScale(co, p.root, p.customer, n);
+      if (!scale) throw new Error("no scale to compute the expected edit from");
+      const out = new Map<string, string>();
+      for (const e of op(scale)) {
+        const rel = path.relative(copy, e.file);
+        const text = out.get(rel) ?? fs.readFileSync(path.join(copy, rel), "utf8");
+        const r = e.json !== undefined ? applyJsonEdits(text, e.json) : applyCssEdits(text, e.css ?? []);
+        if (!r.ok) throw new Error(`${rel}: ${r.reason}`);
+        out.set(rel, r.text);
+      }
+      return out;
+    };
     const undo = (id: string) => ok("/api/undo", { id });
 
     beforeAll(async () => {
@@ -224,6 +254,8 @@ if (!conf) {
     });
 
     afterAll(async () => {
+      // let a running index build finish so nothing reads the copy while it is removed
+      for (let i = 0; i < 12000 && state && state.status().state === "building"; i++) await new Promise((r) => setTimeout(r, 50));
       await app?.close();
       if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
       console.log("timings (s):\n" + timings.map(([w, ms]) => `  ${(ms / 1000).toFixed(1).padStart(6)} ${w}`).join("\n"));
@@ -396,13 +428,15 @@ if (!conf) {
           const alpha = b.fill?.alpha ?? 1;
           const hex = b.fill!.hex === "#123456" ? "#654321" : "#123456";
           const colour = alpha < 1 ? `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${alpha})` : hex;
+          const expected = expectedScale(scaleTarget, (sc_) => setBandColour(sc_, sc.colourBand, colour, "fill"));
           const req: ScaleOpRequest = { target: scaleTarget, op: "colour", args: { index: sc.colourBand, colour, which: "fill" }, baseHashes: s.hashes, label: "Set colour" };
           const res = await ok("/api/scale/op", req);
           return {
             res,
             check: async (before, after, changed) => {
               expect(changed.length, `files changed: ${changed.join(", ")}`).toBeGreaterThan(0);
-              expect(changed.every((f) => f === s.cssFile || f === b.source.file), `only the CSS (or the band's own file) changes: ${changed.join(", ")}`).toBe(true);
+              expect(changed, "exactly the files core's edit changes").toEqual([...expected.keys()].filter((f) => expected.get(f) !== readOriginal(f)).sort());
+              for (const [f, text] of expected) expect(read(f), `exact bytes of ${f}`).toBe(text);
               const text = changed.map((f) => region(readOriginal(f), read(f)));
               const added = text.map((r) => r.added).join("|").toLowerCase();
               expect(added, "the new colour is what was added").toContain(colour.toLowerCase().replace(/^#/, ""));
@@ -423,13 +457,14 @@ if (!conf) {
           const s = await scaleOf(scaleTarget);
           const b = s.bands[sc.splitBand];
           const at = Math.floor((b.lo! + b.hi!) / 2);
+          const expected = expectedScale(scaleTarget, (sc_) => splitBand(sc_, sc.splitBand, at));
           const res = await ok("/api/scale/op", { target: scaleTarget, op: "split", args: { index: sc.splitBand, at }, baseHashes: s.hashes, label: "Split band" } satisfies ScaleOpRequest);
           return {
             res,
             check: async (_before, _after, changed) => {
               expect(changed.length).toBeGreaterThan(0);
-              expect(changed.every((f) => s.hashes[f] !== undefined), `only files of the scale change: ${changed.join(", ")}`).toBe(true);
-              for (const f of changed) expect(Math.abs(read(f).length - readOriginal(f).length), f).toBeLessThan(2000);
+              expect(changed, "exactly the files core's edit changes").toEqual([...expected.keys()].filter((f) => expected.get(f) !== readOriginal(f)).sort());
+              for (const [f, text] of expected) expect(read(f), `exact bytes of ${f}`).toBe(text);
               const n = await scaleOf(scaleTarget);
               expect(n.bands.length, "one band more").toBe(s.bands.length + 1);
               expect(n.bands[sc.splitBand].hi).toBe(at);
@@ -561,7 +596,7 @@ if (!conf) {
       // the original bytes: the copy's file as it was before any edit (kept in memory on first need)
       const c = originalText.get(rel);
       if (c !== undefined) return c;
-      throw new Error(`original of ${rel} not captured`);
+      throw new Error(`unexpected file ${rel}: its original was not captured (it is not among the files the edit may touch)`);
     };
     const originalText = new Map<string, string>();
     /** Captures the text of the files an edit may touch, before it is applied. */
