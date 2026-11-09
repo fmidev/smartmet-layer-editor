@@ -136,6 +136,17 @@ function productAt(co: Checkout, rel: RelPath, abs: string): ProductRef | undefi
   return { root, customer, file: abs, name, ...(root === "wms" ? { layerName: wmsLayerName(customer, name) } : {}) };
 }
 
+/** Every "qid" string member below `n`. */
+function collectQids(n: RNode, out: Set<string>): void {
+  if (n.kind === "array") n.items.forEach((x) => collectQids(x, out));
+  else if (n.kind === "object") {
+    for (const [k, x] of n.entries) {
+      if (k === "qid" && x.kind === "scalar" && typeof x.value === "string") out.add(x.value);
+      else collectQids(x, out);
+    }
+  }
+}
+
 function fileKind(rel: RelPath): FileDto["kind"] {
   const m = /\.([^./]+)$/.exec(rel);
   const ext = m?.[1].toLowerCase();
@@ -204,8 +215,10 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
         const src = source(s.origin);
         if (src !== undefined) resolved.spans.push({ from: s.from, to: s.to, source: src });
       }
-      const outline = (n: OutlineNode): OutlineDto => {
+      const outline = (n: OutlineNode, ancestorsInFile: boolean): OutlineDto => {
         const span = spanOf.get(JSON.stringify(n.path));
+        const o = n.origin;
+        const inFile = ancestorsInFile && o.file === p.file && o.via === undefined && JSON.stringify(o.path) === JSON.stringify(n.path);
         return {
           kind: n.kind,
           path: n.path,
@@ -215,16 +228,19 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
           ...(n.parameter !== undefined ? { parameter: n.parameter } : {}),
           source: source(n.origin) ?? productSource,
           ...(span !== undefined ? { span } : {}),
-          children: n.children.map(outline),
+          inFile,
+          children: n.children.map((c) => outline(c, inFile)),
         };
       };
       dto.resolved = resolved;
-      dto.outline = productOutline(root).map(outline);
+      dto.outline = productOutline(root).map((n) => outline(n, true));
+      collectQids(root, qids);
       return dto;
     };
 
     let hasVariants = false;
     const layers: LayerDto[] = [];
+    const qids = new Set<string>();
     if (p.root === "wms") {
       const w = expandWmsLayers(co, p);
       hasVariants = w.hasVariants;
@@ -249,6 +265,7 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
       raw: text === undefined ? { text: "", sourceLines: [] } : formatCompactMapped(text),
       ...(text !== undefined ? { text } : {}),
       ...(bytes !== undefined ? { hash: sha256(bytes) } : {}),
+      qids: [...qids],
       hasVariants,
       layers,
       issues: issues.map(m.issue),
@@ -299,25 +316,30 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
     const typed = typeof prefix === "string" ? prefix : "";
     const root = rootDir(co, p.root);
     const layers = layersDir(co, p.root, p.customer);
-    const dirs = [
-      { dir: layers, files: listLayerFiles(co, p.root, p.customer), absolute: false },
-      { dir: `${root}/resources/layers`, files: listResourceFiles(co, p.root), absolute: true },
-      { dir: `${root}/resources`, files: listResourceFiles(co, p.root), absolute: true },
+    // Lookup order for a relative name: the customer's layers directory, the root, resources/layers, resources;
+    // for a name with a leading "/": the root, resources/layers, resources.
+    const files = [...listLayerFiles(co, p.root, p.customer), ...listResourceFiles(co, p.root)].filter((f) => f.endsWith(".json"));
+    const bases = [
+      { dir: layers, lead: "" },
+      { dir: root, lead: "" },
+      { dir: `${root}/resources/layers`, lead: "" },
+      { dir: `${root}/resources`, lead: "" },
+      { dir: root, lead: "/" },
+      { dir: `${root}/resources/layers`, lead: "/" },
+      { dir: `${root}/resources`, lead: "/" },
     ];
     const seen = new Set<string>();
     const out: IncludeCandidate[] = [];
-    for (const d of dirs) {
-      for (const f of d.files) {
-        if (!f.startsWith(`${d.dir}/`) || !f.endsWith(".json")) continue;
-        const rel = f.slice(d.dir.length + 1);
-        for (const name of d.absolute ? [rel, `/${rel}`] : [rel]) {
-          if (!name.startsWith(typed) || seen.has(`${name}\0${f}`)) continue;
-          seen.add(`${name}\0${f}`);
-          const hit = resolveJsonInclude(co.fs, root, `${layers}/`, name).file;
-          const file = m.rel(f);
-          if (file !== undefined) out.push({ name, file, picked: hit === f });
-          if (out.length >= MAX_INCLUDES) return { candidates: out };
-        }
+    for (const d of bases) {
+      for (const f of files) {
+        if (!f.startsWith(`${d.dir}/`)) continue;
+        const name = d.lead + f.slice(d.dir.length + 1);
+        if (!name.startsWith(typed) || seen.has(`${name}\0${f}`)) continue;
+        seen.add(`${name}\0${f}`);
+        const file = m.rel(f);
+        if (file === undefined) continue;
+        if (out.length >= MAX_INCLUDES) return { candidates: out, truncated: true };
+        out.push({ name, file, picked: resolveJsonInclude(co.fs, root, `${layers}/`, name).file === f });
       }
     }
     return { candidates: out };

@@ -25,6 +25,15 @@ describe("member completion for isoband", () => {
     expect(o.apply).toBe('parameter"');
   });
 
+  it("replaces the whole name under the cursor, not just the part before it", () => {
+    const t = '{"layer_type":"isoband","par|ameter":1}';
+    const r = completeMembers(strip(t), at(t))!;
+    expect(strip(t).slice(r.from, r.to)).toBe("parameter");
+    const u = '{"layers":["json:iso|bands/t.json"]}';
+    const p = includePrefix(strip(u), at(u))!;
+    expect(strip(u).slice(p.from, p.to)).toBe("isobands/t.json");
+  });
+
   it("offers nothing in a value, for an unknown type, or without layer_type", () => {
     for (const t of ['{"layer_type":"isoband","parameter":"Te|"}', '{"layer_type":"nope","p|":1}', '{"p|":1}']) {
       expect(completeMembers(strip(t), at(t)), t).toBeUndefined();
@@ -56,21 +65,27 @@ describe("json: completion lists lookup order", () => {
     const p = includePrefix(strip(t), at(t))!;
     expect(p.prefix).toBe("iso");
     expect(strip(t).slice(p.from - 5, p.from)).toBe("json:");
-    expect(includePrefix('{"a":"jso|"}'.replace("|", ""), 8)).toBeUndefined();
+    expect(includePrefix('{"a":"json:x"}', 8)).toBeUndefined(); // inside the "json:" itself
     const o = includeOptions(cands);
     expect(o.map((x) => x.detail)).toEqual([cands[0].file, `${cands[1].file} (shadowed)`]);
     expect(o[0].boost!).toBeGreaterThan(o[1].boost!);
   });
 
   it("the source asks the includes callback with the typed prefix", async () => {
-    const includes = vi.fn().mockResolvedValue(cands);
+    const includes = vi.fn().mockResolvedValue({ candidates: cands });
     const src = schemaCompletion(() => ({ includes }));
     const t = '{"layers":["json:iso|"]}';
     const ctx = { state: { readOnly: false, doc: { toString: () => strip(t) } }, pos: at(t), aborted: false } as never;
     const r = (await src(ctx))!;
     expect(includes).toHaveBeenCalledWith("iso");
     expect(r.options.map((o) => o.label)).toEqual(["isobands/t.json", "isobands/t.json"]);
-    expect(r.filter).toBe(false);
+    // typing on filters the fetched list; deleting past the fetched prefix needs a refetch
+    const valid = r.validFor as (t: string) => boolean;
+    expect(valid("iso")).toBe(true);
+    expect(valid("isob")).toBe(true);
+    expect(valid("is")).toBe(false);
+    includes.mockResolvedValue({ candidates: cands, truncated: true });
+    expect(((await src(ctx))!.validFor as () => boolean)()).toBe(false);
     const ro = { state: { readOnly: true, doc: { toString: () => strip(t) } }, pos: at(t), aborted: false } as never;
     expect(await src(ro)).toBeNull();
   });

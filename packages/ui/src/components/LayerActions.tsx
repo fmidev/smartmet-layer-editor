@@ -1,9 +1,9 @@
 // The structural actions of one outline node whose layer is written in the product file itself: add,
 // duplicate, delete, move and add a qid. Each runs a core op on the file's exact text and saves its
 // edits as one batch (one undo step).
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  addLayer, addQid, deleteLayer, duplicateLayer, layerTypes, moveLayer, parseJsonDoc, suggestQid,
+  addLayer, addQid, deleteLayer, duplicateLayer, layerTypes, moveLayer, suggestQid,
   type JsonEdit, type JsonPath, type JsonValue, type OpResult,
 } from "@smartmet-layer-editor/core";
 import type { OutlineDto } from "@smartmet-layer-editor/server/dto";
@@ -20,15 +20,16 @@ export interface LayerActionsProps {
   index: number;
   count: number;
   productFile: string;
-  /** The product file's exact text and hash as loaded. */
+  /** The product file's exact text, its parsed value and its hash as loaded. */
   text: string;
+  root: JsonValue | undefined;
   hash: string;
-  /** Every qid of the resolved product (also those that come from included files). */
+  /** Every qid of the resolved product (also those from included files and variants); compared case-insensitively. */
   qids: Set<string>;
   targets: MoveTarget[];
   /** Why the actions are unavailable right now (e.g. unsaved edits). */
   blocked?: string;
-  notify: (n: Notice) => void;
+  notify: (n: Notice | undefined) => void;
   /** Called after the product file changed (or was found changed): reload it. */
   onChanged: () => void;
 }
@@ -36,8 +37,9 @@ export interface LayerActionsProps {
 /** A short name for messages: the qid, else the type, else the tag. */
 export const nodeLabel = (n: OutlineDto): string => n.qid ?? n.layerType ?? n.tag ?? (n.kind === "view" ? `view ${n.path[n.path.length - 1]}` : "layer");
 
-function valueAt(text: string, path: JsonPath): JsonValue | undefined {
-  let v: unknown = parseJsonDoc(text).value;
+/** The value at `path` of a parsed file. */
+export function valueAt(root: JsonValue | undefined, path: JsonPath): JsonValue | undefined {
+  let v: unknown = root;
   for (const s of path) {
     if (v === null || typeof v !== "object") return undefined;
     v = (v as Record<string | number, unknown>)[s];
@@ -47,7 +49,14 @@ function valueAt(text: string, path: JsonPath): JsonValue | undefined {
 
 const descendants = (n: OutlineDto): OutlineDto[] => n.children.flatMap((c) => [c, ...descendants(c)]);
 
-/** Renames qids in `v` that are taken (`_copy`, `_copy2`… style numbering) so the copy stays unique. */
+/** The layers array of the object at `path` in the file, if it has one. */
+export const layersArrayAt = (root: JsonValue | undefined, path: JsonPath): JsonValue[] | undefined => {
+  const v = valueAt(root, path);
+  const l = v !== null && typeof v === "object" && !Array.isArray(v) ? v.layers : undefined;
+  return Array.isArray(l) ? l : undefined;
+};
+
+/** Renames qids in `v` that are taken (`_copy`, `_copy2`… style numbering) so the copy stays unique. `taken` is lower case. */
 function uniquifyQids(v: JsonValue, taken: Set<string>): JsonValue {
   if (Array.isArray(v)) return v.map((x) => uniquifyQids(x, taken));
   if (v === null || typeof v !== "object") return v;
@@ -55,8 +64,8 @@ function uniquifyQids(v: JsonValue, taken: Set<string>): JsonValue {
   for (const [k, x] of Object.entries(v)) {
     if (k === "qid" && typeof x === "string") {
       let n = x;
-      for (let i = 2; taken.has(n); i++) n = `${x}${i}`;
-      taken.add(n);
+      for (let i = 2; taken.has(n.toLowerCase()); i++) n = `${x}${i}`;
+      taken.add(n.toLowerCase());
       o[k] = n;
     } else o[k] = uniquifyQids(x, taken);
   }
@@ -83,7 +92,23 @@ export function LayerActions(p: LayerActionsProps) {
   const [dest, setDest] = useState(0);
   const [inside, setInside] = useState(isView);
 
+  const lowerQids = new Set([...p.qids].map((q) => q.toLowerCase()));
+  const hasLayers = layersArrayAt(p.root, node.path) !== undefined;
+
+  // The file changed (a save, an undo, a reload): whatever dialog is open was made from the old text.
+  useEffect(() => { setOpen(false); setDialog(undefined); }, [p.hash]);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("keydown", key);
+    document.addEventListener("mousedown", down);
+    return () => { document.removeEventListener("keydown", key); document.removeEventListener("mousedown", down); };
+  }, [open]);
+
   const send = async (r: OpResult, what: string) => {
+    p.notify(undefined);
     if (!r.ok) { p.notify({ kind: "error", text: r.reason }); return false; }
     if (r.edits.length === 0) { p.notify({ kind: "note", text: "Nothing to change" }); return false; }
     setBusy(true);
@@ -104,13 +129,13 @@ export function LayerActions(p: LayerActionsProps) {
     const r = duplicateLayer(p.text, node.path);
     if (!r.ok) return r;
     // core made the copy's qids unique within the file; included files can still hold the same ones
-    const edits = r.edits.map((e) => (e.op === "insert" ? { ...e, value: uniquifyQids(e.value, new Set(p.qids)) } : e));
+    const edits = r.edits.map((e) => (e.op === "insert" ? { ...e, value: uniquifyQids(e.value, new Set(lowerQids)) } : e));
     return { ok: true, edits };
   };
 
   const startQid = () => {
     setOpen(false);
-    setQid(suggestQid(valueAt(p.text, node.path) ?? {}, p.qids));
+    setQid(suggestQid(valueAt(p.root, node.path) ?? {}, lowerQids));
     setQidError(undefined);
     setDialog("qid");
   };
@@ -120,14 +145,14 @@ export function LayerActions(p: LayerActionsProps) {
   const submitQid = () => {
     const q = qid.trim();
     if (q === "") { setQidError("Enter a qid"); return; }
-    if (p.qids.has(q)) { setQidError(`The qid "${q}" is already used in this product`); return; }
+    if (lowerQids.has(q.toLowerCase())) { setQidError(`The qid "${q}" is already used in this product`); return; }
     setDialog(undefined);
     void send(addQid(p.text, node.path, q), `Add qid ${q} to layer ${label}`);
   };
   const submitAdd = () => {
     setDialog(undefined);
     const skeleton: JsonValue = { layer_type: type };
-    if (inside) void send(addLayer(p.text, [...node.path, "layers"], node.children.length, skeleton), `Add layer ${type} to ${label}`);
+    if (inside) void send(addLayer(p.text, [...node.path, "layers"], layersArrayAt(p.root, node.path)?.length ?? node.children.length, skeleton), `Add layer ${type} to ${label}`);
     else void send(addLayer(p.text, parent, idx + 1, skeleton), `Add layer ${type} after ${label}`);
   };
   const submitMove = () => {
@@ -137,7 +162,7 @@ export function LayerActions(p: LayerActionsProps) {
   };
 
   const compact = dialog === "delete" ? (() => {
-    const s = JSON.stringify(valueAt(p.text, node.path)) ?? "";
+    const s = JSON.stringify(valueAt(p.root, node.path)) ?? "";
     return s.length > COMPACT_MAX ? `${s.slice(0, COMPACT_MAX)}…` : s;
   })() : "";
   const dis = !!p.blocked || busy;
@@ -146,13 +171,13 @@ export function LayerActions(p: LayerActionsProps) {
   );
 
   return (
-    <span className="layer-actions">
+    <span className="layer-actions" ref={box}>
       <button className="menu-button" aria-haspopup="menu" aria-expanded={open} disabled={dis} title={p.blocked ?? `Actions for ${label}`}
         aria-label={`Actions for ${label}`} onClick={() => setOpen(!open)}>⋯</button>
       {open && (
         <div className="menu" role="menu">
           {item(isView ? "Add layer…" : "Add layer after…", () => startAdd(isView))}
-          {!isView && node.children.length > 0 && item("Add layer inside…", () => startAdd(true))}
+          {!isView && hasLayers && item("Add layer inside…", () => startAdd(true))}
           {!isView && <>
             {item("Duplicate", () => run(duplicate, `Duplicate layer ${label}`))}
             {item("Delete…", () => { setOpen(false); setDialog("delete"); })}

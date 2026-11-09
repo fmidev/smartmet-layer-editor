@@ -77,7 +77,7 @@ export function memberOptions(layerType: string): SettingDoc[] | undefined {
 const info = (d: SettingDoc) => `${d.type ? `${d.type} ` : ""}${d.default ? `(default ${d.default})\n` : ""}${d.doc}`.trim();
 
 /** Member-name completion at `pos` of `text`; undefined when not in a member name of a known layer type. */
-export function completeMembers(text: string, pos: number): { from: number; options: Completion[] } | undefined {
+export function completeMembers(text: string, pos: number): { from: number; to: number; options: Completion[] } | undefined {
   const spot = spotAt(text, pos);
   if (!spot || spot.role !== "key" || spot.layerType === undefined) return undefined;
   const names = memberOptions(spot.layerType);
@@ -86,6 +86,8 @@ export function completeMembers(text: string, pos: number): { from: number; opti
   const needsQuote = !spot.terminated;
   return {
     from,
+    // the whole name is replaced, also what follows the cursor
+    to: spot.terminated ? spot.end - 1 : spot.end,
     options: names.map((d) => ({
       label: d.name,
       ...(d.type ? { detail: d.type } : {}),
@@ -108,12 +110,12 @@ export function docAt(text: string, pos: number): { from: number; to: number; do
 export const docText = (d: SettingDoc): string => `${d.name}${d.type ? ` ${d.type}` : ""}${d.default ? ` (default ${d.default})` : ""}\n${d.doc}`;
 
 /** The text after "json:" when `pos` is inside such a string value; `from` is where that text starts. */
-export function includePrefix(text: string, pos: number): { from: number; prefix: string } | undefined {
+export function includePrefix(text: string, pos: number): { from: number; to: number; prefix: string } | undefined {
   const spot = spotAt(text, pos);
   if (!spot || spot.role !== "value" || !spot.text.startsWith("json:")) return undefined;
   const from = spot.start + 1 + "json:".length;
   if (pos < from) return undefined;
-  return { from, prefix: text.slice(from, pos) };
+  return { from, to: spot.terminated ? spot.end - 1 : spot.end, prefix: text.slice(from, pos) };
 }
 
 /** Include candidates as completions, in the order given (the server's lookup order). */
@@ -127,8 +129,8 @@ export function includeOptions(cands: IncludeCandidate[]): Completion[] {
 }
 
 export interface CompletionDeps {
-  /** Candidates for the text typed after "json:". */
-  includes?: (prefix: string) => Promise<IncludeCandidate[]>;
+  /** Candidates for the text typed after "json:" (truncated: the list is cut off and must be refetched per prefix). */
+  includes?: (prefix: string) => Promise<{ candidates: IncludeCandidate[]; truncated?: boolean }>;
 }
 
 /** The CodeMirror completion source: member names, and json: names when `includes` is given. */
@@ -138,14 +140,18 @@ export function schemaCompletion(deps: () => CompletionDeps | undefined): Comple
     if (!d || ctx.state.readOnly) return null;
     const text = ctx.state.doc.toString();
     const m = completeMembers(text, ctx.pos);
-    if (m) return { from: m.from, options: m.options, validFor: /^[\w.-]*$/ };
+    if (m) return { from: m.from, to: m.to, options: m.options, validFor: /^[\w.-]*$/ };
     const inc = includePrefix(text, ctx.pos);
     const fetch = d.includes;
     if (inc && fetch) {
-      let cands: IncludeCandidate[];
-      try { cands = await fetch(inc.prefix); } catch { return null; }
+      let r: Awaited<ReturnType<typeof fetch>>;
+      try { r = await fetch(inc.prefix); } catch { return null; }
       if (ctx.aborted) return null;
-      return { from: inc.from, options: includeOptions(cands), filter: false };
+      // The list holds every name that starts with the fetched prefix: typing on (or deleting back to it)
+      // only filters it, so it is kept until the typed text no longer starts with that prefix.
+      const fetched = inc.prefix;
+      return { from: inc.from, to: inc.to, options: includeOptions(r.candidates),
+        validFor: r.truncated ? () => false : (t: string) => t.startsWith(fetched) && !t.includes('"') };
     }
     return null;
   };

@@ -13,17 +13,19 @@ const INC = "wms/customers/fmi/layers/inc.json";
 const text = JSON.stringify({ views: [{ layers: [
   { layer_type: "isoband", qid: "isoband_temperature", parameter: "Temperature" },
   { layer_type: "isoline", parameter: "Pressure" },
+  { layer_type: "group", qid: "grp", layers: [] },
 ] }] }, null, 2);
 
 const node = (over: Partial<OutlineDto> & Pick<OutlineDto, "path">): OutlineDto =>
-  ({ kind: "layer", source: { file: F }, children: [], ...over });
+  ({ kind: "layer", source: { file: F }, children: [], inFile: true, ...over });
 const first = node({ path: ["views", 0, "layers", 0], layerType: "isoband", qid: "isoband_temperature", parameter: "Temperature" });
 const second = node({ path: ["views", 0, "layers", 1], layerType: "isoline", parameter: "Pressure" });
 
+const group = node({ path: ["views", 0, "layers", 2], layerType: "group", qid: "grp" });
 const notify = vi.fn();
 const onChanged = vi.fn();
 function show(n: OutlineDto, over: Partial<Parameters<typeof LayerActions>[0]> = {}) {
-  render(<LayerActions node={n} index={0} count={2} productFile={F} text={text} hash="h0" qids={new Set(["isoband_temperature"])}
+  render(<LayerActions node={n} index={0} count={3} productFile={F} text={text} root={JSON.parse(text)} hash="h0" qids={new Set(["isoband_temperature"])}
     targets={[]} notify={notify} onChanged={onChanged} {...over} />);
 }
 const menu = (name: string) => fireEvent.click(screen.getByRole("button", { name: `Actions for ${name}` }));
@@ -100,6 +102,50 @@ describe("layer actions", () => {
     expect((screen.getByRole("menuitem", { name: "Move up" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("qids are compared case-insensitively against the whole product", () => {
+    show(second, { qids: new Set(["Isoline_Pressure"]) });
+    menu("isoline");
+    choose("Add qid…");
+    expect((screen.getByLabelText("qid") as HTMLInputElement).value).toBe("isoline_pressure_2");
+    fireEvent.change(screen.getByLabelText("qid"), { target: { value: "ISOLINE_PRESSURE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add qid" }));
+    expect(screen.getByRole("alert").textContent).toContain("already used");
+  });
+
+  it("offers Add layer inside only for a layer that has a layers array", () => {
+    show(second);
+    menu("isoline");
+    expect(screen.queryByRole("menuitem", { name: "Add layer inside…" })).toBeNull();
+    cleanup();
+    show(group);
+    menu("grp");
+    expect(screen.getByRole("menuitem", { name: "Add layer inside…" })).toBeTruthy();
+  });
+
+  it("the menu closes on Escape and on a click outside", () => {
+    show(first);
+    menu("isoband_temperature");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    menu("isoband_temperature");
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("an open dialog is closed when the file changed, and a new action clears the old notice", async () => {
+    const props = { node: first, index: 0, count: 3, productFile: F, text, root: JSON.parse(text), hash: "h0", qids: new Set<string>(), targets: [], notify, onChanged };
+    const { rerender } = render(<LayerActions {...props} />);
+    menu("isoband_temperature");
+    choose("Delete…");
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    rerender(<LayerActions {...props} hash="h1" />);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    menu("isoband_temperature");
+    choose("Duplicate");
+    await act(async () => {});
+    expect(notify.mock.calls[0]).toEqual([undefined]);
+  });
+
   it("a refused op is reported without sending", async () => {
     show(node({ path: ["views", 0, "layers", 5] }));
     menu("layer");
@@ -119,10 +165,14 @@ describe("layer actions", () => {
 describe("outline", () => {
   it("include node shows link not menu", () => {
     const inc = node({ path: ["views", 0, "layers", 0], layerType: "isoband", source: { file: INC, line: 3, via: "include" } });
-    render(<Outline nodes={[inc, second]} onPick={() => {}} productFile={F}
+    const subst = node({ path: ["views", 0, "layers", 3], layerType: "isoband", source: { file: F, via: "substitution" }, inFile: false });
+    const copy = node({ path: ["views", 0, "layers", 4], layerType: "isoband", source: { file: F, line: 2 }, inFile: false });
+    inc.inFile = false;
+    render(<Outline nodes={[inc, second, subst, copy]} onPick={() => {}} productFile={F} variant="fmi:v1"
       actions={(n) => <button>menu-{n.layerType}</button>} />);
-    expect(screen.queryByText("menu-isoband")).toBeNull();
-    expect(screen.getByText("menu-isoline")).toBeTruthy();
+    expect(screen.queryAllByText(/^menu-/).map((e) => e.textContent)).toEqual(["menu-isoline"]);
+    expect(screen.getByText("Set by variant fmi:v1")).toBeTruthy();
+    expect(screen.getByText("Copied by ref:")).toBeTruthy();
     const link = screen.getByRole("link", { name: INC });
     expect(link.getAttribute("href")).toBe(formatRoute({ view: "file", file: INC, line: 3 }));
     expect(screen.getByText(/Defined in/)).toBeTruthy();

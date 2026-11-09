@@ -14,12 +14,12 @@ const text = '{\n  "name": "x",\n  "inc": 1\n}';
 const layer = (i: number, name: string): LayerDto => ({
   index: i, name,
   resolved: { text, spans: [{ from: 21, to: 28, source: { file: INC, line: 7, via: "include" } }] },
-  outline: [{ kind: "layer", path: [], layerType: "wms", qid: "q1", parameter: "T", source: { file: F, line: 2 }, span: [2, 10], children: [
-    { kind: "layer", path: [], tag: "child", source: { file: INC, line: 7, via: "include" }, span: [21, 28], children: [] }] }],
+  outline: [{ kind: "layer", path: [], layerType: "wms", qid: "q1", parameter: "T", source: { file: F, line: 2 }, span: [2, 10], inFile: true, children: [
+    { kind: "layer", path: [], tag: "child", source: { file: INC, line: 7, via: "include" }, span: [21, 28], inFile: false, children: [] }] }],
 });
 const dto = (over: Partial<ProductDto> = {}): ProductDto => ({
   product: { file: F, name: "a", layerName: "lay", root: "wms", customer: "fmi" },
-  raw: { text, sourceLines: [1, 2, 5, 6] }, hasVariants: false, layers: [layer(0, "lay")],
+  raw: { text, sourceLines: [1, 2, 5, 6] }, qids: [], hasVariants: false, layers: [layer(0, "lay")],
   issues: [{ severity: "warning", code: "json-syntax", message: "careful", file: F, line: 5 }], ...over,
 });
 const route = (r: Partial<Extract<Route, { view: "product" }>> = {}): Extract<Route, { view: "product" }> => ({ view: "product", file: F, mode: "resolved", ...r });

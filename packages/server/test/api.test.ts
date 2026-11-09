@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import type { FileDto, IncludesDto, ProblemsDto, ProductDto, SearchDto, StatusDto, TreeDto } from "../src/dto.js";
+import type { FileDto, IncludesDto, OutlineDto, ProblemsDto, ProductDto, SearchDto, StatusDto, TreeDto } from "../src/dto.js";
 import { newToken } from "../src/security.js";
 import type { CheckoutState } from "../src/state.js";
 import { BROKEN, writeFixture } from "./fixture.js";
@@ -322,6 +322,32 @@ describe("api", () => {
     }
   });
 
+  it("marks outline nodes that are not written at their own path in the product file (inFile) and lists qids", async () => {
+    const P = "wms/customers/fmi/products/inf.json";
+    fx.write(P, JSON.stringify({
+      title: "T",
+      views: [{ layers: [
+        { qid: "g", layer_type: "group", layers: [{ qid: "orig", layer_type: "isoband" }] },
+        "ref:views[0].layers[0]",
+        "json:isobands/t.json",
+      ] }],
+      variants: [{ name: "fmi:v1", "g.layers": [{ qid: "subst", layer_type: "isoline" }] }, { name: "fmi:v2" }],
+    }, null, 2) + "\n");
+    const dto = (await get(`/api/product?file=${q(P)}`)).body as ProductDto;
+    const flat = (n: OutlineDto): OutlineDto[] => [n, ...n.children.flatMap(flat)];
+    const at = (l: number, path: string) => dto.layers[l].outline.flatMap(flat).find((n) => n.path.join(".") === path)!;
+    for (const path of ["views.0", "views.0.layers.0", "views.0.layers.0.layers.0"]) expect(at(1, path).inFile, path).toBe(true);
+    expect(at(1, "views.0.layers.1.layers.0").inFile).toBe(false); // a descendant of a ref copy, though its origin is the product
+    const v1 = dto.layers[0].outline.flatMap(flat);
+    expect(at(0, "views.0.layers.0").inFile).toBe(true);
+    expect(v1.find((n) => n.qid === "subst")!.source.via).toBe("substitution");
+    // the ref copy and its descendants, and the included layer, are not at their path in the file
+    expect(at(0, "views.0.layers.1").inFile).toBe(false);
+    expect(at(0, "views.0.layers.1.layers.0").inFile).toBe(false); // substituted
+    expect(at(0, "views.0.layers.2").inFile).toBe(false);
+    expect(dto.qids.sort()).toEqual(["g", "orig", "subst"]);
+  });
+
   it("includes lists json: candidates in lookup order and marks the picked file", async () => {
     fx.write("wms/resources/layers/isobands/t.json", "{}\n");
     fx.write("wms/resources/layers/only.json", "{}\n");
@@ -334,6 +360,10 @@ describe("api", () => {
     expect(names.indexOf(`isobands/t.json ${L} true`)).toBeGreaterThanOrEqual(0);
     expect(names.indexOf(`isobands/t.json ${L} true`)).toBeLessThan(names.indexOf(`isobands/t.json ${R} false`));
     expect(names).toContain(`only.json wms/resources/layers/only.json true`);
+    expect(names).toContain(`resources/layers/only.json wms/resources/layers/only.json true`); // <root>/<name>
+    // lookup order: layers dir, root, resources/layers, resources, then the "/" forms
+    expect(names.findIndex((n) => n.startsWith("resources/layers/only.json "))).toBeLessThan(names.findIndex((n) => n.startsWith("only.json ")));
+    expect(names.findIndex((n) => n.startsWith("only.json "))).toBeLessThan(names.findIndex((n) => n.startsWith("/only.json ")));
     expect(names).toContain(`/isobands/t.json ${R} true`); // absolute form: no customer directory involved
     expect(names).toContain(`/layers/isobands/t.json ${R} true`);
     const some = (await get(`/api/includes?product=${q(P)}&prefix=only`)).body as IncludesDto;

@@ -9,19 +9,21 @@ export interface Position { index: number; count: number }
 interface OutlineProps {
   nodes: OutlineDto[];
   onPick: (n: OutlineDto) => void;
-  /** The product's own file: nodes from other files show where they are defined instead of `actions`. */
+  /** The product's own file: nodes that are not written in it at their path show why instead of `actions`. */
   productFile?: string;
+  /** Name of the variant the outline belongs to (for "Set by variant"). */
+  variant?: string;
   actions?: (n: OutlineDto, pos: Position) => ReactNode;
 }
 
-export function Outline({ nodes, onPick, productFile, actions }: OutlineProps) {
+export function Outline({ nodes, onPick, productFile, variant, actions }: OutlineProps) {
   if (nodes.length === 0) return null;
-  return <ul className="outline">{nodes.map((n, i) => <OutlineNode key={i} node={n} pos={{ index: i, count: nodes.length }} onPick={onPick} productFile={productFile} actions={actions} />)}</ul>;
+  return <ul className="outline">{nodes.map((n, i) => <OutlineNode key={i} node={n} pos={{ index: i, count: nodes.length }} onPick={onPick} productFile={productFile} variant={variant} actions={actions} />)}</ul>;
 }
 
-function OutlineNode({ node, pos, onPick, productFile, actions }: Omit<OutlineProps, "nodes"> & { node: OutlineDto; pos: Position }) {
+function OutlineNode({ node, pos, onPick, productFile, variant, actions }: Omit<OutlineProps, "nodes"> & { node: OutlineDto; pos: Position }) {
   const marker = node.source.via === "include" ? "inc" : node.source.via === "ref" ? "ref" : undefined;
-  const foreign = productFile !== undefined && node.source.file !== productFile;
+  const foreign = productFile !== undefined && !node.inFile;
   const to = formatRoute({ view: "file", file: node.source.file, ...(node.source.line === undefined ? {} : { line: node.source.line }) });
   return (
     <li>
@@ -34,11 +36,12 @@ function OutlineNode({ node, pos, onPick, productFile, actions }: Omit<OutlinePr
           {node.parameter && <span className="oparam">{node.parameter}</span>}
           {marker && <span className={`omark ${marker}`}>{marker}</span>}
         </a>
-        {foreign
-          ? <span className="odef note">Defined in <a href={to}>{node.source.file}</a></span>
-          : actions?.(node, pos)}
+        {!foreign ? actions?.(node, pos)
+          : node.source.file !== productFile ? <span className="odef note">Defined in <a href={to}>{node.source.file}</a></span>
+          : node.source.via === "substitution" ? <span className="odef note">Set by variant{variant ? ` ${variant}` : ""}</span>
+          : <span className="odef note">Copied by ref:</span>}
       </div>
-      <Outline nodes={node.children} onPick={onPick} productFile={productFile} actions={actions} />
+      <Outline nodes={node.children} onPick={onPick} productFile={productFile} variant={variant} actions={actions} />
     </li>
   );
 }

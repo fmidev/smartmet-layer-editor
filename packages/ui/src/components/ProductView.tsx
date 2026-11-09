@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { parseJsonDoc } from "@smartmet-layer-editor/core";
 import type { IncludesDto, IssueDto, OutlineDto, ProductDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
 import { formatRoute, type Route } from "../route";
 import { useEdit, type EditTarget } from "../edit/useEdit";
 import { CodeView, type Mark } from "./CodeView";
 import { IssueList } from "./IssueList";
-import { LayerActions, nodeLabel, type MoveTarget, type Notice } from "./LayerActions";
+import { LayerActions, layersArrayAt, nodeLabel, type MoveTarget, type Notice } from "./LayerActions";
 import { Outline } from "./Outline";
 
 export interface Change { seq: number; /** absent: anything may have changed (reconnect) */ files?: string[] }
@@ -94,13 +95,9 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     : { file, kind: "json", fileText: dto.text, hash: dto.hash, shownText: dto.raw.text }, [mode, dto, file]);
   const edit = useEdit(target, reload);
   const includes = useMemo(() => target ? { includes: (prefix: string) =>
-    api<IncludesDto>("/api/includes", { product: file, prefix }).then((r) => r.candidates) } : undefined, [target, file]);
-  const qids = useMemo(() => {
-    const s = new Set<string>();
-    const walk = (n: OutlineDto) => { if (n.qid !== undefined) s.add(n.qid); n.children.forEach(walk); };
-    dto?.layers.forEach((l) => l.outline.forEach(walk));
-    return s;
-  }, [dto]);
+    api<IncludesDto>("/api/includes", { product: file, prefix }) } : undefined, [target, file]);
+  const qids = useMemo(() => new Set(dto?.qids ?? []), [dto]);
+  const root = useMemo(() => dto?.text === undefined ? undefined : parseJsonDoc(dto.text).value, [dto]);
   const resolvedStarts = useMemo(() => lineStarts(resolved?.text ?? ""), [resolved]);
 
   const marks = useMemo<Mark[] | undefined>(() => mode !== "resolved" || !resolved ? undefined : resolved.spans
@@ -154,12 +151,12 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     const targets: MoveTarget[] = [];
     const within = (m: OutlineDto) => m.path.length >= n.path.length && n.path.every((x, i) => m.path[i] === x);
     const collect = (m: OutlineDto) => {
-      if (m.source.file === file && !(n.kind === "layer" && within(m)) && (m.kind === "view" || m.children.length > 0 || m.layerType === "group"))
-        targets.push({ label: `${m.kind === "view" ? "view" : "group"} ${m.kind === "view" ? Number(m.path[m.path.length - 1]) + 1 : nodeLabel(m)}`, path: [...m.path, "layers"], count: m.children.length });
+      const arr = m.inFile && !within(m) ? layersArrayAt(root, m.path) : undefined;
+      if (arr) targets.push({ label: `${m.kind === "view" ? "view" : "group"} ${m.kind === "view" ? Number(m.path[m.path.length - 1]) + 1 : nodeLabel(m)}`, path: [...m.path, "layers"], count: arr.length });
       m.children.forEach(collect);
     };
     if (n.kind === "layer") layer.outline.forEach(collect);
-    return <LayerActions node={n} index={pos.index} count={pos.count} productFile={file} text={text} hash={hash} qids={qids} targets={targets}
+    return <LayerActions node={n} index={pos.index} count={pos.count} productFile={file} text={text} root={root} hash={hash} qids={qids} targets={targets}
       {...(edit.dirty ? { blocked: "Save or discard your edits first" } : {})} notify={setNotice} onChanged={() => { void reload(); }} />;
   };
   const text = mode === "raw" ? dto.raw.text : resolved?.text;
@@ -185,7 +182,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
         </p>
       )}
       <div className="pbody">
-        {layer && <aside className="outline-pane"><Outline nodes={layer.outline} onPick={pick} productFile={file} actions={actions} /></aside>}
+        {layer && <aside className="outline-pane"><Outline nodes={layer.outline} onPick={pick} productFile={file} variant={dto.hasVariants ? layer?.name : undefined} actions={actions} /></aside>}
         <div className="code-pane">
           {text === undefined ? <p className="note">No resolved text for this layer.</p> : (
             <CodeView text={text} lineNumbers={mode === "raw" ? dto.raw.sourceLines : undefined} marks={marks}

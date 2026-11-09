@@ -12,12 +12,15 @@ export interface TreeDto { checkout: string; roots: { root: RootKind; resources:
 export interface DisplayText { text: string; sourceLines: number[] }
 export interface ResolvedText { text: string; spans: { from: number; to: number; source: SourceRef }[] }
 export interface OutlineDto { kind: "view" | "layer"; path: JsonPath; layerType?: string; tag?: string; qid?: string;
-  parameter?: string; source: SourceRef; span?: [number, number]; children: OutlineDto[] }
+  parameter?: string; source: SourceRef; span?: [number, number]; children: OutlineDto[];
+  /** True when the node (and every ancestor) is written at this very path in the product file itself: not from an
+   * include, a ref: copy or a variant substitution. Only such nodes can be edited through their path. */
+  inFile: boolean }
 export interface LayerDto { index: number; name?: string; title?: JsonValue; resolved?: ResolvedText; outline: OutlineDto[] }
 // text: the product file's exact text (absent when it is not valid UTF-8); hash: SHA-256 hex of its raw
 // bytes, the baseHash of an edit (absent when it cannot be read).
 export interface ProductDto { product: ProductEntry & { root: RootKind; customer: string }; raw: DisplayText;
-  text?: string; hash?: string; hasVariants: boolean; layers: LayerDto[]; issues: IssueDto[] }
+  text?: string; hash?: string; /** every qid of the resolved layers (all variants) */ qids: string[]; hasVariants: boolean; layers: LayerDto[]; issues: IssueDto[] }
 // hash: SHA-256 hex of the file's raw bytes (also for a tooLarge file); usedBy/duplicates absent until indexed.
 export interface FileDto { file: RelPath; kind: "json" | "css" | "svg" | "other"; text?: string; compact?: DisplayText;
   tooLarge?: boolean; hash?: string; issues: IssueDto[]; usedBy?: ProductEntry[]; duplicates?: RelPath[] }
@@ -64,4 +67,4 @@ export interface HistoryDto { undo: HistoryEntryDto[]; redo: HistoryEntryDto[] }
 
 /** GET /api/includes: `name` is the text to put after `json:`, `picked` whether the server's lookup lands on `file`. */
 export interface IncludeCandidate { name: string; file: RelPath; picked: boolean }
-export interface IncludesDto { candidates: IncludeCandidate[] }
+export interface IncludesDto { candidates: IncludeCandidate[]; /** the list was cut off: refetch with a longer prefix */ truncated?: true }

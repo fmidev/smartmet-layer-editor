@@ -16,7 +16,7 @@ const INC = "wms/customers/fmi/layers/inc.json";
 const text = '{\n  "name": "x",\n  "inc": { "a": 1 }\n}';
 const dto: ProductDto = {
   product: { file: F, name: "a", root: "wms", customer: "fmi" },
-  raw: { text, sourceLines: [1, 2, 3, 4] }, hasVariants: false, issues: [],
+  raw: { text, sourceLines: [1, 2, 3, 4] }, hasVariants: false, qids: [], issues: [],
   layers: [{ index: 0, outline: [], resolved: { text, spans: [
     { from: 0, to: text.length, source: { file: F, line: 1 } },
     { from: 26, to: 36, source: { file: INC, line: 7, via: "include" } },
