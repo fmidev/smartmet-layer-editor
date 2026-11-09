@@ -129,3 +129,31 @@ tr.selected { background: var(--sel); }
 .styles-view h3 { font-size: 14px; margin: 4px 0; }
 .overrides tr.issue-row { background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .scope-qid { margin-top: 8px; }
+/* Preview column (spec §4.1, §6) */
+.right { overflow: auto; border-left: 1px solid var(--border); display: flex; flex-direction: column; min-width: 0; }
+.right.collapsed { align-items: center; padding-top: 4px; }
+.right-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.right button, .server-status button { background: var(--bg); color: var(--fg); border: 1px solid var(--border); cursor: pointer; }
+.preview-host { padding: 6px 8px; }
+.preview-host:empty::before { content: "Open a product to see its preview."; color: var(--muted); }
+.preview-tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+.preview-tabs button[aria-selected="true"] { background: var(--sel); }
+.preview-controls { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 6px; }
+.preview-controls select, .preview-controls input { background: var(--bg); color: var(--fg); border: 1px solid var(--border); max-width: 100%; }
+.preview-size { width: 6ch; }
+.preview-images { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.preview-map { max-width: 100%; height: auto; border: 1px solid var(--border); background: repeating-conic-gradient(var(--hover) 0 25%, var(--bg) 0 50%) 0 0 / 16px 16px; }
+.preview-legend { max-width: 100%; }
+.preview-error { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+table.diff .diff-skip td { color: var(--muted); text-align: center; }
+.server-status { position: relative; }
+.server-status > button { font-size: 12px; border: none; background: none; color: inherit; padding: 0; }
+.server-status > button.server-ready { color: inherit; }
+.server-status > button.server-exited, .server-status > button.server-unreachable { color: var(--err); }
+.server-popover { position: absolute; bottom: 100%; left: 0; z-index: 10; width: min(640px, 90vw); max-height: 60vh; overflow: auto;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--border); padding: 8px; box-shadow: 0 2px 8px rgb(0 0 0 / 25%); }
+.server-popover-head { display: flex; gap: 8px; align-items: center; }
+.server-popover-head strong { flex: 1; }
+.server-popover h4 { margin: 8px 0 2px; font-size: 12px; }
+.server-log { margin: 0; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.warn { color: var(--warn); }

@@ -9,6 +9,7 @@ import { ProblemsView } from "./components/ProblemsView";
 import { Search } from "./components/Search";
 import { StatusBar } from "./components/StatusBar";
 import { ProductView, type Change } from "./components/ProductView";
+import { PreviewHost } from "./components/PreviewPanel";
 import { Tree } from "./components/Tree";
 import { parseRoute, type Route } from "./route";
 
@@ -49,6 +50,10 @@ export function App() {
   const [change, setChange] = useState<Change>({ seq: 0 });
   const [width, setWidth] = useState(320);
   const dragging = useRef(false);
+  const [previewOpen, setPreviewOpen] = useState(true);
+  const [previewWidth, setPreviewWidth] = useState(460);
+  const previewDragging = useRef(false);
+  const [previewHost, setPreviewHost] = useState<HTMLElement | null>(null);
 
   const fail = (key: "tree" | "status") => (e: unknown) => setErrors((x) => ({ ...x, [key]: e instanceof Error ? e.message : String(e) }));
   const ok = (key: "tree" | "status") => setErrors((x) => (x[key] === undefined ? x : { ...x, [key]: undefined }));
@@ -134,10 +139,18 @@ export function App() {
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onDrag = (e: React.PointerEvent) => { if (dragging.current) setWidth(Math.max(160, Math.min(e.clientX, window.innerWidth - 200))); };
+  const startPreviewDrag = (e: React.PointerEvent) => {
+    previewDragging.current = true;
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const onPreviewDrag = (e: React.PointerEvent) => {
+    if (previewDragging.current) setPreviewWidth(Math.max(200, Math.min(window.innerWidth - e.clientX, window.innerWidth - width - 200)));
+  };
+  const columns = previewOpen ? `${width}px 5px 1fr 5px ${previewWidth}px` : `${width}px 5px 1fr 28px`;
 
   return (
     <div className="app">
-      <div className="panes" style={{ gridTemplateColumns: `${width}px 5px 1fr` }}>
+      <div className="panes" style={{ gridTemplateColumns: columns }}>
         <nav className="left">
           <Search index={status?.index} />
           {tree && <Tree tree={tree} route={route} />}
@@ -145,8 +158,27 @@ export function App() {
         <div className="splitter" role="separator" onPointerDown={startDrag} onPointerMove={onDrag}
           onPointerUp={() => { dragging.current = false; }} />
         <main className="centre">
-          {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} status={status} change={change} origin={origin} />}
+          <PreviewHost.Provider value={previewOpen ? previewHost : null}>
+            {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} status={status} change={change} origin={origin} />}
+          </PreviewHost.Provider>
         </main>
+        {previewOpen ? (
+          <>
+            <div className="splitter" role="separator" onPointerDown={startPreviewDrag} onPointerMove={onPreviewDrag}
+              onPointerUp={() => { previewDragging.current = false; }} />
+            <aside className="right" aria-label="Preview">
+              <div className="right-head">
+                <span>Preview</span>
+                <button title="Hide the preview" aria-label="Hide the preview" onClick={() => setPreviewOpen(false)}>»</button>
+              </div>
+              <div className="preview-host" ref={setPreviewHost} />
+            </aside>
+          </>
+        ) : (
+          <aside className="right collapsed">
+            <button title="Show the preview" aria-label="Show the preview" onClick={() => setPreviewOpen(true)}>«</button>
+          </aside>
+        )}
       </div>
       <StatusBar status={status} connection={connection}
         undo={{ history, busy: historyBusy, message: historyMessage, onUndo: () => runHistory("undo"), onRedo: () => runHistory("redo") }} />

@@ -1,5 +1,6 @@
 import type { HistoryDto, StatusDto } from "@smartmet-layer-editor/server/dto";
 import type { Connection } from "../api";
+import { ServerStatus } from "./ServerStatus";
 
 export interface HistoryControls {
   history?: HistoryDto;
@@ -16,6 +17,7 @@ export function StatusBar({ status, connection, undo }: { status: StatusDto | un
     <footer className="statusbar">
       <span className="checkout">{status?.checkout ?? ""}</span>
       <span>{idx ? (idx.state === "building" ? `Indexing ${idx.done} / ${idx.total}` : idx.state === "failed" ? "Index failed; see the server log" : "Index ready") : ""}</span>
+      {status && <ServerStatus status={status.smartmet} />}
       {undo && (
         <span className="history">
           <button disabled={!u || undo.busy} title={u ? `Undo: ${u.label}` : "Nothing to undo"} onClick={undo.onUndo}>Undo</button>

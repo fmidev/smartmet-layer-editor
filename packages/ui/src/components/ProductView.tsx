@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { parseJsonDoc, type JsonEdit } from "@smartmet-layer-editor/core";
-import type { IncludesDto, IssueDto, OutlineDto, ProductDto } from "@smartmet-layer-editor/server/dto";
+import type { FileDto, IncludesDto, IssueDto, OutlineDto, ProductDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
 import { formatRoute, type ProductMode, type Route } from "../route";
 import { touchesBaseLayers, variantOnlyEdits } from "../edit/variant-scope";
@@ -9,6 +10,7 @@ import { CodeView, type Mark } from "./CodeView";
 import { IssueList } from "./IssueList";
 import { LayerActions, layersArrayAt, nodeLabel, type MoveTarget, type Notice } from "./LayerActions";
 import { Outline } from "./Outline";
+import { PreviewHost, PreviewPanel, type PreviewRefresh } from "./PreviewPanel";
 import { ScaleEditor, type VariantContext } from "./ScaleEditor";
 import { ScopeDialog } from "./ScopeDialog";
 import { StylesView } from "./StylesView";
@@ -54,6 +56,9 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const [notice, setNotice] = useState<Notice>();
   const [scaleNode, setScaleNode] = useState<OutlineDto>(); // the layer whose colour scale is open
   const [scopeAsk, setScopeAsk] = useState<{ edits: JsonEdit[]; resolve: (e: JsonEdit[] | undefined) => void }>();
+  const previewHost = useContext(PreviewHost);
+  const [refresh, setRefresh] = useState<PreviewRefresh>({ seq: 0, slow: false });
+  const rootRef = useRef<string | undefined>(undefined);
 
   const load = (): Promise<void> => {
     const n = ++seq.current;
@@ -61,6 +66,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
       if (n !== seq.current) return;
       if (!edit.acceptLoad(d.hash)) return; // unsaved edits: never replaced by a newer file
       shown.current = sourceFiles(d);
+      rootRef.current = d.product.root;
       setProblem(undefined);
       setDto(d);
     }, (e: unknown) => {
@@ -88,7 +94,23 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     if (change.seq === lastSeq.current) return;
     lastSeq.current = change.seq;
     if (!change.files || change.files.some((f) => shown.current.has(f))) load();
+    if (change.files) previewAfter(change.files);
   }, [change]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The preview re-renders after a save of the product or of a file it uses: its JSON sources, or a
+  // CSS file it uses (asked from the file's usedBy, since the product's CSS files are not listed here).
+  // CSS and Dali files reach the server later (slow).
+  const previewAfter = (files: string[]) => {
+    const bump = (slow: boolean) => setRefresh((r) => ({ seq: r.seq + 1, slow }));
+    const forFile = file;
+    const dali = rootRef.current === "dali";
+    const hits = files.filter((f) => shown.current.has(f));
+    if (hits.length > 0) { bump(dali || hits.some((f) => f.endsWith(".css"))); return; }
+    const css = files.filter((f) => f.endsWith(".css"));
+    if (css.length === 0) return;
+    void Promise.all(css.map((f) => api<FileDto>("/api/file", { file: f }).then((d) => d.usedBy?.some((u) => u.file === forFile) ?? false, () => false)))
+      .then((used) => { if (used.some(Boolean) && loadedFor.current === forFile) bump(true); });
+  };
 
   const layerIndex = dto ? Math.max(0, Math.min(route.layer ?? 0, dto.layers.length - 1)) : 0;
   const layer = dto?.layers[layerIndex];
@@ -198,8 +220,13 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
         issueLines={issueLines} tooltip={tooltip} scrollTo={scrollTo} onScrolled={onScrolled} {...(target ? { ...edit.editorProps, schema: includes } : {})} />
     );
   };
+  const previewRoot = p.root === "wms" || p.root === "dali" ? p.root : undefined;
+  const preview = previewHost && createPortal(previewRoot
+    ? <PreviewPanel key={file} product={file} root={previewRoot} {...(dto.hasVariants && layer?.name ? { variant: layer.name } : {})} refresh={refresh} />
+    : <p className="note">Preview is available for wms and dali products.</p>, previewHost);
   return (
     <div className="product">
+      {preview}
       <header className="phead">
         <h2>{p.name}</h2>
         <span className="note">{p.root} / {p.customer}</span>
