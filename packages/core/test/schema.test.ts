@@ -83,6 +83,11 @@ describe("layer schema", () => {
     expect(checkLayerSettings(layer({ layer_type: "null", filter: {} }))).toEqual([]);
   });
 
+  it("multi-form types are not checked; string settings accept numbers", () => {
+    expect(checkLayerSettings(layer({ layer_type: "time", timestamp: ["a", "b"] }))).toEqual([]);
+    expect(checkLayerSettings(layer({ layer_type: "isoband", parameter: 5 }))).toEqual([]);
+  });
+
   it("schema-type fires only for clear mismatches", () => {
     const w = checkLayerSettings(layer({ layer_type: "isoband", parameter: { a: 1 }, multiplier: "abc", offset: "1.5", precision: "x" }));
     expect(w.map((i) => [i.code, i.path])).toEqual([

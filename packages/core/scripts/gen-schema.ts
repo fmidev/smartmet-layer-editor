@@ -92,7 +92,10 @@ export function buildSchema(markdown: string): SchemaFile {
     if (cells === undefined || cells.length < 4) continue;
     const [name, type, def, ...rest] = cells;
     if (!NAME_RE.test(name) || /^(type|value)$/i.test(type)) continue;
-    if (Object.hasOwn(target, name)) continue;
+    if (Object.hasOwn(target, name)) {
+      if (target[name].doc !== rest.join(" ")) console.warn(`gen-schema: duplicate setting '${name}' with a different doc (first kept): ${line.trim().slice(0, 80)}`);
+      continue;
+    }
     const s: SettingDoc = { name, doc: rest.join(" ") };
     const ty = unitalic(type);
     if (ty !== "") s.type = type.startsWith("(") ? type : ty;

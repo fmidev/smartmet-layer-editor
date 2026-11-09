@@ -65,7 +65,9 @@ export function settingDoc(layerType: string | undefined, name: string): Setting
 const isNumeric = (s: string) => s.trim() !== "" && Number.isFinite(Number(s));
 
 function typeMismatch(doc: SettingDoc, v: RNode): string | undefined {
-  const t = doc.type ?? "";
+  const t = (doc.type ?? "").trim();
+  // multi-form types ("(string) or array", "(int) or [int]") are not single-form: no check
+  if (/\bor\b/.test(t)) return undefined;
   if (t.startsWith("(string)") && (v.kind === "object" || v.kind === "array"))
     return `'${doc.name}' is documented as a string, but the value is ${v.kind === "object" ? "an object" : "an array"}`;
   if (/^\((int|double|number)\)/.test(t) && v.kind === "scalar" && typeof v.value === "string" && !isNumeric(v.value))
