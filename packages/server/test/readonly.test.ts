@@ -3,13 +3,16 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const SRC = path.join(import.meta.dirname, "../src");
-const WRITES = /\b(writeFile|appendFile|rename|unlink|rm|rmdir|mkdir|copyFile|truncate|createWriteStream|symlink|chmod|utimes|write|cp|link)(Sync)?\b/;
+/** Calls of node:fs functions that change files (or open them, possibly for writing). */
+const WRITES = /\b(writeFile|appendFile|rename|unlink|rm|rmdir|mkdir|mkdtemp|copyFile|truncate|ftruncate|createWriteStream|symlink|chmod|fchmod|lchmod|chown|utimes|futimes|lutimes|write|writev|cp|link|open|openAsBlob)(Sync)?\s*\(/;
+/** The one module that writes (spec §7.3): edits, copies, undo/redo. */
+const WRITER = "write.ts";
 
 describe("read-only", () => {
-  it("server source never writes", () => {
+  it("server source writes only in write.ts", () => {
     const files = fs.readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
-    expect(files.length).toBeGreaterThan(0);
-    const offenders = files.filter((f) => WRITES.test(fs.readFileSync(path.join(SRC, f), "utf8")));
+    expect(files).toContain(WRITER);
+    const offenders = files.filter((f) => f !== WRITER && WRITES.test(fs.readFileSync(path.join(SRC, f), "utf8")));
     expect(offenders).toEqual([]);
   });
 });

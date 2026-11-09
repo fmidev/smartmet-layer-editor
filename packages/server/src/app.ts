@@ -1,4 +1,4 @@
-// The Fastify application: request security, the read-only API over one checkout, and
+// The Fastify application: request security, the API over one checkout, and
 // optionally the UI's static files.
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
@@ -9,6 +9,7 @@ import { registerApi } from "./api.js";
 import { confinedFs } from "./confine.js";
 import { securityHook } from "./security.js";
 import { CheckoutState } from "./state.js";
+import { Editor } from "./write.js";
 
 export interface AppOptions {
   /** the checkout directory (realpath'd) */
@@ -50,7 +51,8 @@ export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstanc
     ...(opts.pause !== undefined ? { pause: opts.pause } : {}),
     ...(opts.debounceMs !== undefined ? { debounceMs: opts.debounceMs } : {}),
   });
-  registerApi(app, co, state);
+  const editor = new Editor(co, { written: (files) => state.noteWritten(files), log });
+  registerApi(app, co, state, editor);
   if (opts.uiDir !== undefined) await app.register(fastifyStatic, { root: path.resolve(opts.uiDir), prefix: "/" });
   app.addHook("onClose", async () => state.close());
   state.start();

@@ -1,7 +1,8 @@
 // Request security (spec §7.4): the server is local, so every request must be addressed to it
 // (Host) and come from its own pages (Origin); every /api call must also not be cross-site
-// (Sec-Fetch-Site) and must carry the per-session token. The API is read-only (GET and HEAD) and
-// no CORS header is ever sent.
+// (Sec-Fetch-Site) and must carry the per-session token. The API takes GET and HEAD, and POST with
+// a JSON body only (415 otherwise: an HTML form cannot send one cross-site without a CORS
+// preflight, and no CORS header is ever sent).
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyReply, FastifyRequest, onRequestHookHandler } from "fastify";
 
@@ -54,11 +55,16 @@ export function securityHook(opts: { token: string; port: () => number }): onReq
 
     // Only the API refuses cross-site requests: the UI page is public and opens from links elsewhere.
     if (request.headers["sec-fetch-site"] === "cross-site") return reply.code(403).send({ error: "Cross-site request" });
-    if (request.method !== "GET" && request.method !== "HEAD") return reply.code(405).send({ error: "Method not allowed" });
+    const method = request.method;
+    if (method !== "GET" && method !== "HEAD" && method !== "POST") return reply.code(405).send({ error: "Method not allowed" });
     const auth = request.headers.authorization;
     let given = auth?.startsWith("Bearer ") ? auth.slice("Bearer ".length) : undefined;
     if (given === undefined && pathname === "/api/events")
       given = new URLSearchParams(q < 0 ? "" : request.url.slice(q + 1)).get("token") ?? undefined;
     if (!tokenEquals(given, opts.token)) return reply.code(401).send({ error: "Missing or wrong token" });
+    if (method === "POST") {
+      const type = (request.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+      if (type !== "application/json") return reply.code(415).send({ error: "Content-Type must be application/json" });
+    }
   };
 }

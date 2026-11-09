@@ -1,10 +1,10 @@
-// The read-only HTTP API (GET only) and the mapping of core's results to DTOs. Core reports
-// absolute paths everywhere; every one is made checkout-relative here, and file references that
-// are not below the checkout are dropped rather than sent.
-import * as fs from "node:fs";
+// The HTTP API and the mapping of core's results to DTOs. Core reports absolute paths everywhere;
+// every one is made checkout-relative here, and file references that are not below the checkout
+// are dropped rather than sent. The POST routes (edit, undo, redo) hand over to write.ts's Editor.
 import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
+  decodeUtf8,
   expandWmsLayers,
   formatCompactMapped,
   formatResolved,
@@ -33,6 +33,7 @@ import {
 import type {
   EventDto,
   FileDto,
+  HistoryDto,
   IssueDto,
   LayerDto,
   OutlineDto,
@@ -48,6 +49,7 @@ import type {
 } from "./dto.js";
 import { toAbs, toRel } from "./paths.js";
 import type { CheckoutState } from "./state.js";
+import { sha256, type Editor, type Outcome } from "./write.js";
 
 /** Files larger than this are not sent (FileDto.tooLarge). */
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -134,7 +136,7 @@ function fileKind(rel: RelPath): FileDto["kind"] {
   return ext === "json" || ext === "css" || ext === "svg" ? ext : "other";
 }
 
-export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutState): void {
+export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutState, editor: Editor): void {
   const m = mapper(co);
 
   /** The absolute path of the `file` query parameter, or a 400 reply. */
@@ -228,7 +230,8 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
     }
 
     const issues = validateProduct(co, p);
-    const text = co.fs.readText(p.file);
+    const bytes = co.fs.readBytes?.(p.file);
+    const text = bytes === undefined ? undefined : decodeUtf8(bytes);
     if (text === undefined) {
       // validateProduct reports an unreadable product file already; make sure the reason is shown.
       const read: Issue[] = [];
@@ -238,6 +241,8 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
     const dto: ProductDto = {
       product: { ...m.entry(p, state.index()), root: p.root, customer: p.customer },
       raw: text === undefined ? { text: "", sourceLines: [] } : formatCompactMapped(text),
+      ...(text !== undefined ? { text } : {}),
+      ...(bytes !== undefined ? { hash: sha256(bytes) } : {}),
       hasVariants,
       layers,
       issues: issues.map(m.issue),
@@ -250,17 +255,13 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
     if (f === undefined) return reply;
     if (!co.fs.isFile(f.abs)) return notFound(reply);
     const dto: FileDto = { file: f.rel, kind: fileKind(f.rel), issues: [] };
-    // Only the size is looked at here; the confined Fs (isFile above) has admitted the path.
-    let size: number;
-    try {
-      size = fs.statSync(f.abs).size;
-    } catch {
-      return notFound(reply);
-    }
-    if (size > MAX_FILE_BYTES) dto.tooLarge = true;
+    const bytes = co.fs.readBytes?.(f.abs);
+    if (bytes === undefined) return notFound(reply);
+    dto.hash = sha256(bytes);
+    if (bytes.length > MAX_FILE_BYTES) dto.tooLarge = true;
     else {
       const issues: Issue[] = [];
-      const text = readTextFile(co.fs, f.abs, issues);
+      const text = decodeUtf8(bytes) ?? readTextFile(co.fs, f.abs, issues);
       if (text !== undefined) {
         dto.text = text;
         if (dto.kind === "json") {
@@ -306,6 +307,12 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
     }));
     return { products, indexing, ...(indexing && index !== undefined ? { updating: true as const } : {}), ...(st === "failed" ? { failed: true as const } : {}) };
   });
+
+  const answer = (reply: FastifyReply, o: Outcome) => reply.code(o.status).send(o.body);
+  app.post("/api/edit", async (request, reply) => answer(reply, await editor.edit(request.body)));
+  app.post("/api/undo", async (request, reply) => answer(reply, await editor.undo(request.body)));
+  app.post("/api/redo", async (request, reply) => answer(reply, await editor.redo(request.body)));
+  app.get("/api/history", async (): Promise<HistoryDto> => editor.history.dto());
 
   // Server-sent events: one `data:` line per EventDto, a comment ping every 25 s.
   const streams = new Set<() => void>();

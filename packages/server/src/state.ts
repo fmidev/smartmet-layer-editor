@@ -24,6 +24,9 @@ const isTempName = (rel: string) => {
 
 class Closed extends Error {}
 
+/** How long the watcher's report of an own write is expected. */
+const OWN_WRITE_MS = 10_000;
+
 export class CheckoutState {
   private readonly debounceMs: number;
   private readonly pause: () => Promise<void>;
@@ -39,6 +42,8 @@ export class CheckoutState {
   private pending = new Set<RelPath>();
   private timer: NodeJS.Timeout | undefined;
   private firstPendingAt = 0;
+  /** The API's own writes not yet reported by the watcher: what each file looked like right after. */
+  private own = new Map<RelPath, { sig: string; at: number }>();
 
   constructor(
     private readonly co: Checkout,
@@ -61,6 +66,29 @@ export class CheckoutState {
     this.watchers.clear();
     clearTimeout(this.timer);
     this.listeners.clear();
+  }
+
+  /**
+   * The API changed these files: one `changed` event goes out and a rebuild starts at once. The
+   * watcher's later report of the same change is dropped (as long as the file still looks as the
+   * API left it), so an own write gives one event and one rebuild.
+   */
+  noteWritten(files: RelPath[]): void {
+    if (this.closed || files.length === 0) return;
+    const at = Date.now();
+    for (const rel of files) this.own.set(rel, { sig: this.signature(rel), at });
+    this.emit({ type: "changed", files: [...files].sort() });
+    void this.rebuild();
+  }
+
+  /** Inode, size and mtime of a file, or "absent". */
+  private signature(rel: RelPath): string {
+    try {
+      const st = fs.lstatSync(`${this.co.path}/${rel}`);
+      return `${st.ino}:${st.size}:${st.mtimeMs}`;
+    } catch {
+      return "absent";
+    }
   }
 
   /** The watched directories (checkout-relative), sorted. */
@@ -262,7 +290,14 @@ export class CheckoutState {
   }
 
   private flush(): void {
-    const files = [...this.pending].sort();
+    const now = Date.now();
+    const files = [...this.pending].sort().filter((rel) => {
+      const o = this.own.get(rel);
+      if (o === undefined) return true;
+      this.own.delete(rel);
+      return now - o.at > OWN_WRITE_MS || this.signature(rel) !== o.sig;
+    });
+    for (const [rel, o] of this.own) if (now - o.at > OWN_WRITE_MS) this.own.delete(rel);
     this.pending = new Set();
     if (this.closed || files.length === 0) return;
     this.emit({ type: "changed", files });

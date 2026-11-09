@@ -91,8 +91,13 @@ describe("securityHook", () => {
     expect((await fetch(`${base}/api/ping`, { headers: { ...auth, "sec-fetch-site": "same-origin" } })).status).toBe(200);
   });
 
-  it("allows only GET and HEAD on /api", async () => {
-    expect((await fetch(`${base}/api/ping`, { method: "POST", headers: auth })).status).toBe(405);
+  it("allows only GET, HEAD and JSON POST on /api", async () => {
+    expect((await fetch(`${base}/api/ping`, { method: "POST", headers: auth })).status).toBe(415);
+    expect((await fetch(`${base}/api/ping`, { method: "POST", headers: { ...auth, "content-type": "text/plain" }, body: "{}" })).status).toBe(415);
+    expect((await fetch(`${base}/api/ping`, { method: "POST", headers: { ...auth, "content-type": "multipart/form-data; boundary=x" }, body: "--x--" })).status).toBe(415);
+    expect((await fetch(`${base}/api/ping`, { method: "POST", headers: { ...auth, "content-type": "application/json; charset=utf-8" }, body: "{}" })).status).toBe(200);
+    expect((await fetch(`${base}/api/ping`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(401);
+    expect((await fetch(`${base}/api/ping`, { method: "PUT", headers: auth })).status).toBe(405);
     expect((await fetch(`${base}/api/ping`, { method: "DELETE", headers: auth })).status).toBe(405);
     expect((await fetch(`${base}/api/ping`, { method: "HEAD", headers: auth })).status).toBe(200);
     expect((await fetch(`${base}/api/ping`, { method: "HEAD" })).status).toBe(401);

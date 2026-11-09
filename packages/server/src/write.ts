@@ -1,0 +1,482 @@
+// The server's only write path (spec §5, §7.3, §7.4): edit batches with base-hash conflict checks,
+// private copies, and undo/redo. Every target is checked by writeTarget: a .json or .css file below
+// a root (wms/dali/csection), not under .git, not through a symlink, in an existing real directory
+// inside the checkout. Files are replaced atomically (temp file in the same directory, fsync,
+// rename) keeping their mode; new files are linked into place so an existing file is never
+// overwritten. The only removal is undoing a copy the server made, when its bytes are unchanged.
+//
+// All checks and writes of one request run synchronously inside one Serial job, so a batch's
+// check-then-write is atomic with respect to other API writes.
+import { createHash, randomBytes } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import {
+  applyCssEdits,
+  applyJsonEdits,
+  decodeUtf8,
+  type Checkout,
+  type CssEdit,
+  type JsonEdit,
+  type JsonPath,
+} from "@smartmet-layer-editor/core";
+import type { BatchEditRequest, ConflictDto, CopyRequest, EditRequest, EditResponse, RefusedDto, RelPath, WriteFailedDto } from "./dto.js";
+import { History, type HistoryEntry, type HistoryFile } from "./history.js";
+import { toAbs } from "./paths.js";
+
+/** Files larger than this are neither edited nor copied. */
+export const MAX_EDIT_BYTES = 2 * 1024 * 1024;
+const MAX_BATCH_FILES = 100;
+const MAX_EDITS = 10_000;
+const MAX_LABEL = 200;
+
+export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+
+/** An HTTP answer. */
+export interface Outcome {
+  status: number;
+  body: unknown;
+}
+
+/** A refused request: the answer to send. Messages never hold absolute paths. */
+class Stop extends Error {
+  constructor(readonly outcome: Outcome) {
+    super("stop");
+  }
+}
+const stop = (status: number, body: Record<string, unknown>): never => {
+  throw new Stop({ status, body });
+};
+/** A requested path is echoed only when relative: an absolute one never goes back out. */
+const echo = (file: string | undefined) => (file !== undefined && !file.startsWith("/") ? { file } : {});
+const bad = (error: string, file?: string): never => stop(400, { error, ...echo(file) });
+const forbidden = (error: string, file: string): never => stop(403, { error, ...echo(file) });
+const refused = (file: RelPath, reason: string): never => stop(422, { error: "refused", file, reason } satisfies RefusedDto);
+
+// ---------------------------------------------------------------------------------------------
+// Request validation
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const onlyKeys = (o: Record<string, unknown>, allowed: string[]) => Object.keys(o).every((k) => allowed.includes(k));
+const isStr = (v: unknown): v is string => typeof v === "string";
+const isIndex = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const isPath = (v: unknown): v is JsonPath => Array.isArray(v) && v.every((s) => isStr(s) || isIndex(s));
+const isHash = (v: unknown): v is string => isStr(v) && /^[0-9a-f]{64}$/.test(v);
+
+function isJsonValue(v: unknown, depth = 0): boolean {
+  if (depth > 200) return false;
+  if (v === null || typeof v === "string" || typeof v === "boolean") return true;
+  if (typeof v === "number") return Number.isFinite(v);
+  if (Array.isArray(v)) return v.every((x) => isJsonValue(x, depth + 1));
+  if (isObj(v)) return Object.values(v).every((x) => isJsonValue(x, depth + 1));
+  return false;
+}
+
+function isJsonEdit(e: unknown): e is JsonEdit {
+  if (!isObj(e)) return false;
+  switch (e.op) {
+    case "set":
+      return onlyKeys(e, ["op", "path", "value"]) && isPath(e.path) && "value" in e && isJsonValue(e.value);
+    case "remove":
+      return onlyKeys(e, ["op", "path"]) && isPath(e.path);
+    case "insert":
+      return onlyKeys(e, ["op", "path", "index", "value"]) && isPath(e.path) && isIndex(e.index) && "value" in e && isJsonValue(e.value);
+    default:
+      return false;
+  }
+}
+
+function isCssEdit(e: unknown): e is CssEdit {
+  if (!isObj(e) || !isStr(e.className)) return false;
+  switch (e.op) {
+    case "setDecl":
+      return onlyKeys(e, ["op", "className", "prop", "value"]) && isStr(e.prop) && isStr(e.value);
+    case "removeDecl":
+      return onlyKeys(e, ["op", "className", "prop"]) && isStr(e.prop);
+    case "addRule":
+      return onlyKeys(e, ["op", "className", "decls"]) && isObj(e.decls) && Object.values(e.decls).every(isStr);
+    case "removeRule":
+      return onlyKeys(e, ["op", "className"]);
+    default:
+      return false;
+  }
+}
+
+const ext = (rel: string) => /\.([^./]*)$/.exec(rel)?.[1];
+
+/** The request body as a BatchEditRequest; throws a 400 Stop for anything else. */
+export function parseBatch(body: unknown): BatchEditRequest {
+  if (!isObj(body) || !onlyKeys(body, ["edits", "copies", "label"])) return bad("Bad request body");
+  const { edits, copies, label } = body;
+  if (!Array.isArray(edits)) return bad("Bad request body: edits");
+  if (copies !== undefined && !Array.isArray(copies)) return bad("Bad request body: copies");
+  if (label !== undefined && (!isStr(label) || label.length > MAX_LABEL)) return bad("Bad request body: label");
+  if (edits.length + (copies?.length ?? 0) > MAX_BATCH_FILES) return bad("Too many files in one batch");
+  let count = 0;
+  const seen = new Set<string>();
+  const out: EditRequest[] = edits.map((e: unknown): EditRequest => {
+    if (!isObj(e) || !onlyKeys(e, ["file", "baseHash", "json", "css"]) || !isStr(e.file) || !isHash(e.baseHash))
+      return bad("Bad edit request");
+    const { file, baseHash, json, css } = e;
+    if ((json === undefined) === (css === undefined)) return bad("An edit has exactly one of json and css", file);
+    if (seen.has(file)) return bad("A file appears twice in the batch", file);
+    seen.add(file);
+    if (json !== undefined) {
+      if (!Array.isArray(json) || !json.every(isJsonEdit)) return bad("Bad JSON edit", file);
+      if (ext(file) !== "json") return bad("JSON edits need a .json file", file);
+      count += json.length;
+      return { file, baseHash, json };
+    }
+    if (!Array.isArray(css) || !css.every(isCssEdit)) return bad("Bad CSS edit", file);
+    if (ext(file) !== "css") return bad("CSS edits need a .css file", file);
+    count += css.length;
+    return { file, baseHash, css };
+  });
+  if (count > MAX_EDITS) return bad("Too many edits in one batch");
+  const targets = new Set<string>();
+  const cps = (copies ?? []).map((c: unknown): CopyRequest => {
+    if (!isObj(c) || !onlyKeys(c, ["from", "to"]) || !isStr(c.from) || !isStr(c.to)) return bad("Bad copy request");
+    if (targets.has(c.to)) return bad("A copy target appears twice in the batch", c.to);
+    targets.add(c.to);
+    return { from: c.from, to: c.to };
+  });
+  return { edits: out, ...(copies !== undefined ? { copies: cps } : {}), ...(label !== undefined ? { label } : {}) };
+}
+
+/** The `id` of an undo/redo body; throws a 400 Stop for a bad body. */
+export function parseUndo(body: unknown): string | undefined {
+  if (body === undefined || body === null) return undefined;
+  if (!isObj(body) || !onlyKeys(body, ["id"]) || (body.id !== undefined && !isStr(body.id))) return bad("Bad request body");
+  return body.id as string | undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Targets and file access
+
+/** A checked write target: `abs` is its real path (its directory is a real directory, no symlinks). */
+interface Target {
+  rel: RelPath;
+  abs: string;
+  dir: string;
+  name: string;
+}
+
+/** A file that may be read for copying: a .json or .css file below a root, not under .git. */
+function checkedRel(co: Checkout, rel: string): string {
+  const abs = toAbs(co, rel);
+  if (abs === undefined) return bad("Bad file path", rel);
+  const segs = rel.split("/");
+  if (segs.some((s) => s.toLowerCase() === ".git")) return forbidden("Forbidden path", rel);
+  const name = segs[segs.length - 1];
+  const e = ext(name);
+  if ((e !== "json" && e !== "css") || name.startsWith(".") || name.endsWith("~"))
+    return bad("Only .json and .css files can be written", rel);
+  return abs;
+}
+
+/** The write target for `rel`; throws a 400/403 Stop when it is not acceptable. */
+function writeTarget(co: Checkout, rel: string): Target {
+  const abs = checkedRel(co, rel);
+  const dir = path.dirname(abs);
+  let real: string;
+  try {
+    real = fs.realpathSync.native(dir);
+  } catch {
+    return bad("Directory does not exist", rel);
+  }
+  // co.path is a real path: a lexical directory that differs from its real path goes through a link.
+  if (real !== dir) return forbidden("Path goes through a symbolic link", rel);
+  let isDir = false;
+  try {
+    isDir = fs.statSync(real).isDirectory();
+  } catch {
+    // isDir stays false
+  }
+  if (!isDir) return bad("Directory does not exist", rel);
+  return { rel, abs, dir, name: path.basename(abs) };
+}
+
+/** A file's current state. */
+type Current = { kind: "absent" } | { kind: "file"; bytes: Uint8Array; mode: number; mtimeMs: number };
+
+/** Reads the target without following a symlink; throws a Stop for a link or a non-regular file. */
+function readCurrent(t: Target): Current {
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(t.abs);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { kind: "absent" };
+    throw err;
+  }
+  if (st.isSymbolicLink()) return forbidden("Path is a symbolic link", t.rel);
+  if (!st.isFile()) return bad("Not a regular file", t.rel);
+  if (st.size > MAX_EDIT_BYTES) return refused(t.rel, "The file is too large to edit");
+  const fd = fs.openSync(t.abs, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const fst = fs.fstatSync(fd);
+    if (!fst.isFile()) return bad("Not a regular file", t.rel);
+    if (fst.size > MAX_EDIT_BYTES) return refused(t.rel, "The file is too large to edit");
+    const b = fs.readFileSync(fd);
+    return { kind: "file", bytes: new Uint8Array(b.buffer, b.byteOffset, b.byteLength), mode: fst.mode & 0o7777, mtimeMs: fst.mtimeMs };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+const bytesOf = (c: Current) => (c.kind === "file" ? c.bytes : undefined);
+const hashOf = (c: Current) => (c.kind === "file" ? sha256(c.bytes) : "");
+
+/** 409: the file is `bytes` (undefined: missing), not what the request expected. */
+function conflict(file: RelPath, bytes: Uint8Array | undefined): never {
+  const text = bytes === undefined ? undefined : decodeUtf8(bytes);
+  const body: ConflictDto = { error: "conflict", file, currentHash: bytes === undefined ? "" : sha256(bytes), ...(text !== undefined ? { currentText: text } : {}) };
+  return stop(409, body as unknown as Record<string, unknown>);
+}
+
+/** Writes all of `bytes` to a new temp file next to the target; returns its path. */
+function writeTemp(t: Target, bytes: Uint8Array, mode: number): string {
+  const tmp = path.join(t.dir, `.${t.name}.slayer-${randomBytes(6).toString("hex")}.tmp`);
+  const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+  try {
+    let off = 0;
+    while (off < bytes.length) off += fs.writeSync(fd, bytes, off, bytes.length - off);
+    fs.fchmodSync(fd, mode);
+    fs.fsyncSync(fd);
+  } catch (err) {
+    fs.closeSync(fd);
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
+  fs.closeSync(fd);
+  return tmp;
+}
+
+function syncDir(dir: string): void {
+  try {
+    const fd = fs.openSync(dir, fs.constants.O_RDONLY);
+    try {
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    // best effort
+  }
+}
+
+/**
+ * Replaces (`prev` given) or creates the file atomically. A replaced file keeps `mode`; when its new
+ * mtime falls in the same whole second as the previous one it becomes the previous + 1 s (§6.3).
+ */
+function putFile(t: Target, bytes: Uint8Array, mode: number, prev: { mtimeMs: number } | undefined): void {
+  const tmp = writeTemp(t, bytes, mode);
+  try {
+    // A new file is linked into place: that fails if something appeared there meanwhile.
+    if (prev === undefined) {
+      fs.linkSync(tmp, t.abs);
+      fs.unlinkSync(tmp);
+    } else fs.renameSync(tmp, t.abs);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
+  if (prev !== undefined) {
+    const st = fs.statSync(t.abs);
+    if (Math.floor(st.mtimeMs / 1000) === Math.floor(prev.mtimeMs / 1000))
+      fs.utimesSync(t.abs, st.atime, (prev.mtimeMs + 1000) / 1000);
+  }
+  syncDir(t.dir);
+}
+
+/** One planned change: `after` undefined removes the file (undo of a copy). */
+interface Step {
+  target: Target;
+  current: Current;
+  /** mode for a created file */
+  mode: number;
+  after: Uint8Array | undefined;
+}
+
+class WriteFailed extends Error {
+  constructor(
+    readonly file: RelPath,
+    readonly written: RelPath[],
+    readonly cause: unknown,
+  ) {
+    super("write failed");
+  }
+}
+
+/** Applies the steps in order; on an error, throws WriteFailed with the files already written. */
+function execute(steps: Step[]): void {
+  const written: RelPath[] = [];
+  for (const s of steps) {
+    try {
+      if (s.after === undefined) fs.unlinkSync(s.target.abs);
+      else if (s.current.kind === "file") putFile(s.target, s.after, s.current.mode, s.current);
+      else putFile(s.target, s.after, s.mode, undefined);
+    } catch (err) {
+      throw new WriteFailed(s.target.rel, written, err);
+    }
+    written.push(s.target.rel);
+  }
+}
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && Buffer.compare(a, b) === 0;
+
+// ---------------------------------------------------------------------------------------------
+// The editor
+
+/** Runs jobs one at a time, in order. */
+export class Serial {
+  private tail: Promise<unknown> = Promise.resolve();
+  run<T>(job: () => T | Promise<T>): Promise<T> {
+    const r = this.tail.then(job);
+    this.tail = r.catch(() => undefined);
+    return r;
+  }
+}
+
+export interface EditorOptions {
+  /** called after files were written (or removed), with their checkout-relative paths */
+  written: (files: RelPath[]) => void;
+  log: (err: unknown) => void;
+}
+
+export class Editor {
+  readonly history = new History();
+  private readonly serial = new Serial();
+
+  constructor(
+    private readonly co: Checkout,
+    private readonly opts: EditorOptions,
+  ) {}
+
+  edit(body: unknown): Promise<Outcome> {
+    return this.serial.run(() => this.guard(() => this.editNow(parseBatch(body))));
+  }
+
+  undo(body: unknown): Promise<Outcome> {
+    return this.serial.run(() => this.guard(() => this.step("undo", parseUndo(body))));
+  }
+
+  redo(body: unknown): Promise<Outcome> {
+    return this.serial.run(() => this.guard(() => this.step("redo", parseUndo(body))));
+  }
+
+  private guard(job: () => Outcome): Outcome {
+    try {
+      return job();
+    } catch (err) {
+      if (err instanceof Stop) return err.outcome;
+      throw err;
+    }
+  }
+
+  private editNow(req: BatchEditRequest): Outcome {
+    // The batch's view of each file: what it is now and what it will be.
+    const plan = new Map<RelPath, Step>();
+    for (const c of req.copies ?? []) {
+      const fromAbs = checkedRel(this.co, c.from);
+      const bytes = this.co.fs.readBytes?.(fromAbs); // confined: missing when outside or not a file
+      if (bytes === undefined) return stop(404, { error: "File not found", file: c.from });
+      if (bytes.length > MAX_EDIT_BYTES) return refused(c.from, "The file is too large to copy");
+      const target = writeTarget(this.co, c.to);
+      const current = readCurrent(target);
+      if (current.kind === "file") return conflict(c.to, current.bytes);
+      plan.set(c.to, { target, current, mode: fs.statSync(fromAbs).mode & 0o7777, after: bytes });
+    }
+    for (const e of req.edits) {
+      let s = plan.get(e.file);
+      if (s === undefined) {
+        const target = writeTarget(this.co, e.file);
+        const current = readCurrent(target);
+        if (current.kind === "absent") return stop(404, { error: "File not found", file: e.file });
+        s = { target, current, mode: current.mode, after: current.bytes };
+        plan.set(e.file, s);
+      }
+      const base = s.after!;
+      if (sha256(base) !== e.baseHash) return conflict(e.file, base);
+      const text = decodeUtf8(base);
+      if (text === undefined) return refused(e.file, "The file is not valid UTF-8 text; it cannot be edited safely");
+      const r = e.json !== undefined ? applyJsonEdits(text, e.json) : applyCssEdits(text, e.css!);
+      if (!r.ok) return refused(e.file, r.reason);
+      if (r.changed) s.after = new TextEncoder().encode(r.text);
+    }
+
+    const all = [...plan.values()];
+    const files = all.map((s) => ({ file: s.target.rel, hash: sha256(s.after!) }));
+    const steps = all.filter((s) => s.current.kind === "absent" || !sameBytes(s.current.bytes, s.after!));
+    if (steps.length === 0) return { status: 200, body: { files, undoId: "" } satisfies EditResponse };
+
+    const label = req.label ?? defaultLabel(req);
+    const entry = (done: Step[]): HistoryEntry => ({
+      id: History.newId(),
+      label,
+      files: done.map(
+        (s): HistoryFile => ({
+          file: s.target.rel,
+          before: s.current.kind === "file" ? s.current.bytes : undefined,
+          after: s.after!,
+          beforeHash: hashOf(s.current),
+          afterHash: sha256(s.after!),
+          mode: s.current.kind === "file" ? s.current.mode : s.mode,
+        }),
+      ),
+    });
+    try {
+      execute(steps);
+    } catch (err) {
+      if (!(err instanceof WriteFailed)) throw err;
+      this.opts.log(err.cause);
+      let undoId: string | undefined;
+      if (err.written.length > 0) {
+        const e = entry(steps.filter((s) => err.written.includes(s.target.rel)));
+        this.history.push(e);
+        undoId = e.id;
+        this.opts.written(err.written);
+      }
+      const body: WriteFailedDto = { error: "write-failed", file: err.file, written: err.written, ...(undoId !== undefined ? { undoId } : {}) };
+      return { status: 500, body };
+    }
+    const e = entry(steps);
+    this.history.push(e);
+    this.opts.written(steps.map((s) => s.target.rel));
+    return { status: 200, body: { files, undoId: e.id } satisfies EditResponse };
+  }
+
+  /** Undo or redo the next entry: every file must be exactly as the entry left it. */
+  private step(dir: "undo" | "redo", id: string | undefined): Outcome {
+    const entry = dir === "undo" ? this.history.nextUndo() : this.history.nextRedo();
+    if (entry === undefined) return { status: 409, body: { error: dir === "undo" ? "nothing-to-undo" : "nothing-to-redo" } };
+    if (id !== undefined && id !== entry.id) return { status: 409, body: { error: "history-changed" } };
+    // Undo goes from after to before; redo from before to after.
+    const steps = entry.files.map((f): Step => {
+      const target = writeTarget(this.co, f.file);
+      const current = readCurrent(target);
+      const expected = dir === "undo" ? f.afterHash : f.beforeHash;
+      if (hashOf(current) !== expected) return conflict(f.file, bytesOf(current));
+      return { target, current, mode: f.mode, after: dir === "undo" ? f.before : f.after };
+    });
+    try {
+      execute(steps);
+    } catch (err) {
+      if (!(err instanceof WriteFailed)) throw err;
+      this.opts.log(err.cause);
+      if (err.written.length > 0) this.opts.written(err.written);
+      const body: WriteFailedDto = { error: "write-failed", file: err.file, written: err.written };
+      return { status: 500, body };
+    }
+    if (dir === "undo") this.history.undone();
+    else this.history.redone();
+    this.opts.written(steps.map((s) => s.target.rel));
+    const files = steps.map((s) => ({ file: s.target.rel, hash: s.after === undefined ? "" : sha256(s.after) }));
+    return { status: 200, body: { files, undoId: entry.id } satisfies EditResponse };
+  }
+}
+
+function defaultLabel(req: BatchEditRequest): string {
+  const names = [...(req.copies ?? []).map((c) => c.to), ...req.edits.map((e) => e.file)];
+  const unique = [...new Set(names)];
+  const verb = (req.copies?.length ?? 0) > 0 ? "Copy" : "Edit";
+  return unique.length === 1 ? `${verb} ${path.posix.basename(unique[0])}` : `${verb} ${unique.length} files`;
+}

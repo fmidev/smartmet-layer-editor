@@ -77,6 +77,25 @@ describe("CheckoutState", () => {
     expect(rebuilds(events)).toBe(1);
   });
 
+  it("own writes: one changed event and one rebuild, the watcher's report dropped", async () => {
+    const s = open();
+    await until(lastIsReady);
+    events.length = 0;
+    fx.write("wms/customers/fmi/layers/temp.css", ".cold { fill: #00f; }\n");
+    s.noteWritten(["wms/customers/fmi/layers/temp.css"]);
+    expect(events[0]).toEqual({ type: "changed", files: ["wms/customers/fmi/layers/temp.css"] });
+    await until(lastIsReady);
+    await quiet(600);
+    expect(events.filter((e) => e.type === "changed")).toHaveLength(1);
+    expect(rebuilds(events)).toBe(1);
+
+    // A later external change of the same file is reported as usual.
+    events.length = 0;
+    fx.write("wms/customers/fmi/layers/temp.css", ".cold { fill: #00e; }\n");
+    await until((es) => es.some((e) => e.type === "changed"));
+    await until(lastIsReady);
+  });
+
   it("ignores editor temp files", async () => {
     open();
     await until(lastIsReady);
