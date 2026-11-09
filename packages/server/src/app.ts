@@ -6,6 +6,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { openCheckout } from "@smartmet-layer-editor/core";
 import { registerApi } from "./api.js";
+import type { RelPath } from "./dto.js";
+import { GitService, type LintHook } from "./git.js";
 import type { PreviewOptions } from "./preview.js";
 import { confinedFs } from "./confine.js";
 import { securityHook } from "./security.js";
@@ -32,9 +34,13 @@ export interface AppOptions {
   smartmet?: SmartmetManager;
   /** preview proxy limits (tests) */
   preview?: PreviewOptions;
+  /** the repository's linters, run before a commit (default: none configured, which blocks unless overridden) */
+  lint?: LintHook;
+  /** the gh executable for POST /api/git/pr (default "gh" on PATH) */
+  gh?: string;
 }
 
-export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstance; state: CheckoutState }> {
+export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstance; state: CheckoutState; git: GitService }> {
   const real = fs.realpathSync.native(opts.conf);
   const co = openCheckout(confinedFs(real), real);
   const log = opts.log ?? ((err: unknown) => console.error(err));
@@ -58,13 +64,24 @@ export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstanc
     ...(opts.debounceMs !== undefined ? { debounceMs: opts.debounceMs } : {}),
   });
   const editor = new Editor(co, { written: (files) => state.noteWritten(files), log });
+  const git = new GitService(co, editor, {
+    written: (files: RelPath[]) => state.noteWritten(files),
+    log,
+    ...(opts.lint !== undefined ? { lint: opts.lint } : {}),
+    ...(opts.gh !== undefined ? { gh: opts.gh } : {}),
+  });
+  // Every change of the files (own writes, the watcher) reads the git status again.
+  state.subscribe((e) => {
+    if (e.type === "changed") git.noteChanged();
+  });
   const smartmet = opts.smartmet ?? new SmartmetManager({ mode: "off", reason: "not configured" });
-  registerApi(app, co, state, editor, smartmet, opts.preview);
+  registerApi(app, co, state, editor, smartmet, git, opts.preview);
   if (opts.uiDir !== undefined) await app.register(fastifyStatic, { root: path.resolve(opts.uiDir), prefix: "/" });
   app.addHook("onClose", async () => {
     state.close();
+    git.close();
     await smartmet.stop();
   });
   state.start();
-  return { app, state };
+  return { app, state, git };
 }

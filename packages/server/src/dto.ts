@@ -35,7 +35,7 @@ export type IndexState = "building" | "ready" | "failed";
 export interface StatusDto { checkout: string; roots: RootKind[]; index: { state: IndexState; done: number; total: number; builtAt?: string };
   smartmet: SmartmetStatusDto }
 export type EventDto = { type: "changed"; files: RelPath[] } | { type: "index"; state: IndexState; done: number; total: number; builtAt?: string }
-  | { type: "smartmet"; status: SmartmetStatusDto };
+  | { type: "smartmet"; status: SmartmetStatusDto } | { type: "git"; status: GitStatusDto };
 
 /**
  * GET /api/smartmet: the SmartMet Server the preview uses. managed: a smartmetd started by the editor
@@ -224,3 +224,54 @@ export interface PreviewCnfDto {
   /** what the comparison leaves out, or why some difference is expected */
   notes?: string[];
 }
+
+// Git (spec §7.2). The server runs the system git in the checkout, one command at a time (in the
+// writer's queue). Git's own messages are passed on with the checkout path written `<checkout>`.
+export type GitChangeStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";
+/**
+ * GET /api/git/status, and the SSE `git` event (sent when it changes, after writes and git operations).
+ * defaultBranch: origin's HEAD, else "main". ahead/behind: against the upstream, or without one against
+ * origin/<defaultBranch>. changed: files below the roots (wms, dali, csection); every other change is
+ * counted in otherChanges. remote.webUrl: the https URL of origin's fetch URL (https, scp-like or ssh
+ * forms). ticket: the TICKET of a `feature/<TICKET>` branch.
+ */
+export interface GitStatusDto {
+  isRepo: boolean;
+  branch?: string; detached?: boolean;
+  defaultBranch?: string; onDefault: boolean;
+  upstream?: string; ahead?: number; behind?: number;
+  changed: { file: RelPath; status: GitChangeStatus; staged: boolean }[];
+  otherChanges: number;
+  remote?: { name: "origin"; webUrl?: string };
+  ticket?: string;
+}
+/**
+ * GET /api/git/diff?file=<rel>: old = the file in HEAD (absent: not there), new = the working file
+ * (absent: deleted). binary: either side is not UTF-8 text or holds NUL; tooLarge: over 2 MiB.
+ */
+export interface GitDiffDto { file: RelPath; old?: string; new?: string; binary?: true; tooLarge?: true }
+/** 409 from a git route: git refused or failed (`message`: its output), or the request does not fit the branch. */
+export interface GitErrorDto { error: "git" | "gh" | "not-a-repo" | "not-feature-branch" | "no-changes"; message: string }
+/** POST /api/git/start: switch to feature/<ticket>, creating it from origin/<default> (after a fetch) when missing. Answers GitStatusDto. */
+export interface GitStartRequest { ticket: string }
+/** POST /api/git/commit: lints `files`, then commits exactly them. 422 { error: "lint", lint } when the linters block. */
+export interface GitCommitRequest { files: RelPath[]; message: string; overrideLint?: boolean }
+export interface GitCommitResponse { commit: string }
+/** POST /api/git/push (body {}): pushes the feature branch to origin; never forced. */
+export interface GitPushResponse { pushed: true; prUrl?: string }
+/** POST /api/git/pr: `gh pr create`; 409 { error: "gh-unavailable", prUrl? } when gh is missing or not logged in. */
+export interface GitPrRequest { title: string; body: string }
+export interface GitPrResponse { prUrl: string }
+/** 409 from POST /api/git/pr: gh is missing or not logged in to the remote's host; prUrl (GitHub-style hosts) opens in the browser. */
+export interface GhUnavailableDto { error: "gh-unavailable"; prUrl?: string }
+/** POST /api/git/discard: tracked → restored from HEAD; untracked or added → removed through the writer (undoable). Answers GitStatusDto. */
+export interface GitDiscardRequest { file: RelPath; confirm: "discard" }
+
+/**
+ * The repository's linters on a list of files (Task 2). A tool with `reason` and not `ran` should have
+ * run but could not: that blocks a commit, as an error does; warnings do not.
+ */
+export type LintResultDto = {
+  tools: { name: "eslint" | "stylelint" | "xmllint" | "vnu"; available: boolean; ran: boolean; reason?: string }[];
+  problems: { file: RelPath; line?: number; column?: number; severity: "error" | "warning"; rule?: string; message: string; tool: string }[];
+};

@@ -59,6 +59,7 @@ import type {
   StatusDto,
   TreeDto,
 } from "./dto.js";
+import { registerGitApi, type GitService } from "./git.js";
 import { toAbs, toRel } from "./paths.js";
 import type { CheckoutState } from "./state.js";
 import { registerPreviewApi, type PreviewOptions } from "./preview.js";
@@ -174,7 +175,15 @@ function fileKind(rel: RelPath): FileDto["kind"] {
   return ext === "json" || ext === "css" || ext === "svg" ? ext : "other";
 }
 
-export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutState, editor: Editor, smartmet: SmartmetManager, preview: PreviewOptions = {}): void {
+export function registerApi(
+  app: FastifyInstance,
+  co: Checkout,
+  state: CheckoutState,
+  editor: Editor,
+  smartmet: SmartmetManager,
+  git: GitService,
+  preview: PreviewOptions = {},
+): void {
   const m = mapper(co);
 
   /** The absolute path of the `file` query parameter, or a 400 reply. */
@@ -454,6 +463,8 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
 
   registerPreviewApi(app, co, smartmet, (rel, abs) => productAt(co, rel, abs), preview);
 
+  registerGitApi(app, git);
+
   const answer = (reply: FastifyReply, o: Outcome) => reply.code(o.status).send(o.body);
   app.post("/api/edit", async (request, reply) => answer(reply, await editor.edit(request.body)));
   app.post("/api/undo", async (request, reply) => answer(reply, await editor.undo(request.body)));
@@ -468,9 +479,11 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
     const unsubscribeIndex = state.subscribe(send);
     // Without log and errors (GET /api/smartmet has them): a state change stays a small event.
     const unsubscribeSmartmet = smartmet.onChange(({ log: _log, errors: _errors, ...status }) => send({ type: "smartmet", status }));
+    const unsubscribeGit = git.onChange((status) => send({ type: "git", status }));
     const unsubscribe = () => {
       unsubscribeIndex();
       unsubscribeSmartmet();
+      unsubscribeGit();
     };
     const ping = setInterval(() => stream.push(": ping\n\n"), PING_MS);
     const end = () => {

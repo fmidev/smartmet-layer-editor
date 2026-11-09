@@ -3,10 +3,12 @@
 // a root (wms/dali/csection), not under .git, not through a symlink, in an existing real directory
 // inside the checkout. Files are replaced atomically (temp file in the same directory, fsync,
 // rename) keeping their mode; new files are linked into place so an existing file is never
-// overwritten. The only removal is undoing a copy the server made, when its bytes are unchanged.
+// overwritten. Files are removed only when undoing a copy the server made (its bytes unchanged) and
+// when discarding an untracked file (git.ts; undoable).
 //
 // All checks and writes of one request run synchronously inside one Serial job, so a batch's
-// check-then-write is atomic with respect to other API writes.
+// check-then-write is atomic with respect to other API writes. Git commands run in the same queue
+// (Editor.exclusive), so a commit or a branch switch never interleaves with a save.
 import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -375,6 +377,40 @@ export class Editor {
 
   redo(body: unknown): Promise<Outcome> {
     return this.serial.run(() => this.guard(() => this.step("redo", parseUndo(body))));
+  }
+
+  /** Runs `job` in the write queue: no edit, undo or redo runs meanwhile (git operations). */
+  exclusive<T>(job: () => T | Promise<T>): Promise<T> {
+    return this.serial.run(job);
+  }
+
+  /**
+   * Removes `rel` (a .json or .css file below a root, as every write target) as one undoable entry;
+   * undo creates it again with the same bytes and mode. Call only inside `exclusive`: the caller has
+   * checked that removing it is what the user asked for (git.ts: an untracked file to discard).
+   */
+  removeFile(rel: RelPath, label: string): Outcome {
+    return this.guard(() => {
+      const target = writeTarget(this.co, rel);
+      const current = readCurrent(target);
+      if (current.kind === "absent") return stop(404, { error: "File not found", file: rel });
+      const entry: HistoryEntry = {
+        id: History.newId(),
+        label,
+        files: [{ file: rel, before: current.bytes, after: undefined, beforeHash: sha256(current.bytes), afterHash: "", mode: current.mode }],
+      };
+      try {
+        execute([{ target, current, mode: current.mode, after: undefined }], this.opts.beforeStep);
+      } catch (err) {
+        if (!(err instanceof WriteFailed)) throw err;
+        this.opts.log(err.cause);
+        const body: WriteFailedDto = { error: "write-failed", file: err.file, written: [] };
+        return { status: 500, body };
+      }
+      this.history.push(entry);
+      this.opts.written([rel]);
+      return { status: 200, body: { files: [{ file: rel, hash: "" }], undoId: entry.id } satisfies EditResponse };
+    });
   }
 
   private guard(job: () => Outcome): Outcome {

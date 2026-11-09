@@ -5,11 +5,14 @@ import type { HistoryDto, HistoryEntryDto, RelPath } from "./dto.js";
 
 export const MAX_HISTORY = 200;
 
-/** One file of an entry. `before` undefined: the entry created the file (undo removes it). */
+/**
+ * One file of an entry. `before` undefined: the entry created the file (undo removes it); `after`
+ * undefined: the entry removed the file (undo creates it again).
+ */
 export interface HistoryFile {
   file: RelPath;
   before: Uint8Array | undefined;
-  after: Uint8Array;
+  after: Uint8Array | undefined;
   /** "" when the file did not exist */
   beforeHash: string;
   afterHash: string;
