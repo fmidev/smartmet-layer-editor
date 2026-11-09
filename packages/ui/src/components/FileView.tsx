@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FileDto, IssueDto } from "@smartmet-layer-editor/server/dto";
+import type { FileDto, IncludesDto, IssueDto } from "@smartmet-layer-editor/server/dto";
+import type { CompletionDeps } from "../edit/completion";
 import { api, ApiError } from "../api";
 import { formatRoute, type Route } from "../route";
 import { useEdit, type EditTarget } from "../edit/useEdit";
@@ -61,6 +62,13 @@ export function FileView({ route, change, onScrolled, fromProduct }: { route: Fi
     return undefined;
   }, [dto, file, compact, fromProduct]);
   const edit = useEdit(target, reload);
+  // Layer files (isobands, isolines, layer includes) get the product editor's schema completion and hover docs
+  // where the edited object has a layer_type. json: names are looked up as in the product the user came from,
+  // else the first product using the file; without one, member names only.
+  const lookupProduct = fromProduct ?? dto?.usedBy?.[0]?.file;
+  const schema = useMemo<CompletionDeps | undefined>(() => target?.kind !== "json" ? undefined
+    : lookupProduct === undefined ? {} : { includes: (prefix: string) => api<IncludesDto>("/api/includes", { product: lookupProduct, prefix }) },
+  [target, lookupProduct]);
 
   // Tied to the shown text, not the dto, so a refetch with equal content does not scroll again.
   const lineTarget = useMemo(() => {
@@ -100,7 +108,7 @@ export function FileView({ route, change, onScrolled, fromProduct }: { route: Fi
         <div className="code-pane">
           {text === undefined ? <p className="note">{dto.tooLarge ? "File too large to display" : "No text available"}</p> : (
             <CodeView text={text} highlightLine={lineTarget} lineNumbers={compact?.sourceLines} issueLines={issueLines} scrollTo={scrollTo} onScrolled={onScrolled}
-              {...(target ? edit.editorProps : {})} />
+              {...(target ? { ...edit.editorProps, schema } : {})} />
           )}
         </div>
         <aside className="links-pane">

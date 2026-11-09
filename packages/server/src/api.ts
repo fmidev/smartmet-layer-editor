@@ -4,6 +4,7 @@
 import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
+  blockingRefs,
   decodeUtf8,
   expandWmsLayers,
   formatCompactMapped,
@@ -13,8 +14,10 @@ import {
   listProducts,
   listResourceFiles,
   layersDir,
+  locatePath,
   looksValidFilename,
   parseJsonDoc,
+  productDependents,
   productOutline,
   readTextFile,
   resolveJsonInclude,
@@ -26,7 +29,9 @@ import {
   type Checkout,
   type CheckoutIndex,
   type Issue,
+  type JsonPath,
   type JsonValue,
+  type LayerOp,
   type OutlineNode,
   type Origin,
   type ProductRef,
@@ -34,6 +39,7 @@ import {
   type RootKind,
 } from "@smartmet-layer-editor/core";
 import type {
+  DependentsDto,
   EventDto,
   FileDto,
   HistoryDto,
@@ -136,14 +142,25 @@ function productAt(co: Checkout, rel: RelPath, abs: string): ProductRef | undefi
   return { root, customer, file: abs, name, ...(root === "wms" ? { layerName: wmsLayerName(customer, name) } : {}) };
 }
 
-/** Every "qid" string member below `n`. */
-function collectQids(n: RNode, out: Set<string>): void {
-  if (n.kind === "array") n.items.forEach((x) => collectQids(x, out));
+/** Every `key` ("qid" or "id") string member below `n`. */
+function collectStrings(n: RNode, key: string, out: Set<string>): void {
+  if (n.kind === "array") n.items.forEach((x) => collectStrings(x, key, out));
   else if (n.kind === "object") {
     for (const [k, x] of n.entries) {
-      if (k === "qid" && x.kind === "scalar" && typeof x.value === "string") out.add(x.value);
-      else collectQids(x, out);
+      if (k === key && x.kind === "scalar" && typeof x.value === "string") out.add(x.value);
+      else collectStrings(x, key, out);
     }
+  }
+}
+
+/** A JSON-encoded JsonPath query parameter, or undefined. */
+function pathParam(v: unknown): JsonPath | undefined {
+  if (typeof v !== "string") return undefined;
+  try {
+    const p: unknown = JSON.parse(v);
+    return Array.isArray(p) && p.every((s) => typeof s === "string" || (typeof s === "number" && Number.isInteger(s) && s >= 0)) ? (p as JsonPath) : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -234,13 +251,15 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
       };
       dto.resolved = resolved;
       dto.outline = productOutline(root).map((n) => outline(n, true));
-      collectQids(root, qids);
+      collectStrings(root, "qid", qids);
+      collectStrings(root, "id", ids);
       return dto;
     };
 
     let hasVariants = false;
     const layers: LayerDto[] = [];
     const qids = new Set<string>();
+    const ids = new Set<string>();
     if (p.root === "wms") {
       const w = expandWmsLayers(co, p);
       hasVariants = w.hasVariants;
@@ -266,6 +285,7 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
       ...(text !== undefined ? { text } : {}),
       ...(bytes !== undefined ? { hash: sha256(bytes) } : {}),
       qids: [...qids],
+      ids: [...ids],
       hasVariants,
       layers,
       issues: issues.map(m.issue),
@@ -343,6 +363,51 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
       }
     }
     return { candidates: out };
+  });
+
+  app.get("/api/dependents", async (request, reply): Promise<DependentsDto | FastifyReply> => {
+    const qs = request.query as { product?: unknown; path?: unknown; op?: unknown; to?: unknown; index?: unknown };
+    const abs = typeof qs.product === "string" ? toAbs(co, qs.product) : undefined;
+    const p = typeof qs.product === "string" && abs !== undefined ? productAt(co, qs.product, abs) : undefined;
+    if (p === undefined) return notFound(reply);
+    const bad = () => reply.code(400).send({ error: "Bad dependents parameters" });
+    const path = pathParam(qs.path);
+    const kind = qs.op ?? "delete";
+    if (path === undefined || typeof path[path.length - 1] !== "number" || (kind !== "delete" && kind !== "move" && kind !== "insert")) return bad();
+    const to = qs.to === undefined ? path.slice(0, -1) : pathParam(qs.to);
+    const index = typeof qs.index === "string" && /^\d+$/.test(qs.index) ? Number(qs.index) : undefined;
+    if (to === undefined || (qs.index !== undefined && index === undefined) || (kind === "move" && index === undefined)) return bad();
+    const op: LayerOp =
+      kind === "delete" ? { kind } : kind === "move" ? { kind, toParent: to, toIndex: index! } : { kind, parent: to, index: index ?? (path[path.length - 1] as number) + 1 };
+
+    const d = productDependents(co, p, path, op);
+    const lineOf = lineFinder(co);
+    const productText = co.fs.readText(p.file);
+    const productDoc = productText === undefined ? undefined : parseJsonDoc(productText);
+    // A file and line for a core location: from the offset, else (the product's own values) from the path.
+    const where = (file: string | undefined, offset: number | undefined, at: JsonPath | undefined): { file?: RelPath; line?: number } => {
+      const f = file === undefined ? undefined : m.rel(file);
+      if (f === undefined || file === undefined) return {};
+      const line = offset !== undefined ? lineOf(file, offset) : file === p.file && at !== undefined && productDoc !== undefined ? locatePath(productDoc, at)?.line : undefined;
+      return { file: f, ...(line !== undefined ? { line } : {}) };
+    };
+    const dto: DependentsDto = {
+      ids: d.ids.map(({ id, users }) => ({ id, users: users.map((u) => ({ ...where(u.file, u.offset, u.path), path: u.path, attr: u.attr })) })),
+      refs: d.refs.flatMap((r) => {
+        const w = where(r.file, r.offset, r.at);
+        return w.file === undefined ? [] : [{ ref: r.ref, at: r.at, file: w.file, ...(w.line !== undefined ? { line: w.line } : {}), effect: r.effect, blocks: r.blocks }];
+      }),
+      qidUsers: d.qidUsers.map((u) => ({ qid: u.qid, kind: u.kind, where: u.where, ...where(u.file, u.offset, u.at) })),
+    };
+    const blocking = blockingRefs(d);
+    if (blocking.length > 0) {
+      const r = dto.refs.find((x) => x.ref === blocking[0].ref && JSON.stringify(x.at) === JSON.stringify(blocking[0].at));
+      const loc = r === undefined ? "" : ` in ${r.file}${r.line !== undefined ? `:${r.line}` : ""}`;
+      const verb = op.kind === "delete" ? "Deleting this layer" : op.kind === "move" ? "Moving this layer" : "Adding a layer here";
+      const more = blocking.length > 1 ? ` (and ${blocking.length - 1} more)` : "";
+      dto.blocked = `${verb} would make "${blocking[0].ref}"${loc}${more} point to a different node; change the ref first`;
+    }
+    return dto;
   });
 
   app.get("/api/search", async (request): Promise<SearchDto> => {

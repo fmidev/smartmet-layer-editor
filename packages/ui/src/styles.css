@@ -87,6 +87,10 @@ a.hit { display: block; }
 .dialog.wide { max-width: min(1100px, 96vw); }
 .dialog h3 { margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
 .dialog-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.dialog-body { margin: 8px 0; }
+.dependents h4 { margin: 8px 0 4px; font-size: 13px; }
+.dependents ul { margin: 0; padding-left: 18px; }
+.dependents li { overflow-wrap: anywhere; }
 .private-copy { border: 1px solid var(--border); margin-top: 8px; }
 .private-copy input { max-width: 100%; font-family: monospace; }
 .usage-list { max-height: 30vh; overflow: auto; }

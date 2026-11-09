@@ -56,6 +56,7 @@ export function validateProduct(co: Checkout, p: ProductRef): Issue[] {
     }
     for (const layer of productLayers(root)) checkLayer(ctx, layer);
     if (p.root === "wms") checkStyles(ctx, root);
+    checkIdReferences(ctx, root);
   }
   return withLines(dedupeIssues(issues), co.fs);
 }
@@ -252,6 +253,54 @@ function checkSvg(ctx: Ctx, layer: RObject): void {
     }
   };
   walk(layer, true);
+}
+
+/** Attributes whose `url(#id)` the server passes on as is: no file is looked up (unlike IRI_ATTRIBUTES). */
+const ID_ONLY_ATTRIBUTES = new Set(["mask", "clip-path"]);
+
+/**
+ * `id-missing`: a `mask` / `clip-path` `url(#id)` or an href / xlink:href `#id` in any `attributes`
+ * object whose id the product defines nowhere (no `id` or `qid`, no symbol, and for a dotted id such
+ * as an isoband's `<layer qid>.<band qid>` not every part). The browser then draws the element
+ * unmasked / unclipped or the `use` element empty. A warning: the server also generates ids.
+ */
+function checkIdReferences(ctx: Ctx, root: RNode): void {
+  const known = new Set(ctx.ids);
+  for (const s of ctx.defSymbols) known.add(normalizeIri(s));
+  const symbols = (n: RNode) => {
+    if (n.kind === "array") n.items.forEach(symbols);
+    else if (n.kind === "object")
+      for (const [k, v] of n.entries) {
+        const s = str(v);
+        if (k === "symbol" && s !== undefined) known.add(normalizeIri(s));
+        else symbols(v);
+      }
+  };
+  symbols(root);
+  const defined = (id: string) => known.has(id) || (id.includes(".") && id.split(".").every((x) => known.has(x)));
+  const walk = (n: RNode) => {
+    if (n.kind === "array") n.items.forEach(walk);
+    else if (n.kind === "object")
+      for (const [k, v] of n.entries) {
+        if (k === "attributes" && isObj(v)) {
+          for (const [a, x] of v.entries) {
+            const s = str(x);
+            if (s === undefined) continue;
+            let id: string | undefined;
+            if (ID_ONLY_ATTRIBUTES.has(a)) id = /^url\(\s*#([^)?\s]+)[^)]*\)$/.exec(s.trim())?.[1];
+            else if ((a === "href" || a === "xlink:href") && s.startsWith("#") && s.length > 1) id = s.slice(1);
+            if (id !== undefined && !defined(id))
+              ctx.issues.push({
+                severity: "warning",
+                code: "id-missing",
+                message: `'${a}' refers to id '${id}', which nothing in the product defines`,
+                ...at(x),
+              });
+          }
+        } else walk(v);
+      }
+  };
+  walk(root);
 }
 
 /** String values of every `qid` and `id` member in the product: ids the SVG document defines. */

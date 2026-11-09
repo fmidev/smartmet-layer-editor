@@ -1,13 +1,17 @@
 // The structural actions of one outline node whose layer is written in the product file itself: add,
 // duplicate, delete, move and add a qid. Each runs a core op on the file's exact text and saves its
-// edits as one batch (one undo step).
+// edits as one batch (one undo step). Before a delete, move, duplicate or add, the server is asked what
+// depends on the layer (ruling R10): a `ref:` whose target would shift refuses the action, and the delete
+// confirmation lists the layers using its ids, the refs into it and the styles and variants using its qids.
 import { useEffect, useRef, useState } from "react";
 import {
   addLayer, addQid, deleteLayer, duplicateLayer, layerTypes, moveLayer, suggestQid,
   type JsonEdit, type JsonPath, type JsonValue, type OpResult,
 } from "@smartmet-layer-editor/core";
-import type { OutlineDto } from "@smartmet-layer-editor/server/dto";
+import type { DependentsDto, OutlineDto } from "@smartmet-layer-editor/server/dto";
+import { api } from "../api";
 import { saveBatch } from "../edit/session";
+import { formatRoute } from "../route";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 /** A group or view a layer can be moved into. */
@@ -26,6 +30,8 @@ export interface LayerActionsProps {
   hash: string;
   /** Every qid of the resolved product (also those from included files and variants); compared case-insensitively. */
   qids: Set<string>;
+  /** Every `id` of the resolved product: a duplicate's copied ids avoid them (and the qids). */
+  ids?: Set<string>;
   targets: MoveTarget[];
   /** Why the actions are unavailable right now (e.g. unsaved edits). */
   blocked?: string;
@@ -56,20 +62,42 @@ export const layersArrayAt = (root: JsonValue | undefined, path: JsonPath): Json
   return Array.isArray(l) ? l : undefined;
 };
 
-/** Renames qids in `v` that are taken (`_copy`, `_copy2`… style numbering) so the copy stays unique. `taken` is lower case. */
-function uniquifyQids(v: JsonValue, taken: Set<string>): JsonValue {
-  if (Array.isArray(v)) return v.map((x) => uniquifyQids(x, taken));
-  if (v === null || typeof v !== "object") return v;
-  const o: { [k: string]: JsonValue } = {};
-  for (const [k, x] of Object.entries(v)) {
-    if (k === "qid" && typeof x === "string") {
-      let n = x;
-      for (let i = 2; taken.has(n.toLowerCase()); i++) n = `${x}${i}`;
-      taken.add(n.toLowerCase());
-      o[k] = n;
-    } else o[k] = uniquifyQids(x, taken);
-  }
-  return o;
+/** The operation /api/dependents checks: query parameters besides product and path. */
+type DepQuery = { op: "delete" } | { op: "move"; to: JsonPath; index: number } | { op: "insert"; index: number };
+
+const fetchDependents = (product: string, path: JsonPath, q: DepQuery): Promise<DependentsDto> =>
+  api<DependentsDto>("/api/dependents", {
+    product, path: JSON.stringify(path), op: q.op,
+    ...(q.op === "move" ? { to: JSON.stringify(q.to) } : {}),
+    ...(q.op !== "delete" ? { index: String(q.index) } : {}),
+  });
+
+const Loc = ({ file, line }: { file?: string; line?: number }) => file === undefined ? null
+  : <a href={formatRoute({ view: "file", file, ...(line === undefined ? {} : { line }) })}>{file}{line === undefined ? "" : `:${line}`}</a>;
+
+const EFFECT = { removed: "points to this layer", inside: "points into this layer", shifted: "points to a later layer" } as const;
+
+/** The delete confirmation's list of what breaks. */
+function DependentsList({ d }: { d: DependentsDto }) {
+  if (d.ids.length === 0 && d.refs.length === 0 && d.qidUsers.length === 0)
+    return <p className="note">Nothing else in the product refers to this layer.</p>;
+  return (
+    <div className="dependents">
+      {d.ids.length > 0 && <>
+        <h4>Other layers use its ids</h4>
+        <ul>{d.ids.flatMap((g) => g.users.map((u, i) => (
+          <li key={`${g.id}-${i}`}><code>#{g.id}</code> in {u.attr} at <Loc file={u.file} line={u.line} /></li>)))}</ul>
+      </>}
+      {d.refs.length > 0 && <>
+        <h4>References</h4>
+        <ul>{d.refs.map((r, i) => <li key={i}><code>{r.ref}</code> {EFFECT[r.effect]}: <Loc file={r.file} line={r.line} /></li>)}</ul>
+      </>}
+      {d.qidUsers.length > 0 && <>
+        <h4>Styles and variants use its qids</h4>
+        <ul>{d.qidUsers.map((u, i) => <li key={i}><code>{u.qid}</code>: {u.where} <Loc file={u.file} line={u.line} /></li>)}</ul>
+      </>}
+    </div>
+  );
 }
 
 type Dialog = "add" | "qid" | "move" | "delete";
@@ -91,12 +119,14 @@ export function LayerActions(p: LayerActionsProps) {
   const [qidError, setQidError] = useState<string>();
   const [dest, setDest] = useState(0);
   const [inside, setInside] = useState(isView);
+  const [deps, setDeps] = useState<DependentsDto>();
+  const depSeq = useRef(0);
 
   const lowerQids = new Set([...p.qids].map((q) => q.toLowerCase()));
   const hasLayers = layersArrayAt(p.root, node.path) !== undefined;
 
   // The file changed (a save, an undo, a reload): whatever dialog is open was made from the old text.
-  useEffect(() => { setOpen(false); setDialog(undefined); }, [p.hash]);
+  useEffect(() => { setOpen(false); setDialog(undefined); depSeq.current++; }, [p.hash]);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -121,16 +151,43 @@ export function LayerActions(p: LayerActionsProps) {
       return false;
     } finally { setBusy(false); }
   };
-  const run = (d: () => OpResult, what: string) => { setOpen(false); void send(d(), what); };
+  /**
+   * The dependents for q; null (reported) when the check failed or refuses the action; undefined when
+   * superseded (another check, a cancel, or the file changed meanwhile).
+   */
+  const check = async (q: DepQuery): Promise<DependentsDto | null | undefined> => {
+    const n = ++depSeq.current;
+    let d: DependentsDto;
+    try { d = await fetchDependents(p.productFile, node.path, q); } catch (e) {
+      if (n !== depSeq.current) return undefined;
+      p.notify({ kind: "error", text: `Could not check what depends on this layer: ${e instanceof Error ? e.message : String(e)}` });
+      return null;
+    }
+    if (n !== depSeq.current) return undefined;
+    if (d.blocked) { p.notify({ kind: "error", text: d.blocked }); return null; }
+    return d;
+  };
+  /** Runs d after the dependents check for q; without q (nothing can shift) at once. */
+  const run = (d: () => OpResult, what: string, q?: DepQuery) => {
+    setOpen(false);
+    p.notify(undefined);
+    if (!q) { void send(d(), what); return; }
+    setBusy(true);
+    void check(q).then((ok) => { setBusy(false); if (ok) void send(d(), what); });
+  };
 
   const duplicate = (): OpResult => {
     const foreign = descendants(node).filter((c) => c.source.file !== p.productFile && c.qid !== undefined);
     if (foreign.length) return { ok: false, reason: `This layer includes ${foreign[0].source.file}, which has qids; a copy would repeat them` };
-    const r = duplicateLayer(p.text, node.path);
-    if (!r.ok) return r;
-    // core made the copy's qids unique within the file; included files can still hold the same ones
-    const edits = r.edits.map((e) => (e.op === "insert" ? { ...e, value: uniquifyQids(e.value, new Set(lowerQids)) } : e));
-    return { ok: true, edits };
+    // copied qids and ids are renamed until unique in the whole product (includes and variants too)
+    return duplicateLayer(p.text, node.path, [...p.qids, ...(p.ids ?? [])]);
+  };
+  const startDelete = () => {
+    setOpen(false);
+    p.notify(undefined);
+    setDeps(undefined);
+    setDialog("delete");
+    void check({ op: "delete" }).then((d) => { if (d) setDeps(d); else if (d === null) setDialog(undefined); });
   };
 
   const startQid = () => {
@@ -152,13 +209,14 @@ export function LayerActions(p: LayerActionsProps) {
   const submitAdd = () => {
     setDialog(undefined);
     const skeleton: JsonValue = { layer_type: type };
-    if (inside) void send(addLayer(p.text, [...node.path, "layers"], layersArrayAt(p.root, node.path)?.length ?? node.children.length, skeleton), `Add layer ${type} to ${label}`);
-    else void send(addLayer(p.text, parent, idx + 1, skeleton), `Add layer ${type} after ${label}`);
+    // appending to a layers array shifts nothing
+    if (inside) run(() => addLayer(p.text, [...node.path, "layers"], layersArrayAt(p.root, node.path)?.length ?? node.children.length, skeleton), `Add layer ${type} to ${label}`);
+    else run(() => addLayer(p.text, parent, idx + 1, skeleton), `Add layer ${type} after ${label}`, { op: "insert", index: idx + 1 });
   };
   const submitMove = () => {
     const t = p.targets[dest];
     setDialog(undefined);
-    if (t) void send(moveLayer(p.text, node.path, t.path, t.count), `Move layer ${label} to ${t.label}`);
+    if (t) run(() => moveLayer(p.text, node.path, t.path, t.count), `Move layer ${label} to ${t.label}`, { op: "move", to: t.path, index: t.count });
   };
 
   const compact = dialog === "delete" ? (() => {
@@ -179,20 +237,21 @@ export function LayerActions(p: LayerActionsProps) {
           {item(isView ? "Add layer…" : "Add layer after…", () => startAdd(isView))}
           {!isView && hasLayers && item("Add layer inside…", () => startAdd(true))}
           {!isView && <>
-            {item("Duplicate", () => run(duplicate, `Duplicate layer ${label}`))}
-            {item("Delete…", () => { setOpen(false); setDialog("delete"); })}
-            {item("Move up", () => run(() => moveLayer(p.text, node.path, parent, idx - 1), `Move layer ${label} up`), idx === 0)}
-            {item("Move down", () => run(() => moveLayer(p.text, node.path, parent, idx + 2), `Move layer ${label} down`), idx >= p.count - 1)}
+            {item("Duplicate", () => run(duplicate, `Duplicate layer ${label}`, { op: "insert", index: idx + 1 }))}
+            {item("Delete…", startDelete)}
+            {item("Move up", () => run(() => moveLayer(p.text, node.path, parent, idx - 1), `Move layer ${label} up`, { op: "move", to: parent, index: idx - 1 }), idx === 0)}
+            {item("Move down", () => run(() => moveLayer(p.text, node.path, parent, idx + 2), `Move layer ${label} down`, { op: "move", to: parent, index: idx + 2 }), idx >= p.count - 1)}
             {item("Move to group/view…", startMove, p.targets.length === 0)}
             {node.qid === undefined && item("Add qid…", startQid)}
           </>}
         </div>
       )}
       {dialog === "delete" && (
-        <ConfirmDialog title={`Delete layer ${label}?`} confirm="Delete" cancel="Cancel"
-          onCancel={() => setDialog(undefined)}
+        <ConfirmDialog title={`Delete layer ${label}?`} confirm="Delete" cancel="Cancel" confirmDisabled={deps === undefined}
+          onCancel={() => { depSeq.current++; setDialog(undefined); }}
           onConfirm={() => { setDialog(undefined); void send(deleteLayer(p.text, node.path), `Delete layer ${label}`); }}>
           <code className="compact-json">{compact}</code>
+          {deps === undefined ? <p className="note">Checking what depends on this layer…</p> : <DependentsList d={deps} />}
         </ConfirmDialog>
       )}
       {dialog === "add" && (

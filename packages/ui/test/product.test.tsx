@@ -19,7 +19,7 @@ const layer = (i: number, name: string): LayerDto => ({
 });
 const dto = (over: Partial<ProductDto> = {}): ProductDto => ({
   product: { file: F, name: "a", layerName: "lay", root: "wms", customer: "fmi" },
-  raw: { text, sourceLines: [1, 2, 5, 6] }, qids: [], hasVariants: false, layers: [layer(0, "lay")],
+  raw: { text, sourceLines: [1, 2, 5, 6] }, qids: [], ids: [], hasVariants: false, layers: [layer(0, "lay")],
   issues: [{ severity: "warning", code: "json-syntax", message: "careful", file: F, line: 5 }], ...over,
 });
 const route = (r: Partial<Extract<Route, { view: "product" }>> = {}): Extract<Route, { view: "product" }> => ({ view: "product", file: F, mode: "resolved", ...r });

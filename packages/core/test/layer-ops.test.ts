@@ -136,3 +136,28 @@ describe("layer ops edge cases", () => {
     expect(new Set(all).size).toBe(all.length);
   });
 });
+
+describe("duplicateLayer ids", () => {
+  const V0 = ["views", 0, "layers"];
+  it("renames copied ids and the references to them inside the copy", () => {
+    const t = `{ "views": [ { "layers": [ { "tag": "mask", "attributes": { "id": "m" }, "layers": [ { "attributes": { "id": "m_copy", "mask": "url(#m)", "filter": "url(#outside)" } }, { "tag": "use", "attributes": { "xlink:href": "#m_copy" } } ] }, { "attributes": { "mask": "url(#m)" } } ] } ] }`;
+    const r = apply(t, duplicateLayer(t, [...V0, 0]));
+    const c = r.value.views[0].layers[1];
+    expect(c.attributes.id).toBe("m_copy2");
+    expect(c.layers[0].attributes).toEqual({ id: "m_copy_copy", mask: "url(#m_copy2)", filter: "url(#outside)" });
+    expect(c.layers[1].attributes["xlink:href"]).toBe("#m_copy_copy");
+    // the original and its users are untouched
+    expect(r.value.views[0].layers[0].attributes.id).toBe("m");
+    expect(r.value.views[0].layers[2].attributes.mask).toBe("url(#m)");
+  });
+  it("taken names (product-wide qids and ids) are avoided, case-insensitively", () => {
+    const t = `{ "views": [ { "layers": [ { "qid": "q", "attributes": { "id": "i" } } ] } ] }`;
+    const r = apply(t, duplicateLayer(t, [...V0, 0], ["Q_copy", "i_copy", "i_copy2"]));
+    expect(r.value.views[0].layers[1].qid).toBe("q_copy2");
+    expect(r.value.views[0].layers[1].attributes.id).toBe("i_copy3");
+  });
+  it("a qid and an id share one namespace (both become SVG ids)", () => {
+    const t = `{ "views": [ { "layers": [ { "qid": "a_copy" }, { "attributes": { "id": "a" } } ] } ] }`;
+    expect(apply(t, duplicateLayer(t, [...V0, 1])).value.views[0].layers[2].attributes.id).toBe("a_copy2");
+  });
+});

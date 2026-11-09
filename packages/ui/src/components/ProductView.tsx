@@ -97,6 +97,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const includes = useMemo(() => target ? { includes: (prefix: string) =>
     api<IncludesDto>("/api/includes", { product: file, prefix }) } : undefined, [target, file]);
   const qids = useMemo(() => new Set(dto?.qids ?? []), [dto]);
+  const ids = useMemo(() => new Set(dto?.ids ?? []), [dto]);
   const root = useMemo(() => dto?.text === undefined ? undefined : parseJsonDoc(dto.text).value, [dto]);
   const resolvedStarts = useMemo(() => lineStarts(resolved?.text ?? ""), [resolved]);
 
@@ -156,7 +157,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
       m.children.forEach(collect);
     };
     if (n.kind === "layer") layer.outline.forEach(collect);
-    return <LayerActions node={n} index={pos.index} count={pos.count} productFile={file} text={text} root={root} hash={hash} qids={qids} targets={targets}
+    return <LayerActions node={n} index={pos.index} count={pos.count} productFile={file} text={text} root={root} hash={hash} qids={qids} ids={ids} targets={targets}
       {...(edit.dirty ? { blocked: "Save or discard your edits first" } : {})} notify={setNotice} onChanged={() => { void reload(); }} />;
   };
   const text = mode === "raw" ? dto.raw.text : resolved?.text;

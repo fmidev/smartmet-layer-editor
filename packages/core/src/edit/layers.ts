@@ -81,29 +81,60 @@ export function addLayer(text: string, parent: JsonPath, index: number, layer: J
   return { ok: true, edits: [{ op: "insert", path: parent, index, value: layer }] };
 }
 
-/** Insert a deep copy right after the original; every qid in the copy gets `_copy`, `_copy2`… until unique. */
-export function duplicateLayer(text: string, layer: JsonPath): OpResult {
+/** Every `qid` and `id` string member below v, lower-cased: both are written as SVG ids, so they share one namespace. */
+function collectNames(v: JsonValue | undefined, out: Set<string>): Set<string> {
+  if (Array.isArray(v)) for (const x of v) collectNames(x, out);
+  else if (isObj(v))
+    for (const [k, x] of Object.entries(v)) {
+      if ((k === "qid" || k === "id") && typeof x === "string") out.add(x.toLowerCase());
+      else collectNames(x, out);
+    }
+  return out;
+}
+
+/**
+ * Insert a deep copy right after the original. Every qid and `id` in the copy gets `_copy`, `_copy2`…
+ * until unique among the file's qids and ids and `taken` (e.g. every qid and id of the resolved
+ * product, includes and variants included), compared case-insensitively. References inside the copy
+ * to a renamed id (`url(#id)`, an href `#id`) follow the rename; references outside are untouched.
+ */
+export function duplicateLayer(text: string, layer: JsonPath, taken: Iterable<string> = []): OpResult {
   const doc = parse(text);
   if (isFail(doc)) return doc;
   const l = layerAt(doc, layer);
   if (isLayerFail(l)) return l;
   if (hasComments(doc, layer)) return fail(HAS_COMMENTS);
-  const used = collectQids(doc.value, new Set());
+  const used = collectNames(doc.value, new Set());
+  for (const t of taken) used.add(t.toLowerCase());
+  const renamed = new Map<string, string>();
   const rename = (v: JsonValue): JsonValue => {
     if (Array.isArray(v)) return v.map(rename);
     if (!isObj(v)) return v;
     const o: { [k: string]: JsonValue } = {};
     for (const [k, x] of Object.entries(v)) {
-      if (k === "qid" && typeof x === "string") {
+      if ((k === "qid" || k === "id") && typeof x === "string") {
         let n = `${x}_copy`;
-        for (let i = 2; used.has(n); i++) n = `${x}_copy${i}`;
-        used.add(n);
+        for (let i = 2; used.has(n.toLowerCase()); i++) n = `${x}_copy${i}`;
+        used.add(n.toLowerCase());
+        if (!renamed.has(x)) renamed.set(x, n);
         o[k] = n;
       } else o[k] = rename(x);
     }
     return o;
   };
-  return { ok: true, edits: [{ op: "insert", path: l.arr, index: l.index + 1, value: rename(structuredClone(l.value)) }] };
+  const relink = (v: JsonValue, key?: string): JsonValue => {
+    if (Array.isArray(v)) return v.map((x) => relink(x));
+    if (isObj(v)) {
+      const o: { [k: string]: JsonValue } = {};
+      for (const [k, x] of Object.entries(v)) o[k] = k === "qid" || k === "id" ? x : relink(x, k);
+      return o;
+    }
+    if (typeof v !== "string") return v;
+    if ((key === "href" || key === "xlink:href") && v.startsWith("#") && renamed.has(v.slice(1))) return `#${renamed.get(v.slice(1))}`;
+    return v.replace(/url\(\s*#([^)?\s]+)/g, (m, id: string) => (renamed.has(id) ? m.slice(0, m.length - id.length) + renamed.get(id) : m));
+  };
+  const copy = relink(rename(structuredClone(l.value)));
+  return { ok: true, edits: [{ op: "insert", path: l.arr, index: l.index + 1, value: copy }] };
 }
 
 export function deleteLayer(text: string, layer: JsonPath): OpResult {

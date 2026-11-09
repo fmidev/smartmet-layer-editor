@@ -332,3 +332,33 @@ describe("validateProduct", () => {
     expect(codes(validateProduct(co, p))).toEqual(["css-missing"]);
   });
 });
+
+describe("dangling references", () => {
+  it("id-missing for mask, clip-path and href references to an id defined nowhere", () => {
+    const { co, p } = setup({
+      views: [
+        {
+          layers: [
+            { tag: "mask", attributes: { id: "m" } },
+            { layer_type: "isoband", qid: "t", isobands: [{ qid: "t1" }] },
+            { layer_type: "isoline", attributes: { mask: "url(#m)", "clip-path": "url(#gone)" } },
+            { tag: "use", attributes: { "xlink:href": "#t1" } },
+            { tag: "use", attributes: { "xlink:href": "#t.t1" } },
+            { tag: "use", attributes: { href: "#nothing" } },
+          ],
+        },
+      ],
+    });
+    const missing = validateProduct(co, p).filter((i) => i.code === "id-missing");
+    expect(missing.map((i) => [i.severity, i.path])).toEqual([
+      ["warning", ["views", 0, "layers", 2, "attributes", "clip-path"]],
+      ["warning", ["views", 0, "layers", 5, "attributes", "href"]],
+    ]);
+    expect(missing[0].message).toContain("'gone'");
+  });
+
+  it("ref-missing when a ref: target does not exist", () => {
+    const { co, p } = setup({ defs: { x: "ref:views[0].layers[3]" }, views: [{ layers: [{ layer_type: "map" }] }] });
+    expect(codes(validateProduct(co, p))).toContain("ref-missing");
+  });
+});

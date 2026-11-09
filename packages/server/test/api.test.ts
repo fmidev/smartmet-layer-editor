@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import type { FileDto, IncludesDto, OutlineDto, ProblemsDto, ProductDto, SearchDto, StatusDto, TreeDto } from "../src/dto.js";
+import type { DependentsDto, FileDto, IncludesDto, OutlineDto, ProblemsDto, ProductDto, SearchDto, StatusDto, TreeDto } from "../src/dto.js";
 import { newToken } from "../src/security.js";
 import type { CheckoutState } from "../src/state.js";
 import { BROKEN, writeFixture } from "./fixture.js";
@@ -346,6 +346,55 @@ describe("api", () => {
     expect(at(0, "views.0.layers.1.layers.0").inFile).toBe(false); // substituted
     expect(at(0, "views.0.layers.2").inFile).toBe(false);
     expect(dto.qids.sort()).toEqual(["g", "orig", "subst"]);
+  });
+
+  it("dependents route", async () => {
+    const P = "wms/customers/fmi/products/dep.json";
+    fx.write("wms/customers/fmi/layers/depuser.json", JSON.stringify({ layer_type: "isoline", attributes: { "clip-path": "url(#c)" } }, null, 2) + "\n");
+    fx.write(P, JSON.stringify({
+      title: "T",
+      defs: { styles: { a: "ref:views[0].layers[2]" } },
+      views: [{ layers: [
+        { tag: "mask", attributes: { id: "m" } },
+        { qid: "iso", layer_type: "isoline", attributes: { mask: "url(#m)" } },
+        { tag: "clipPath", attributes: { id: "c" } },
+        "json:depuser.json",
+      ] }],
+      styles: [{ name: "s", layers: [{ qid: "iso", css: "x.css" }] }],
+    }, null, 2) + "\n");
+    const L = ["views", 0, "layers"];
+    const dep = (path: unknown, rest = "") => get(`/api/dependents?product=${q(P)}&path=${q(JSON.stringify(path))}${rest}`);
+
+    const del = (await dep([...L, 0])).body as DependentsDto;
+    expect(del.ids).toEqual([{ id: "m", users: [{ file: P, path: [...L, 1, "attributes", "mask"], attr: "mask", line: expect.any(Number) }] }]);
+    expect(del.refs).toEqual([{ ref: "ref:views[0].layers[2]", at: ["defs", "styles", "a"], file: P, line: 5, effect: "shifted", blocks: true }]);
+    expect(del.blocked).toMatch(/ref:views\[0\]\.layers\[2\].*dep\.json:5/);
+
+    const iso = (await dep([...L, 1])).body as DependentsDto;
+    expect(iso.qidUsers).toEqual([{ qid: "iso", kind: "style", where: 'style "s"', file: P, line: expect.any(Number) }]);
+
+    const clip = (await dep([...L, 2])).body as DependentsDto;
+    expect(clip.ids[0].users[0]).toMatchObject({ file: "wms/customers/fmi/layers/depuser.json", line: 4 });
+    // the included layer would take over index 2: the ref would silently copy it
+    expect(clip.refs[0]).toMatchObject({ effect: "removed", blocks: true });
+    expect(clip.blocked).toBeDefined();
+
+    // move the last written layer up: the ref target shifts; insert after the last: nothing
+    expect(((await dep([...L, 2], `&op=move&to=${q(JSON.stringify(L))}&index=0`)).body as DependentsDto).blocked).toBeDefined();
+    expect(((await dep([...L, 3], `&op=insert&to=${q(JSON.stringify(L))}&index=4`)).body as DependentsDto).blocked).toBeUndefined();
+    expect(((await dep([...L, 0], `&op=insert&index=1`)).body as DependentsDto).blocked).toBeDefined();
+
+    // deleting the last layer only breaks the ref (reported as ref-missing): allowed
+    fx.write(P, fs.readFileSync(`${fx.conf}/${P}`, "utf8").replace('"json:depuser.json"', '"json:depuser.json", { "tag": "g" }').replace("layers[2]", "layers[4]"));
+    const last = (await dep([...L, 4])).body as DependentsDto;
+    expect(last.refs).toMatchObject([{ effect: "removed", blocks: false }]);
+    expect(last.blocked).toBeUndefined();
+    expect((await dep("nope")).status).toBe(400);
+    expect((await dep([...L, 0], "&op=zap")).status).toBe(400);
+    expect((await dep([...L, 0], "&op=move")).status).toBe(400);
+    expect((await get(`/api/dependents?product=${q("wms/customers/fmi/products/none.json")}&path=${q("[]")}`)).status).toBe(404);
+    // ProductDto lists every id too (for duplicate's renaming)
+    expect(((await get(`/api/product?file=${q(P)}`)).body as ProductDto).ids.sort()).toEqual(["c", "m"]);
   });
 
   it("includes lists json: candidates in lookup order and marks the picked file", async () => {

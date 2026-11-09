@@ -249,7 +249,7 @@ describe("no silent loss of edits", () => {
     expect(screen.getByRole("alert").textContent).toContain("Changed on disk");
     cleanup();
 
-    const pdto = (text: string, hash: string): ProductDto => ({ product: { file: P, name: "foo", root: "wms", customer: "fmi" }, raw: formatCompactMapped(text), text, hash, qids: [],
+    const pdto = (text: string, hash: string): ProductDto => ({ product: { file: P, name: "foo", root: "wms", customer: "fmi" }, raw: formatCompactMapped(text), text, hash, qids: [], ids: [],
       hasVariants: false, layers: [{ index: 0, outline: [], resolved: { text: "{}", spans: [] } }], issues: [] });
     serve({ "/api/product": pdto(productText, "hp") });
     const pv = render(<ProductView route={{ view: "product", file: P, mode: "raw" }} change={{ seq: 0 }} />);
@@ -372,7 +372,7 @@ describe("editing CSS", () => {
 
 describe("product Raw tab", () => {
   const pdto = (over: Partial<ProductDto> = {}): ProductDto => ({
-    product: { file: P, name: "foo", root: "wms", customer: "fmi" }, raw: formatCompactMapped(productText), text: productText, hash: "hp", qids: [],
+    product: { file: P, name: "foo", root: "wms", customer: "fmi" }, raw: formatCompactMapped(productText), text: productText, hash: "hp", qids: [], ids: [],
     hasVariants: false, layers: [{ index: 0, outline: [], resolved: { text: "{}", spans: [] } }], issues: [], ...over,
   });
 

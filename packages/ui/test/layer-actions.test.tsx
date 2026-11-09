@@ -1,10 +1,12 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { OutlineDto } from "@smartmet-layer-editor/server/dto";
+import type { DependentsDto, OutlineDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatRoute } from "../src/route";
 
 const postMock = vi.fn();
-vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()), post: (...a: unknown[]) => postMock(...a) }));
+const apiMock = vi.fn();
+vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()),
+  post: (...a: unknown[]) => postMock(...a), api: (...a: unknown[]) => apiMock(...a) }));
 const { LayerActions } = await import("../src/components/LayerActions");
 const { Outline } = await import("../src/components/Outline");
 
@@ -32,7 +34,8 @@ const menu = (name: string) => fireEvent.click(screen.getByRole("button", { name
 const choose = (name: string | RegExp) => fireEvent.click(screen.getByRole("menuitem", { name }));
 const saved = () => postMock.mockResolvedValue({ status: 200, body: { files: [{ file: F, hash: "h1" }], undoId: "u1" } });
 
-beforeEach(() => { postMock.mockReset(); notify.mockReset(); onChanged.mockReset(); saved(); });
+const NONE: DependentsDto = { ids: [], refs: [], qidUsers: [] };
+beforeEach(() => { postMock.mockReset(); apiMock.mockReset(); apiMock.mockResolvedValue(NONE); notify.mockReset(); onChanged.mockReset(); saved(); });
 afterEach(cleanup);
 
 describe("layer actions", () => {
@@ -64,6 +67,7 @@ describe("layer actions", () => {
     expect(postMock).not.toHaveBeenCalled();
     menu("isoband_temperature");
     choose("Delete…");
+    await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await act(async () => {});
     const body = postMock.mock.calls[0][1];
@@ -150,6 +154,7 @@ describe("layer actions", () => {
     show(node({ path: ["views", 0, "layers", 5] }));
     menu("layer");
     choose("Delete…");
+    await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await act(async () => {});
     expect(postMock).not.toHaveBeenCalled();
@@ -159,6 +164,90 @@ describe("layer actions", () => {
   it("is unavailable while there are unsaved edits", () => {
     show(first, { blocked: "Save or discard your edits first" });
     expect((screen.getByRole("button", { name: "Actions for isoband_temperature" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("layer dependents", () => {
+  it("delete lists dependents", async () => {
+    apiMock.mockResolvedValue({
+      ids: [{ id: "lm", users: [{ file: F, path: ["views", 0, "layers", 1, "attributes", "mask"], attr: "mask", line: 12 }] }],
+      refs: [{ ref: "ref:views[0].layers[0]", at: ["defs", "x"], file: INC, line: 3, effect: "removed", blocks: false }],
+      qidUsers: [{ qid: "isoband_temperature", kind: "style", where: 'style "warm"', file: F, line: 40 },
+        { qid: "isoband_temperature", kind: "variant", where: 'variant "v": isoband_temperature.css', file: F, line: 50 }],
+    } satisfies DependentsDto);
+    show(first);
+    menu("isoband_temperature");
+    choose("Delete…");
+    expect((screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled).toBe(true); // still checking
+    await act(async () => {});
+    expect(apiMock).toHaveBeenCalledWith("/api/dependents", { product: F, path: JSON.stringify(first.path), op: "delete" });
+    const dlg = screen.getByRole("alertdialog");
+    expect(dlg.textContent).toContain("#lm");
+    expect(dlg.textContent).toContain("mask");
+    expect(screen.getByRole("link", { name: `${F}:12` }).getAttribute("href")).toBe(formatRoute({ view: "file", file: F, line: 12 }));
+    expect(dlg.textContent).toContain("ref:views[0].layers[0]");
+    expect(screen.getByRole("link", { name: `${INC}:3` })).toBeTruthy();
+    expect(dlg.textContent).toContain('style "warm"');
+    expect(dlg.textContent).toContain('variant "v": isoband_temperature.css');
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await act(async () => {});
+    expect(postMock.mock.calls[0][1].edits[0].json).toEqual([{ op: "remove", path: first.path }]);
+  });
+
+  it("delete without dependents says so", async () => {
+    show(first);
+    menu("isoband_temperature");
+    choose("Delete…");
+    await act(async () => {});
+    expect(screen.getByRole("alertdialog").textContent).toContain("Nothing else in the product refers to this layer");
+  });
+
+  it("move refused by shifted ref", async () => {
+    const blocked = 'Moving this layer would make "ref:views[0].layers[1]" in wms/x.json:4 point to a different node; change the ref first';
+    apiMock.mockResolvedValue({ ...NONE, blocked });
+    show(second, { index: 1 });
+    menu("isoline");
+    choose("Move down");
+    await act(async () => {});
+    expect(apiMock).toHaveBeenCalledWith("/api/dependents", { product: F, path: JSON.stringify(second.path), op: "move", to: JSON.stringify(["views", 0, "layers"]), index: "3" });
+    expect(postMock).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenLastCalledWith({ kind: "error", text: blocked });
+    // a delete that would shift a ref is refused the same way: no confirmation is offered
+    menu("isoline");
+    choose("Delete…");
+    await act(async () => {});
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(notify).toHaveBeenLastCalledWith({ kind: "error", text: blocked });
+    // and so are add and duplicate (an insert)
+    menu("isoline");
+    choose("Duplicate");
+    await act(async () => {});
+    expect(apiMock).toHaveBeenLastCalledWith("/api/dependents", { product: F, path: JSON.stringify(second.path), op: "insert", index: "2" });
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it("a failed dependents check refuses the action", async () => {
+    apiMock.mockRejectedValue(new Error("Request failed (500)"));
+    show(second, { index: 1 });
+    menu("isoline");
+    choose("Move up");
+    await act(async () => {});
+    expect(postMock).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenLastCalledWith({ kind: "error", text: expect.stringContaining("Request failed (500)") });
+  });
+
+  it("duplicate renames ids", async () => {
+    const t = JSON.stringify({ views: [{ layers: [
+      { tag: "mask", attributes: { id: "m" }, layers: [{ tag: "use", attributes: { "xlink:href": "#m" } }] },
+    ] }] }, null, 2);
+    const mask = node({ path: ["views", 0, "layers", 0], tag: "mask" });
+    // m_copy is an id elsewhere in the product (e.g. an included file)
+    show(mask, { text: t, root: JSON.parse(t), ids: new Set(["m", "m_copy"]) });
+    menu("mask");
+    choose("Duplicate");
+    await act(async () => {});
+    expect(postMock.mock.calls[0][1].edits[0].json).toEqual([{ op: "insert", path: ["views", 0, "layers"], index: 1,
+      value: { tag: "mask", attributes: { id: "m_copy2" }, layers: [{ tag: "use", attributes: { "xlink:href": "#m_copy2" } }] } }]);
   });
 });
 

@@ -20,7 +20,8 @@ export interface LayerDto { index: number; name?: string; title?: JsonValue; res
 // text: the product file's exact text (absent when it is not valid UTF-8); hash: SHA-256 hex of its raw
 // bytes, the baseHash of an edit (absent when it cannot be read).
 export interface ProductDto { product: ProductEntry & { root: RootKind; customer: string }; raw: DisplayText;
-  text?: string; hash?: string; /** every qid of the resolved layers (all variants) */ qids: string[]; hasVariants: boolean; layers: LayerDto[]; issues: IssueDto[] }
+  text?: string; hash?: string; /** every qid of the resolved layers (all variants) */ qids: string[];
+  /** every `id` string member of the resolved layers (all variants); with qids, the SVG ids a copy must avoid */ ids: string[]; hasVariants: boolean; layers: LayerDto[]; issues: IssueDto[] }
 // hash: SHA-256 hex of the file's raw bytes (also for a tooLarge file); usedBy/duplicates absent until indexed.
 export interface FileDto { file: RelPath; kind: "json" | "css" | "svg" | "other"; text?: string; compact?: DisplayText;
   tooLarge?: boolean; hash?: string; issues: IssueDto[]; usedBy?: ProductEntry[]; duplicates?: RelPath[] }
@@ -68,3 +69,18 @@ export interface HistoryDto { undo: HistoryEntryDto[]; redo: HistoryEntryDto[] }
 /** GET /api/includes: `name` is the text to put after `json:`, `picked` whether the server's lookup lands on `file`. */
 export interface IncludeCandidate { name: string; file: RelPath; picked: boolean }
 export interface IncludesDto { candidates: IncludeCandidate[]; /** the list was cut off: refetch with a longer prefix */ truncated?: true }
+
+/**
+ * GET /api/dependents?product=<rel>&path=<JSON JsonPath of the layer>&op=delete|move|insert[&to=<JSON path of a
+ * layers array>&index=<n>]: what depends on the layer for that operation (core's Dependents, files relative, with
+ * lines). move needs index (the drop position in `to`, counted before the removal); insert inserts into `to` at
+ * index (default: right after the layer). `to` defaults to the layer's own array.
+ * blocked: why the operation is refused (a ref: target would silently become another node).
+ */
+export interface DependentsDto {
+  ids: { id: string; users: { file?: RelPath; path: JsonPath; attr: string; line?: number }[] }[];
+  /** blocks: the op would make this ref silently copy a different node (the reason for `blocked`) */
+  refs: { ref: string; at: JsonPath; file: RelPath; line?: number; effect: "removed" | "shifted" | "inside"; blocks: boolean }[];
+  qidUsers: { qid: string; kind: "style" | "variant"; where: string; file?: RelPath; line?: number }[];
+  blocked?: string;
+}
