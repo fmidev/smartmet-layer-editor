@@ -7,8 +7,10 @@ import type { ScopePlan } from "../edit/variant-scope";
  * variants) or write a variant override (this variant only). `plan` computes the override edits, with
  * `qid` added to the edited layer first when it has none.
  */
-export function ScopeDialog({ variant, plan, onAll, onVariant, onCancel }: {
+export function ScopeDialog({ variant, plan, overridden, onAll, onVariant, onCancel }: {
   variant: string;
+  /** the edited keys the selected variant overrides itself, and how many variants override them */
+  overridden?: { keys: string[]; count: number };
   plan: (qid?: string) => ScopePlan;
   onAll: () => void;
   onVariant: (edits: JsonEdit[]) => void;
@@ -30,6 +32,13 @@ export function ScopeDialog({ variant, plan, onAll, onVariant, onCancel }: {
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="scope-title">
         <h3 id="scope-title">Variant {variant} is selected</h3>
         <p>This edit changes a value of the base layer. Save it for all variants, or for this variant only (as an override in the variant)?</p>
+        {overridden && overridden.keys.length > 0 && (
+          <p className="note scope-overridden" role="note">
+            {`Variant ${variant} overrides ${overridden.keys.join(", ")} itself`
+              + (overridden.count > 1 ? ` (as do ${overridden.count - 1} other variant${overridden.count > 2 ? "s" : ""})` : "")
+              + ": saved for all variants, the edit changes the base value, which this variant does not show, so its preview will not change."}
+          </p>
+        )}
         <div className="dialog-buttons">
           <button onClick={onAll}>All variants</button>
           <button disabled={!first.ok} onClick={() => { if (first.ok) onVariant(first.edits); }}

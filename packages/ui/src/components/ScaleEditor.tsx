@@ -185,11 +185,18 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
   };
 
   const send = async (a: Action) => {
+    if (a.kind === "edit" && dto.hashes[a.file] === undefined) {
+      // Never send an empty baseHash: the file's state is unknown, so reload and let the user try again.
+      setMessage({ kind: "error", text: `${a.file} is not known to the scale as loaded; the scale was reloaded, try again` });
+      resetColours();
+      void load();
+      return;
+    }
     setBusy(true); setMessage(undefined);
     try {
       const out = a.kind === "op"
         ? await scaleOp({ target: "file" in effective && dto.product ? { file: effective.file, product: dto.product } : effective, op: a.op, args: a.args, baseHashes: dto.hashes, label: a.label })
-        : await saveBatch({ edits: [{ file: a.file, baseHash: dto.hashes[a.file] ?? "", json: a.json }], label: a.label });
+        : await saveBatch({ edits: [{ file: a.file, baseHash: dto.hashes[a.file]!, json: a.json }], label: a.label });
       outcome(out, a.label);
     } finally { setBusy(false); }
   };
@@ -264,6 +271,7 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
   };
 
   const fileLink = (f: string, line?: number) => <a href={formatRoute({ view: "file", file: f, ...(line === undefined ? {} : { line }) })}>{f}{line === undefined ? "" : `:${line}`}</a>;
+  const refBands = dto.bands.map((b, i) => ({ b, i })).filter((r) => r.b.source.via === "ref");
   const cssChoices = contexts && new Set(contexts.map((c) => c.cssFile ?? "")).size > 1 ? contexts : undefined;
 
   return (
@@ -281,6 +289,14 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
       {dto.readOnly && <p className="note" role="status">{dto.readOnly}</p>}
       {variant && dto.kind !== "isoline-generator" && (
         <p className="note variant-note">Variant {variant.name} is selected: band and CSS edits apply to all variants (a variant cannot override array elements)</p>
+      )}
+      {(dto.copiedFrom || refBands.length > 0) && (
+        <p className="note ref-copy-note" role="note">
+          {dto.copiedFrom
+            ? <>These {iso ? "bands" : "isolines"} are copied by ref: from {fileLink(dto.copiedFrom.file, dto.copiedFrom.line)}; editing them changes the original there, and every copy of it.</>
+            : <>{refBands.length === 1 ? `Band ${refBands[0].i + 1} is` : `Bands ${refBands.map((r) => r.i + 1).join(", ")} are`} copied by ref: from{" "}
+                {refBands.map((r, k) => <span key={r.i}>{k > 0 ? ", " : ""}{fileLink(r.b.source.file, r.b.source.line)}</span>)}; editing {refBands.length === 1 ? "it" : "them"} changes the original, and every copy of it.</>}
+        </p>
       )}
       {dto.contextsTruncated !== undefined && <p className="note">{dto.contextsTruncated} products use this file; the CSS choice lists the first {contexts?.length ?? dto.contexts?.length ?? 0}</p>}
       {message && <p className={message.kind === "error" ? "error" : "note"} role={message.kind === "error" ? "alert" : "status"}>{message.text}</p>}

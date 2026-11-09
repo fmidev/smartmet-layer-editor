@@ -201,10 +201,33 @@ function substituted(layer: RNode, scale: Scale): string | undefined {
   return undefined;
 }
 
+/**
+ * The node copied by `ref:` that the scale's bands are inside (the band list, the layer or, for a layer
+ * target, any node on the path to it): edits land on the original it was copied from.
+ */
+function refCopied(layer: RNode, ancestors: RNode[] = []): RNode | undefined {
+  const list = layer.kind === "object" ? (layer.entries.get("isobands") ?? layer.entries.get("isolines")) : undefined;
+  return [list, layer, ...[...ancestors].reverse()].find((n): n is RNode => n !== undefined && n.origin.via === "ref");
+}
+
+/** The nodes from root down to (not including) the node at path. */
+function ancestorsAt(root: RNode, path: JsonPath): RNode[] {
+  const out: RNode[] = [];
+  let n: RNode | undefined = root;
+  for (const s of path) {
+    if (n === undefined) break;
+    out.push(n);
+    n = typeof s === "number" ? (n.kind === "array" ? n.items[s] : undefined) : n.kind === "object" ? n.entries.get(s) : undefined;
+  }
+  return out;
+}
+
 /** A located scale: where it was read, in which product, and the layer node. */
 interface Located {
   scale: Scale;
   layer: RNode;
+  /** the bands are inside this node copied by ref: (edits change its original) */
+  copied?: RNode;
   product: ProductRef;
   contexts?: { product: ProductRef; cssFile?: string }[];
   /** the number of products using the file, when more than the contexts listed */
@@ -228,7 +251,8 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
       const scale = layer === undefined ? undefined : r.scale(p, layer);
       if (layer === undefined || scale === undefined) return fail(404, "Not an isoband or isoline layer");
       const why = substituted(layer, scale);
-      return { scale, layer, product: p, ...(why !== undefined ? { readOnly: why } : {}) };
+      const copied = refCopied(layer, ancestorsAt(tree.root, t.layer));
+      return { scale, layer, product: p, ...(copied !== undefined ? { copied } : {}), ...(why !== undefined ? { readOnly: why } : {}) };
     }
     const fileAbs = toAbs(co, t.file);
     if (fileAbs === undefined || !co.fs.isFile(fileAbs)) return fail(404, "File not found");
@@ -248,7 +272,8 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
       contexts.push({ product: p, ...(scale.cssFile !== undefined ? { cssFile: scale.cssFile } : {}) });
       if (found === undefined) {
         const why = substituted(layer, scale);
-        found = { scale, layer, product: p, ...(why !== undefined ? { readOnly: why } : {}) };
+        const copied = refCopied(layer);
+        found = { scale, layer, product: p, ...(copied !== undefined ? { copied } : {}), ...(why !== undefined ? { readOnly: why } : {}) };
       }
       if (t.product !== undefined) break;
     }
@@ -342,6 +367,7 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
         : {}),
       ...(l.contextsTruncated !== undefined ? { contextsTruncated: l.contextsTruncated } : {}),
       ...(l.readOnly !== undefined ? { readOnly: l.readOnly } : {}),
+      ...(l.copied !== undefined ? { copiedFrom: source(l.copied.origin) } : {}),
     };
   };
 

@@ -11,7 +11,7 @@ vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/ap
   api: (...a: unknown[]) => apiMock(...a), post: (...a: unknown[]) => postMock(...a) }));
 const { VariantsTable, cellValue } = await import("../src/components/VariantsTable");
 const { ProductView } = await import("../src/components/ProductView");
-const { variantOnlyEdits } = await import("../src/edit/variant-scope");
+const { overriddenKeys, variantOnlyEdits } = await import("../src/edit/variant-scope");
 
 const P = "wms/customers/fmi/products/v.json";
 const text = JSON.stringify({
@@ -82,6 +82,8 @@ describe("variants table", () => {
     await flush();
     expect(postMock).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog").textContent).toContain("Variant fmi:v2 is selected");
+    // fmi:v2 sets l1.parameter itself: "All variants" would not show in it
+    expect(screen.getByRole("note").textContent).toMatch(/Variant fmi:v2 overrides l1\.parameter itself: saved for all variants.*preview will not change/);
     fireEvent.click(screen.getByRole("button", { name: "This variant only" }));
     await flush();
     expect(postMock).toHaveBeenCalledWith("/api/edit", { edits: [{ file: P, baseHash: "h1", json: [{ op: "set", path: ["variants", 1, "l1.parameter"], value: "Rain" }] }], label: `Edit ${P}` });
@@ -98,6 +100,26 @@ describe("variants table", () => {
     fireEvent.click(screen.getByRole("button", { name: "All variants" }));
     await flush();
     expect(postMock.mock.calls[1][1].edits[0].json).toEqual([{ op: "set", path: ["views", 0, "layers", 0, "parameter"], value: "Snow" }]);
+  });
+
+  it("overridden keys: the selected variant's own overrides of the edited value (or a member above it)", async () => {
+    const set = (path: (string | number)[]) => [{ op: "set" as const, path, value: "X" }];
+    expect(overriddenKeys(text, set(["views", 0, "layers", 0, "parameter"]), 1)).toEqual({ keys: ["l1.parameter"], count: 1 });
+    expect(overriddenKeys(text, set(["views", 0, "layers", 0, "parameter"]), 0)).toEqual({ keys: [], count: 0 });
+    expect(overriddenKeys(text, set(["views", 0, "layers", 0, "layer_type"]), 1)).toEqual({ keys: [], count: 0 });
+    const t2 = JSON.stringify({ views: [{ layers: [{ qid: "l1", smoother: { size: 1 } }] }],
+      variants: [{ name: "a", "l1.smoother": { size: 2 } }, { name: "b", "l1.smoother.size": 3 }, { name: "c" }] });
+    expect(overriddenKeys(t2, set(["views", 0, "layers", 0, "smoother", "size"]), 0)).toEqual({ keys: ["l1.smoother.size"], count: 2 });
+
+    // the dialog for a variant that does not override the value has no warning
+    apiMock.mockImplementation(async () => pdto());
+    render(<ProductView route={{ view: "product", file: P, mode: "raw", layer: 0 }} change={{ seq: 0 }} />);
+    await flush();
+    type("Temperature", "Rain");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await flush();
+    expect(screen.getByRole("dialog").textContent).toContain("Variant fmi:v1 is selected");
+    expect(screen.queryByRole("note")).toBeNull();
   });
 
   it("a layer without qid is offered Add qid first; edits outside layers do not ask", async () => {

@@ -154,6 +154,12 @@ export interface ScaleDto {
   contextsTruncated?: number;
   /** why operations are refused here (e.g. the scale is set by a variant) */
   readOnly?: string;
+  /**
+   * the bands are copied by `ref:` (the band list, the layer or a node above it): where the original is
+   * written. Edits change that original, and so every copy of it. (A single band copied by ref: has
+   * `via: "ref"` in its own source.)
+   */
+  copiedFrom?: SourceRef;
 }
 export type ScaleOp = "split" | "merge" | "insert" | "shift" | "regenerate" | "palette" | "copyPalette" | "colour" | "strokeWidth" | "generator";
 /**

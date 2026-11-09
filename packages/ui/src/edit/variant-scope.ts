@@ -67,3 +67,30 @@ export function variantOnlyEdits(text: string, edits: JsonEdit[], variant: numbe
   if (missing) return { ok: false, needsQid: { layer: missing, suggest: suggestQid(valueAt(root, missing) ?? {}, qids) } };
   return { ok: true, edits: out };
 }
+
+/**
+ * The override keys (`<qid>.<path>`) of `edits` that variants[variant] sets itself (the key or a prefix
+ * of it), so an "All variants" edit of the base stays invisible in that variant; `count`: how many
+ * variants override any of them.
+ */
+export function overriddenKeys(text: string, edits: JsonEdit[], variant: number): { keys: string[]; count: number } {
+  const root = parseJsonDoc(text).value;
+  const variants = isObj(root) && Array.isArray(root.variants) ? root.variants : [];
+  const wanted: string[] = [];
+  for (const e of edits) {
+    const layer = baseLayerOf(e.path);
+    if (!layer) continue;
+    const rel = e.path.slice(layer.length);
+    const lv = valueAt(root, layer);
+    const qid = isObj(lv) && typeof lv.qid === "string" && lv.qid !== "" ? lv.qid : undefined;
+    if (qid === undefined || rel.length === 0) continue;
+    // up to the first array index: an override can only address object members
+    const members: string[] = [];
+    for (const s of rel) { if (typeof s === "number") break; members.push(s); }
+    if (members.length > 0) wanted.push([qid, ...members].join("."));
+  }
+  const overrides = (v: JsonValue | undefined, key: string) => isObj(v) && Object.keys(v).some((k) => k === key || key.startsWith(`${k}.`));
+  const keys = [...new Set(wanted.filter((k) => overrides(variants[variant], k)))];
+  const count = keys.length === 0 ? 0 : variants.filter((v) => keys.some((k) => overrides(v, k))).length;
+  return { keys, count };
+}

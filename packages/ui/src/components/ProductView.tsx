@@ -4,7 +4,7 @@ import { parseJsonDoc, type JsonEdit } from "@smartmet-layer-editor/core";
 import type { FileDto, IncludesDto, IssueDto, OutlineDto, ProductDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
 import { formatRoute, type ProductMode, type Route } from "../route";
-import { touchesBaseLayers, variantOnlyEdits } from "../edit/variant-scope";
+import { overriddenKeys, touchesBaseLayers, variantOnlyEdits } from "../edit/variant-scope";
 import { useEdit, type EditTarget } from "../edit/useEdit";
 import { onSaved } from "../edit/session";
 import { CodeView, type Mark } from "./CodeView";
@@ -230,7 +230,11 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     );
   };
   const previewRoot = p.root === "wms" || p.root === "dali" ? p.root : undefined;
-  const preview = slot.host && createPortal(previewRoot
+  // A variant without a name is not published by the server: previewing must not fall back to another variant.
+  const unnamedVariant = dto.hasVariants && layer !== undefined && !layer.name;
+  const preview = slot.host && createPortal(unnamedVariant
+    ? <p className="note">This variant has no name; the server does not publish it, so there is no preview.</p>
+    : previewRoot
     ? <PreviewPanel key={file} product={file} root={previewRoot} {...(dto.hasVariants && layer?.name ? { variant: layer.name } : {})} refresh={refresh}
         paused={!slot.visible} {...(slot.server ? { server: slot.server } : {})} style={previewStyle} onStyle={setPreviewStyle} />
     : <p className="note">Preview is available for wms and dali products.</p>, slot.host);
@@ -251,7 +255,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
       </header>
       {edit.overlays}
       {scopeAsk && dto.text !== undefined && layer && (
-        <ScopeDialog variant={variantName} plan={(qid) => {
+        <ScopeDialog variant={variantName} overridden={overriddenKeys(dto.text, scopeAsk.edits, layer.index)} plan={(qid) => {
           const added = qid === undefined ? undefined : (() => { const r = variantOnlyEdits(dto.text!, scopeAsk.edits, layer.index, qids); return !r.ok && "needsQid" in r ? { layer: r.needsQid.layer, qid } : undefined; })();
           return variantOnlyEdits(dto.text!, scopeAsk.edits, layer.index, qids, added);
         }}

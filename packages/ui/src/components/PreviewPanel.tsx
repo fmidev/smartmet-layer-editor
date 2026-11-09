@@ -23,7 +23,7 @@ export const SLOW_MS = 12_000;
 type Stage = 1 | 2 | 3 | 4;
 interface Problem { text: string; hint?: string }
 
-const ENGINE_TROUBLE = /Unknown producer|relation\s+"?[\w.]+"?\s+does not exist|no such table|table\s+\S+\s+(does not exist|not found|is missing)|missing table/i;
+const ENGINE_TROUBLE = /Unknown producer|The requested layer is not supported|Failed to create WMS layer|relation\s+"?[\w.]+"?\s+does not exist|no such table|table\s+\S+\s+(does not exist|not found|is missing)|missing table/i;
 const ENGINE_HINT = "The server may lack a producer or database this product needs. The managed server uses the FMI test engine configuration: give your own engine configurations with --smartmet-engines <dir>, or use --smartmet <url>.";
 
 /** The message of a failed preview request: the server's text verbatim, with a hint for engine trouble. */
@@ -111,6 +111,8 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   const [legend, setLegend] = useState<string>();
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  // False from a product or variant change until its options answer: no map or legend with the old settings.
+  const sessionReady = useRef(true);
 
   // Blob URLs: every URL created is revoked once it is neither the current, the before nor the legend image.
   const shots = useRef<{ current?: string; before?: string; legend?: string }>({});
@@ -127,6 +129,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   // A new product or variant: a new edit session.
   useEffect(() => {
     setOptions(undefined); setOptionsProblem(undefined); setNoServer(false);
+    sessionReady.current = false;
     setTime(""); setManual(""); setElevation(""); setOwnStyle(""); setShowBefore(false); setMapProblem(undefined);
     const s = shots.current;
     const old = [s.current, s.before];
@@ -149,7 +152,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   useEffect(() => {
     if (paused) return;
     let live = true;
-    const settle = () => setRound((n) => n + 1);
+    const settle = () => { sessionReady.current = true; setRound((n) => n + 1); };
     getJson<PreviewOptionsDto>("/api/preview/options", { product, ...(variant ? { variant } : {}) }).then((r) => {
       if (!live) return;
       if (r.ok) {
@@ -185,7 +188,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
 
   // The map: after each options answer, and when a control changes.
   useEffect(() => {
-    if (round === 0 || noServer || pausedRef.current) return; // shown again: the options load, then this
+    if (round === 0 || noServer || pausedRef.current || !sessionReady.current) return; // shown again or a new session: the options load, then this
     let live = true;
     setLoading(true);
     const what = { ...(time ? { time } : {}), style, format };
@@ -209,7 +212,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   // The legend (WMS only; a 404 means the layer has none).
   const isWms = root === "wms";
   useEffect(() => {
-    if (round === 0 || noServer || !isWms || pausedRef.current) return;
+    if (round === 0 || noServer || !isWms || pausedRef.current || !sessionReady.current) return;
     let live = true;
     const q: Record<string, string> = { product, ...(variant ? { variant } : {}), ...(style ? { style } : {}) };
     getBlob("/api/preview/legend", q).then((r) => {

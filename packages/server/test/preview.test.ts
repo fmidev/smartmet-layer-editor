@@ -5,7 +5,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import type { PreviewCnfDto, PreviewOptionsDto } from "../src/dto.js";
 import { parseCapabilities } from "../src/capabilities.js";
-import { lonLatTo3857 } from "../src/preview.js";
+import { utimesSync } from "node:fs";
+import { join } from "node:path";
+import { lonLatTo3857, UNLISTED_NOTE, UNPUBLISHED_NOTE_EXTERNAL, UNPUBLISHED_NOTE_MANAGED, unlistedNote } from "../src/preview.js";
 import { newToken } from "../src/security.js";
 import { SmartmetManager } from "../src/smartmetd.js";
 import { writeFixture } from "./fixture.js";
@@ -337,6 +339,40 @@ describe("preview options", () => {
     r = await get(`/api/preview/options?${q({ product: "dali/customers/fmi/products/d.json" })}`);
     expect(r.body).toMatchObject({ listed: false, sizeControls: false, stages: [1, 2, 3, 4] });
     expect(r.body.note).toMatch(/Dali/);
+  });
+});
+
+describe("unlisted layer note", () => {
+  const o = { product: "wms/customers/fmi/products/a.json", layer: "fmi:a" };
+  it("a recently saved file: wait; an older one: not published, with the engines hint when managed", () => {
+    expect(unlistedNote({ ...o, ageMs: 5_000, managed: true })).toBe(UNLISTED_NOTE);
+    expect(unlistedNote({ ...o, ageMs: 5_000, managed: false })).toBe(UNLISTED_NOTE);
+    expect(unlistedNote({ ...o, ageMs: 60_000, managed: true })).toBe(UNPUBLISHED_NOTE_MANAGED);
+    expect(UNPUBLISHED_NOTE_MANAGED).toMatch(/did not publish.*--smartmet-engines <dir> or use --smartmet <url>/);
+    expect(unlistedNote({ ...o, ageMs: 60_000, managed: false })).toBe(UNPUBLISHED_NOTE_EXTERNAL);
+    expect(unlistedNote({ ...o, ageMs: undefined, managed: true })).toBe(UNPUBLISHED_NOTE_MANAGED);
+  });
+  it("the managed server's error lines: naming the product, not published at once; others, a hint after the wait", () => {
+    const named = [`Failed to create WMS layer! <checkout>/${o.product}`];
+    expect(unlistedNote({ ...o, ageMs: 5_000, managed: true, errors: named })).toBe(UNPUBLISHED_NOTE_MANAGED);
+    const other = ["Unknown producer config 'pal' requested"];
+    const n = unlistedNote({ ...o, ageMs: 5_000, managed: true, errors: other });
+    expect(n.startsWith(UNLISTED_NOTE)).toBe(true);
+    expect(n).toMatch(/Unknown producer config 'pal'.*--smartmet-engines/);
+    expect(unlistedNote({ ...o, ageMs: 5_000, managed: true, errors: ["some other trouble"] })).toBe(UNLISTED_NOTE);
+  });
+  it("options of an unlisted layer whose file is older than 40 s say it was not published", async () => {
+    const f = join(fx.conf, "wms/customers/fmi/products/proj.json");
+    const old = (Date.now() - 120_000) / 1000;
+    utimesSync(f, old, old);
+    try {
+      const r = await get(`/api/preview/options?${q({ product: "wms/customers/fmi/products/proj.json" })}`);
+      expect(r.body).toMatchObject({ listed: false, note: UNPUBLISHED_NOTE_EXTERNAL });
+      expect(r.body.note).not.toMatch(/30 s/);
+    } finally {
+      const now = Date.now() / 1000;
+      utimesSync(f, now, now);
+    }
   });
 });
 

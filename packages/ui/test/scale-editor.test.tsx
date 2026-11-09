@@ -121,6 +121,32 @@ describe("scale editor", () => {
     expect(colourText("#0000ff", 1)).toBe("#0000ff");
   });
 
+  it("a cell edit of a file whose hash is unknown sends nothing and reloads the scale", async () => {
+    await show(dto({ hashes: { [P]: H[P], [CSS]: H[CSS] } }));
+    const lo = screen.getByLabelText("lolimit 2");
+    fireEvent.change(lo, { target: { value: "12" } });
+    fireEvent.blur(lo);
+    await flush();
+    expect(postMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toMatch(/scale was reloaded, try again/);
+    expect(scaleMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("bands copied by ref: say that an edit changes the original", async () => {
+    await show(dto({ copiedFrom: { file: L, line: 3, via: "ref" } }));
+    const note = screen.getByRole("note");
+    expect(note.textContent).toMatch(/These bands are copied by ref: from .*t\.json:3; editing them changes the original there/);
+    expect(note.querySelector("a")!.getAttribute("href")).toContain("line=3");
+    cleanup();
+    const d = dto();
+    d.bands[1] = { ...d.bands[1], source: { file: L, line: 9, via: "ref" } };
+    await show(d);
+    expect(screen.getByRole("note").textContent).toMatch(/Band 2 is copied by ref: from .*t\.json:9; editing it changes the original/);
+    cleanup();
+    await show();
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
   it("the colour input shows the band's colour again after a refused op or a cancelled dialog", async () => {
     await show(dto({ usedBy: { [P]: [], [L]: [{ file: P, name: "t" }], [CSS]: [{ file: P, name: "t" }, { file: "wms/customers/fmi/products/u.json", name: "u" }] } }));
     const input = () => screen.getByLabelText("colour 1") as HTMLInputElement;

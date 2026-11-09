@@ -81,6 +81,41 @@ describe("PreviewPanel", () => {
     expect(screen.queryByRole("img", { name: "Legend" })).toBeNull();
   });
 
+  it("a layer the server does not publish gets the engines hint", async () => {
+    getJson.mockImplementation(async () => ok({ listed: false, note: "The server did not publish this layer", sizeControls: true, stages: [1, 2, 3, 4] }));
+    getBlob.mockImplementation(async (p) => p === "/api/preview/map"
+      ? { ok: false, status: 502, body: { error: "server", status: 400, text: '{"text":"The requested layer is not supported!"}' } }
+      : { ok: false, status: 404, body: { error: "no-legend", status: 400, text: "" } });
+    render(<PreviewPanel product={P} root="wms" refresh={{ seq: 0, slow: false }} />);
+    await act(async () => {});
+    expect(screen.getByText(/The requested layer is not supported!/)).toBeTruthy();
+    expect(screen.getByText(/--smartmet-engines <dir>/)).toBeTruthy();
+    expect(screen.getByText("The server did not publish this layer")).toBeTruthy();
+  });
+
+  it("a variant switch sends one map request, after the new options", async () => {
+    const V1 = { ...listed, times: [T1], defaultTime: T1 };
+    let release: (() => void) | undefined;
+    getJson.mockImplementation(async (p, q) => {
+      if (p !== "/api/preview/options") return ok({});
+      if (q?.variant === "fmi:v2") await new Promise<void>((r) => (release = r));
+      return ok(q?.variant === "fmi:v2" ? listed : V1);
+    });
+    getBlob.mockImplementation(async () => blob());
+    const view = render(<PreviewPanel product={P} root="wms" variant="fmi:v1" refresh={{ seq: 0, slow: false }} />);
+    await act(async () => {});
+    expect(mapCalls()).toHaveLength(1);
+    view.rerender(<PreviewPanel product={P} root="wms" variant="fmi:v2" refresh={{ seq: 0, slow: false }} />);
+    await act(async () => {});
+    // nothing with the old round while the new options are on their way
+    expect(mapCalls()).toHaveLength(1);
+    expect(getBlob.mock.calls.filter(([p]) => p === "/api/preview/legend")).toHaveLength(1);
+    await act(async () => { release!(); });
+    await act(async () => {});
+    expect(mapCalls()).toHaveLength(2);
+    expect(mapCalls()[1][1]).toMatchObject({ variant: "fmi:v2", time: T2 });
+  });
+
   it("preview says when there is no server", async () => {
     const status: SmartmetStatusDto = { mode: "off", state: "off", reason: "no smartmetd found" };
     getJson.mockImplementation(async () => ({ ok: false, status: 503, body: { error: "no-server", status } }));
@@ -337,6 +372,23 @@ describe("PreviewPanel fix round 1", () => {
       view.rerender(<PreviewHost.Provider value={{ host: h, visible: true }}><ProductView route={route} change={{ seq: 3, reconnect: true }} /></PreviewHost.Provider>);
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
       expect(mapCalls()).toHaveLength(3);
+      h.remove();
+    });
+
+    it("a variant without a name has no preview (the server does not publish it)", async () => {
+      const vdto: ProductDto = { ...dto, hasVariants: true, layers: [
+        { index: 0, name: "fmi:v1", outline: [], resolved: { text: "{}", spans: [] } },
+        { index: 1, outline: [], resolved: { text: "{}", spans: [] } },
+      ] };
+      apiMock.mockImplementation(async () => vdto);
+      getJson.mockImplementation(async () => ok(listed));
+      getBlob.mockImplementation(async () => blob());
+      const h = host();
+      render(<PreviewHost.Provider value={{ host: h, visible: true }}><ProductView route={{ ...route, layer: 1 }} change={{ seq: 0 }} /></PreviewHost.Provider>);
+      await act(async () => {});
+      expect(h.textContent).toMatch(/This variant has no name; the server does not publish it/);
+      expect(mapCalls()).toHaveLength(0);
+      expect(getJson.mock.calls.filter(([p]) => p === "/api/preview/options")).toHaveLength(0);
       h.remove();
     });
 

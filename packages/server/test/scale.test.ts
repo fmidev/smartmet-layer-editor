@@ -88,6 +88,12 @@ beforeAll(async () => {
   fx.write(`${C}/layers/w.css`, ".w1 { stroke: #000; stroke-width: 2; }\n");
   fx.write(`${C}/products/p9.json`, JSON.stringify({ title: "w", views: [{ layers: [{ layer_type: "isoline", css: "w.css",
     isolines: [{ value: 0, attributes: { class: "w1" } }, { value: 5, attributes: { "stroke-width": "1" } }] }] }] }, null, 2) + "\n");
+  // the second layer's bands are copied by ref: from the first's; the third copies a single band
+  fx.write(`${C}/products/p10.json`, JSON.stringify({ title: "r", views: [{ layers: [
+    { layer_type: "isoband", isobands: [{ lolimit: 0, hilimit: 1 }, { lolimit: 1, hilimit: 2 }] },
+    { layer_type: "isoband", isobands: "ref:views[0].layers[0].isobands" },
+    { layer_type: "isoband", isobands: [{ lolimit: 5, hilimit: 6 }, "ref:views[0].layers[0].isobands[1]"] },
+  ] }] }, null, 2) + "\n");
   ({ app } = await createApp({ conf: fx.conf, token, port: () => port, watch: false, log: () => {} }));
   await app.listen({ host: "127.0.0.1", port: 0 });
   port = (app.server.address() as AddressInfo).port;
@@ -245,6 +251,22 @@ describe("scale api", () => {
     const r = await opIn(`${C}/products/p8.json`, "shift", { delta: -10, from: 0, to: 1 });
     expect(r.status).toBe(422);
     expect(r.body.reason).toMatch(/T_20_30/);
+  });
+
+  it("bands copied by ref: say where the original is", async () => {
+    const R = "wms/customers/fmi/products/p10.json";
+    const at = (i: number) => scaleOf(`product=${q(R)}&layer=${q(JSON.stringify(["views", 0, "layers", i]))}`);
+    const own = await at(0);
+    expect(own.copiedFrom).toBeUndefined();
+    expect(own.bands.every((b) => b.source.via === undefined)).toBe(true);
+    const copied = await at(1);
+    expect(copied.copiedFrom).toMatchObject({ file: R, via: "ref" });
+    expect(copied.copiedFrom!.line).toBe(own.bands[0].source.line! - 1);
+    // the edit lands on the original
+    expect(copied.bands[0].source.file).toBe(R);
+    const single = await at(2);
+    expect(single.copiedFrom).toBeUndefined();
+    expect(single.bands.map((b) => b.source.via)).toEqual([undefined, "ref"]);
   });
 
   it("stroke widths are reported and written where they live", async () => {

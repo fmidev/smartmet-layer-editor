@@ -2,6 +2,7 @@
 // resolution of it with core's. Every upstream request is built here from validated parameters: only
 // GET <baseUrl>/wms and <baseUrl>/dali, a query made with URLSearchParams, a 30 s timeout, redirects
 // never followed and the answer size capped. The UI never sends a URL or a raw upstream parameter.
+import { statSync } from "node:fs";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   expandWmsLayers,
@@ -33,6 +34,29 @@ export interface PreviewOptions {
 }
 
 export const UNLISTED_NOTE = "New layers appear in the server's capabilities about 30 s after saving; enter a time by hand meanwhile.";
+/** A layer still unlisted this long after its product file was saved was not published by the server. */
+export const UNLISTED_RECENT_MS = 40_000;
+export const UNPUBLISHED_NOTE_MANAGED =
+  "The server did not publish this layer — usually its producer has no data on this server (the managed server uses only test data). Give real engine configs with --smartmet-engines <dir> or use --smartmet <url>.";
+export const UNPUBLISHED_NOTE_EXTERNAL =
+  "The server did not publish this layer — usually its producer has no data on that server, or the server could not create the layer (see the server's log).";
+const LAYER_FAILURE = /Unknown producer|Failed to create/i;
+
+/**
+ * The note for a WMS layer missing from GetCapabilities. The server lists a new layer about 30 s after the
+ * file is saved, so a recently saved product gets "wait"; an older one (or a managed server whose error
+ * lines name this product) was not published, typically because its producer is unknown to the server.
+ */
+export function unlistedNote(o: { ageMs: number | undefined; managed: boolean; errors?: string[]; product: RelPath; layer: string }): string {
+  const unpublished = o.managed ? UNPUBLISHED_NOTE_MANAGED : UNPUBLISHED_NOTE_EXTERNAL;
+  const failures = (o.errors ?? []).filter((l) => LAYER_FAILURE.test(l));
+  const named = (o.errors ?? []).some((l) => l.includes(o.product) || l.includes(o.layer));
+  if (o.ageMs === undefined || o.ageMs >= UNLISTED_RECENT_MS || named) return unpublished;
+  if (o.managed && failures.length > 0) {
+    return `${UNLISTED_NOTE} If it is still missing after that, its producer probably has no data on this server (the managed server uses only test data; it reports "${failures[0]}"): give real engine configs with --smartmet-engines <dir> or use --smartmet <url>.`;
+  }
+  return UNLISTED_NOTE;
+}
 const DALI_NOTE = "Dali products are not listed in any capabilities; enter a time inside the data period by hand.";
 /** Europe in EPSG:3857, when neither the capabilities nor the product give a box. */
 export const EUROPE_3857: Bbox = [-1500000, 4000000, 5000000, 11500000];
@@ -300,6 +324,9 @@ export function registerPreviewApi(
 
   interface Target {
     p: ProductRef;
+    /** the product file, checkout-relative and absolute */
+    rel: RelPath;
+    abs: string;
     /** WMS: the layer (the variant) previewed */
     layer?: VariantResult & { name: string };
     /** WMS: the product has variants */
@@ -313,12 +340,12 @@ export function registerPreviewApi(
     const rel = one(query, "product");
     const abs = rel === undefined ? undefined : toAbs(co, rel);
     const p = rel === undefined || abs === undefined ? undefined : productAt(rel, abs);
-    if (p === undefined) return { sent: reply.code(404).send({ error: "Product not found" }) };
+    if (p === undefined || rel === undefined || abs === undefined) return { sent: reply.code(404).send({ error: "Product not found" }) };
     if (p.root === "csection") throw new BadParam("Preview is available for wms and dali products");
     const variant = one(query, "variant");
     if (p.root !== "wms") {
       if (variant !== undefined && variant !== "") throw new BadParam("Dali products have no variants");
-      return { p, base };
+      return { p, rel, abs, base };
     }
     const w = expandWmsLayers(co, p);
     const named = w.layers.filter((l): l is VariantResult & { name: string } => l.name !== undefined && l.name !== "");
@@ -327,7 +354,7 @@ export function registerPreviewApi(
       if (variant !== undefined && variant !== "") throw new BadParam("No such variant in the product");
       return { sent: reply.code(404).send({ error: "The product publishes no WMS layer" }) };
     }
-    return { p, layer, base, hasVariants: w.hasVariants };
+    return { p, rel, abs, layer, base, hasVariants: w.hasVariants };
   };
 
   /**
@@ -449,7 +476,16 @@ export function registerPreviewApi(
       const l = caps.layers.get(t.layer!.name);
       const own = productStyles(t);
       const base = { sizeControls: true, stages: stagesOf(t) };
-      if (l === undefined) return { listed: false, note: UNLISTED_NOTE, ...(own.length > 0 ? { styles: own } : {}), ...base } satisfies PreviewOptionsDto;
+      if (l === undefined) {
+        let ageMs: number | undefined;
+        try {
+          ageMs = Date.now() - statSync(t.abs).mtimeMs;
+        } catch {
+          ageMs = undefined;
+        }
+        const note = unlistedNote({ ageMs, managed: smartmet.managed(), errors: smartmet.status().errors, product: t.rel, layer: t.layer!.name });
+        return { listed: false, note: sanitize(note), ...(own.length > 0 ? { styles: own } : {}), ...base } satisfies PreviewOptionsDto;
+      }
       // Only styles the map route accepts: "default" and the product's own (the server's titles kept).
       const known = new Set(["default", ...own.map((x) => x.name)]);
       const styles = l.styles.filter((x) => known.has(x.name));
