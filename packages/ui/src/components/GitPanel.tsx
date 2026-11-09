@@ -67,6 +67,10 @@ export function GitPanel({ git, onGit }: { git?: GitStatusDto; onGit: (s: GitSta
     setTitle((t) => (t.trim() === "" || t === old ? prefix : t));
   }, [prefix]);
 
+  // An override covers the files and lint results it was given for: a new selection asks again.
+  const selectionKey = (git?.changed ?? []).filter((c) => !unticked.has(c.file)).map((c) => c.file).join("\0");
+  useEffect(() => { setOverride(false); }, [selectionKey]);
+
   if (!git) return <p className="note">Loading git status…</p>;
   if (!git.isRepo) return <p className="note">The checkout is not a git repository.</p>;
 
@@ -93,8 +97,13 @@ export function GitPanel({ git, onGit }: { git?: GitStatusDto; onGit: (s: GitSta
     } catch (e) { setStartError(errorText(e)); }
   });
 
+  // The SSE git event follows too; this does not wait for it.
+  const refreshGit = () => {
+    api<GitStatusDto>("/api/git/status").then((s) => { if (s) onGit(s); }, () => { /* the event still updates it */ });
+  };
+
   const runLint = () => run("lint", async () => {
-    setLintError(undefined);
+    setLintError(undefined); setOverride(false);
     try { setLint(await api<LintResultDto>("/api/lint/changed")); } catch (e) { setLintError(errorText(e)); }
   });
 
@@ -102,12 +111,13 @@ export function GitPanel({ git, onGit }: { git?: GitStatusDto; onGit: (s: GitSta
     setCommitNote(undefined);
     try {
       const r = await post<{ commit: string } | GitErrorDto | { error: "lint"; lint: LintResultDto }>("/api/git/commit",
-        { files: selected, message, ...(override ? { overrideLint: true } : {}) });
+        { files: selected, message, ...(blocked && override ? { overrideLint: true } : {}) });
       if (r.status === 200) {
         const hash = (r.body as { commit: string }).commit;
         setCommitNote({ ok: true, text: `Committed ${hash.slice(0, 7)}` });
         setTitle(message.split("\n")[0].trim());
         setMessage(prefix); setOverride(false); setLint(undefined); setPushed(undefined); setPr(undefined);
+        refreshGit();
       } else if (r.status === 422 && (r.body as { error?: string }).error === "lint") {
         setLint((r.body as { lint: LintResultDto }).lint);
         setOverride(false);
@@ -123,7 +133,7 @@ export function GitPanel({ git, onGit }: { git?: GitStatusDto; onGit: (s: GitSta
     setPushError(undefined); setPushed(undefined); setPr(undefined);
     try {
       const r = await post<GitPushResponse | GitErrorDto>("/api/git/push", {});
-      if (r.status === 200) setPushed(r.body as GitPushResponse); else setPushError(refusal(r.status, r.body));
+      if (r.status === 200) { setPushed(r.body as GitPushResponse); refreshGit(); } else setPushError(refusal(r.status, r.body));
     } catch (e) { setPushError(errorText(e)); }
   });
 
@@ -263,7 +273,7 @@ export function GitPanel({ git, onGit }: { git?: GitStatusDto; onGit: (s: GitSta
         <ConfirmDialog title="Discard changes?" confirm="Discard changes" cancel="Keep" confirmDisabled={busy !== undefined}
           onConfirm={() => void discard(discarding.file)} onCancel={() => setDiscarding(undefined)}>
           <p>Discard the changes to <code>{discarding.file}</code>?</p>
-          <p className="note">{discarding.status === "untracked" || discarding.status === "added"
+          <p className="note">{discarding.status === "untracked" || discarding.status === "added" || discarding.status === "renamed"
             ? "The new file is removed; Undo in the status bar brings it back."
             : "The file is restored from the last commit. This cannot be undone in the editor."}</p>
         </ConfirmDialog>

@@ -112,6 +112,24 @@ describe("App resync", () => {
     expect(document.querySelector(".on-default")).toBeNull();
   });
 
+  it("the product view shows the editing-on-main banner from the git status", async () => {
+    vi.resetModules();
+    window.location.hash = "#/product/" + encodeURIComponent("wms/customers/c/products/p.json");
+    const git: GitStatusDto = { isRepo: true, branch: "main", defaultBranch: "main", onDefault: true, changed: [], otherChanges: 0 };
+    const api = vi.fn((path: string) => path === "/api/status" ? Promise.resolve(status("ready")) : path === "/api/tree" ? Promise.resolve(tree)
+      : path === "/api/git/status" ? Promise.resolve(git) : new Promise(() => {})); // the product stays loading
+    vi.doMock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()), api }));
+    const { App } = await import("../src/App");
+    render(<App />);
+    await act(async () => {});
+    const banner = document.querySelector(".view-col .git-banner")!;
+    expect(banner.textContent).toContain("You are editing on main. Start a change to work on a feature branch.");
+    expect(document.querySelector(".view-col")!.textContent).toContain("Loading…"); // the product view below it
+    await act(async () => { FakeES.last.onmessage!({ data: JSON.stringify({ type: "git", status: { ...git, branch: "feature/A1-1", onDefault: false } }) }); });
+    expect(document.querySelector(".git-banner")).toBeNull();
+    window.location.hash = "";
+  });
+
   it("a load error is cleared when a later load succeeds", async () => {
     vi.resetModules();
     let failTree = true;

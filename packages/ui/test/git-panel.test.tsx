@@ -19,7 +19,11 @@ const feature: GitStatusDto = { isRepo: true, branch: "feature/ABC-12", defaultB
   changed: [{ file: A, status: "modified", staged: false }, { file: B, status: "untracked", staged: false }], otherChanges: 1, remote: { name: "origin", webUrl: "https://github.com/fmi/wms-conf" } };
 const clean: LintResultDto = { tools: [{ name: "eslint", available: true, ran: true }, { name: "vnu", available: true, ran: true }], problems: [] };
 
-beforeEach(() => { apiMock.mockReset(); postMock.mockReset(); });
+const refreshed: GitStatusDto = { ...feature, ahead: 1, changed: [] };
+beforeEach(() => {
+  apiMock.mockReset(); postMock.mockReset();
+  apiMock.mockImplementation((path: string) => Promise.resolve(path === "/api/git/status" ? refreshed : undefined));
+});
 afterEach(() => { cleanup(); window.location.hash = ""; });
 
 const show = async (git: GitStatusDto, onGit = vi.fn()) => {
@@ -105,7 +109,7 @@ describe("git", () => {
   });
 
   it("commit prefilled message", async () => {
-    await show(feature);
+    const { onGit } = await show(feature);
     const msg = textbox("Commit message");
     expect(msg.value).toBe("[ABC-12] ");
     const commit = button("Commit");
@@ -118,6 +122,8 @@ describe("git", () => {
     await act(async () => { fireEvent.click(commit); });
     expect(postMock).toHaveBeenCalledWith("/api/git/commit", { files: [A], message: "[ABC-12] Fix colours" });
     expect(screen.getByText(/Committed abcdef1/)).toBeTruthy();
+    expect(apiMock).toHaveBeenCalledWith("/api/git/status");
+    expect(onGit).toHaveBeenCalledWith(refreshed); // without waiting for the SSE event
     expect(textbox("Commit message").value).toBe("[ABC-12] ");
   });
 
@@ -145,6 +151,33 @@ describe("git", () => {
     expect(postMock).toHaveBeenCalledWith("/api/git/commit", { files: [A, B], message: "[ABC-12] x", overrideLint: true });
   });
 
+  it("a stale override is not sent", async () => {
+    await show(feature);
+    const lint: LintResultDto = { tools: clean.tools, problems: [{ file: A, line: 1, severity: "error", message: "Bad", tool: "eslint" }] };
+    apiMock.mockResolvedValueOnce(lint);
+    await act(async () => { fireEvent.click(button("Lint changed files")); });
+    fireEvent.change(textbox("Commit message"), { target: { value: "[ABC-12] x" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Commit anyway/ }));
+    expect(button("Commit").disabled).toBe(false);
+    // Leaving out the file with the problem: nothing blocks, and the override is not sent.
+    fireEvent.click(screen.getByRole("checkbox", { name: `Include ${A}` }));
+    expect(screen.queryByRole("checkbox", { name: /Commit anyway/ })).toBeNull();
+    postMock.mockResolvedValueOnce({ status: 200, body: { commit: "1111111aaa" } });
+    await act(async () => { fireEvent.click(button("Commit")); });
+    expect(postMock).toHaveBeenLastCalledWith("/api/git/commit", { files: [B], message: "[ABC-12] x" });
+    // Ticking it back asks again; so does a new lint run.
+    fireEvent.click(screen.getByRole("checkbox", { name: `Include ${A}` }));
+    fireEvent.change(textbox("Commit message"), { target: { value: "[ABC-12] y" } });
+    apiMock.mockResolvedValueOnce(lint);
+    await act(async () => { fireEvent.click(button("Lint changed files")); });
+    expect((screen.getByRole("checkbox", { name: /Commit anyway/ }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Commit anyway/ }));
+    apiMock.mockResolvedValueOnce(lint);
+    await act(async () => { fireEvent.click(button("Lint changed files")); });
+    expect((screen.getByRole("checkbox", { name: /Commit anyway/ }) as HTMLInputElement).checked).toBe(false);
+    expect(button("Commit").disabled).toBe(true);
+  });
+
   it("server-side lint refusal (422) shows the problems and asks for the override", async () => {
     await show(feature);
     fireEvent.change(textbox("Commit message"), { target: { value: "[ABC-12] x" } });
@@ -163,7 +196,7 @@ describe("git", () => {
     await show({ ...feature, changed: [], ahead: 0 });
     expect(button("Push").disabled).toBe(true);
     cleanup();
-    await show({ ...feature, changed: [], ahead: 2 });
+    const { onGit } = await show({ ...feature, changed: [], ahead: 2 });
     expect(button("Push").disabled).toBe(false);
     postMock.mockResolvedValueOnce({ status: 409, body: { error: "git", message: "fatal: Authentication failed" } });
     await act(async () => { fireEvent.click(button("Push")); });
@@ -171,6 +204,7 @@ describe("git", () => {
     postMock.mockResolvedValueOnce({ status: 200, body: { pushed: true, prUrl: "https://github.com/fmi/wms-conf/pull/new/feature/ABC-12" } });
     await act(async () => { fireEvent.click(button("Push")); });
     expect(postMock).toHaveBeenCalledWith("/api/git/push", {});
+    expect(onGit).toHaveBeenCalledWith(refreshed);
     const link = screen.getByRole("link", { name: "Open pull request" });
     expect(link.getAttribute("href")).toBe("https://github.com/fmi/wms-conf/pull/new/feature/ABC-12");
     expect(link.getAttribute("target")).toBe("_blank");
@@ -203,5 +237,11 @@ describe("git", () => {
     expect(postMock).toHaveBeenCalledWith("/api/git/discard", { file: A, confirm: "discard" });
     expect(onGit).toHaveBeenCalledWith(after);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("discarding a renamed file says it can be undone", async () => {
+    await show({ ...feature, changed: [{ file: A, status: "renamed", staged: true }] });
+    fireEvent.click(button("Discard"));
+    expect(screen.getByRole("alertdialog").textContent).toContain("Undo in the status bar brings it back");
   });
 });
