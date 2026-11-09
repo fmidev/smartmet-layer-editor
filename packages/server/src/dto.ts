@@ -251,10 +251,15 @@ export interface GitStatusDto {
  */
 export interface GitDiffDto { file: RelPath; old?: string; new?: string; binary?: true; tooLarge?: true }
 /** 409 from a git route: git refused or failed (`message`: its output), or the request does not fit the branch. */
-export interface GitErrorDto { error: "git" | "gh" | "not-a-repo" | "not-feature-branch" | "no-changes"; message: string }
+export interface GitErrorDto { error: "git" | "gh" | "not-a-repo" | "not-feature-branch" | "no-changes" | "changed-since-lint"; message: string;
+  /** changed-since-lint: the files that changed after they were linted */ files?: RelPath[] }
 /** POST /api/git/start: switch to feature/<ticket>, creating it from origin/<default> (after a fetch) when missing. Answers GitStatusDto. */
 export interface GitStartRequest { ticket: string }
-/** POST /api/git/commit: lints `files`, then commits exactly them. 422 { error: "lint", lint } when the linters block. */
+/**
+ * POST /api/git/commit: lints `files`, then commits exactly them. 422 { error: "lint", lint } when the linters
+ * block; 409 changed-since-lint when a file changed while it was linted. When the commit fails (e.g. a hook
+ * refuses), files that had no staged changes before are unstaged again.
+ */
 export interface GitCommitRequest { files: RelPath[]; message: string; overrideLint?: boolean }
 export interface GitCommitResponse { commit: string }
 /** POST /api/git/push (body {}): pushes the feature branch to origin; never forced. */

@@ -5,9 +5,11 @@
 // (`--message=…`). Never: force-push, reset, rebase, clean, branch deletion or config changes
 // (push -u records the upstream, as git does).
 //
-// Every command runs in the writer's queue (Editor.exclusive), one at a time, so a commit or a branch
-// switch never interleaves with a save. Commands run in their own process group (no terminal: ssh
-// cannot prompt) with GIT_TERMINAL_PROMPT=0 and a timeout (60 s for the network, 15 s otherwise), and
+// Commands that read or change the working tree or the index run in the writer's queue
+// (Editor.exclusive), one at a time, so a commit or a branch switch never interleaves with a save.
+// fetch, push and gh run one at a time in a queue of their own, so a slow network never holds a save.
+// Commands run in their own process group (no terminal: ssh cannot prompt) with GIT_TERMINAL_PROMPT=0,
+// no askpass program, and a timeout (60 s for the network and a commit's hooks, 15 s otherwise); they
 // keep the user's configuration and credential helpers. This module writes no file itself: an
 // untracked file is discarded through the writer, so it can be undone.
 import { spawn } from "node:child_process";
@@ -17,7 +19,7 @@ import type { Checkout } from "@smartmet-layer-editor/core";
 import type { GitChangeStatus, GitDiffDto, GitStatusDto, LintResultDto, RelPath } from "./dto.js";
 import { toAbs } from "./paths.js";
 import { redact } from "./smartmetd.js";
-import type { Editor, Outcome } from "./write.js";
+import { Serial, sha256, type Editor, type Outcome } from "./write.js";
 
 export type LintHook = (files: RelPath[]) => Promise<LintResultDto>;
 
@@ -48,6 +50,10 @@ const NETWORK_MS = 60_000;
 /** A commit runs the repository's hooks (e.g. lint-staged): allowed the network timeout. */
 const COMMIT_MS = 60_000;
 const REFRESH_DEBOUNCE_MS = 200;
+/** Git's words when it needed credentials it could not ask for. */
+const NEEDS_CREDENTIALS = /terminal prompts disabled|could not read (Username|Password)|Authentication failed|Permission denied \((publickey|password)|Host key verification failed/i;
+const CREDENTIALS_HINT =
+  "Credentials are needed for origin and the editor cannot ask for them: store them with your git credential helper (or load your ssh key into ssh-agent), e.g. by running git fetch once in a terminal.";
 
 const NOT_CONFIGURED: LintResultDto = {
   tools: (["eslint", "stylelint", "xmllint", "vnu"] as const).map((name) => ({ name, available: false, ran: false, reason: "Linters are not configured" })),
@@ -109,6 +115,12 @@ function commandEnv(read: boolean): NodeJS.ProcessEnv {
   env.GIT_TERMINAL_PROMPT = "0";
   env.GIT_LITERAL_PATHSPECS = "1";
   env.GCM_INTERACTIVE = "never";
+  // No askpass program (git's GIT_ASKPASS, core.askPass, SSH_ASKPASS: a GUI dialog would hold the
+  // request until the timeout): an empty GIT_ASKPASS stops git looking further. Credential helpers
+  // still answer.
+  env.GIT_ASKPASS = "";
+  delete env.SSH_ASKPASS;
+  env.SSH_ASKPASS_REQUIRE = "never";
   env.GH_PROMPT_DISABLED = "1";
   env.GH_NO_UPDATE_NOTIFIER = "1";
   env.NO_COLOR = "1";
@@ -218,6 +230,8 @@ export class GitService {
   private timer: NodeJS.Timeout | undefined;
   private closed = false;
   private readonly hide: (text: string) => string;
+  /** fetch, push and gh: one at a time, outside the writer's queue (they do not touch the working tree) */
+  private readonly network = new Serial();
   /** the repository's top directory (learnt from rev-parse) */
   private top: string | undefined;
 
@@ -294,6 +308,7 @@ export class GitService {
     let text = [r.stderr, r.stdout.toString("utf8")].map((t) => t.trim()).filter((t) => t !== "").join("\n");
     if (r.timedOut) text = `${what} timed out after ${timeoutMs / 1000} s${text !== "" ? `\n${text}` : ""}`;
     if (text === "") text = `${what} failed (exit code ${r.code ?? "none"})`;
+    if (NEEDS_CREDENTIALS.test(text)) text = `${CREDENTIALS_HINT}\n${text}`;
     text = this.hide(text);
     return text.length > MAX_ERROR_TEXT ? `${text.slice(0, MAX_ERROR_TEXT)}…` : text;
   }
@@ -426,6 +441,22 @@ export class GitService {
     return outcome;
   }
 
+  /** Runs a network step outside the writer's queue (so saves go on meanwhile), then `next` unless it answered. */
+  private async networkThen(step: () => Promise<Outcome | void>, next?: () => Promise<Outcome>): Promise<Outcome> {
+    let early: Outcome | void;
+    try {
+      early = await this.network.run(step);
+    } catch (err) {
+      if (!(err instanceof Answer)) throw err;
+      early = err.outcome;
+    }
+    if (early !== undefined) {
+      await this.refresh().catch((err) => this.opts.log(err));
+      return early;
+    }
+    return next === undefined ? { status: 500, body: { error: "Internal error" } } : next();
+  }
+
   private async requireRepo(): Promise<string> {
     const prefix = await this.prefix();
     if (prefix === undefined) answer(409, { error: "not-a-repo", message: "The checkout is not a git repository" });
@@ -479,9 +510,19 @@ export class GitService {
     if (!isObj(body) || !onlyKeys(body, ["ticket"]) || typeof body.ticket !== "string" || !TICKET.test(body.ticket))
       return Promise.resolve({ status: 400, body: { error: "Bad ticket: expected e.g. ABC-123" } });
     const branch = `feature/${body.ticket}`;
+    return this.networkThen(
+      async () => {
+        await this.requireRepo();
+        await this.must(["fetch", "--quiet", "origin"], { timeoutMs: NETWORK_MS });
+      },
+      () => this.switchTo(branch),
+    );
+  }
+
+  /** Switches to `branch`, creating it from origin's default branch when missing. In the queue. */
+  private switchTo(branch: string): Promise<Outcome> {
     return this.operation(async () => {
       await this.requireRepo();
-      await this.must(["fetch", "--quiet", "origin"], { timeoutMs: NETWORK_MS });
       const def = await this.defaultBranch();
       const before = await this.headCommit();
       const exists = (await this.git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { read: true })).code === 0;
@@ -506,7 +547,9 @@ export class GitService {
       if (err instanceof Answer) return err.outcome;
       throw err;
     }
-    // The linters only read: they run outside the queue (they may take long), before the commit.
+    // The linters only read: they run outside the queue (they may take long), before the commit; the
+    // commit refuses when a file changed meanwhile.
+    const linted = this.hashFiles(files);
     if (!override) {
       let lint: LintResultDto;
       try {
@@ -520,11 +563,40 @@ export class GitService {
     }
     return this.operation(async () => {
       await this.requireRepo();
+      const now = this.hashFiles(files);
+      const changed = files.filter((f) => now.get(f) !== linted.get(f));
+      if (changed.length > 0)
+        return { status: 409, body: { error: "changed-since-lint", message: "Files changed while they were linted; lint and commit again", files: changed } };
+      // Files with staged changes before: their staging cannot be put back exactly after a failure.
+      const cached = await this.git(["diff", "--cached", "--name-only", "-z", "--relative", "--", ...files], { read: true });
+      const stagedBefore = new Set(cached.code === 0 ? cached.stdout.toString("utf8").split("\0") : files);
       await this.must(["add", "--", ...files]);
-      await this.must(["commit", "--quiet", `--message=${message}`, "--", ...files], { timeoutMs: COMMIT_MS });
+      const args = ["commit", "--quiet", `--message=${message}`, "--", ...files];
+      const c = await this.git(args, { timeoutMs: COMMIT_MS });
+      if (c.code !== 0) {
+        // E.g. a hook refused: the files go back to unstaged, as they were (not those staged before).
+        let message = this.failure(args, c, COMMIT_MS);
+        const unstage = files.filter((f) => !stagedBefore.has(f));
+        if (unstage.length > 0) {
+          const r = await this.git(["restore", "--staged", "--", ...unstage]);
+          message += r.code === 0 ? `\nNothing was committed; ${unstage.length === 1 ? "the file is" : `the ${unstage.length} files are`} unstaged again.` : `\nNothing was committed, and the files stay staged: ${this.failure(["restore"], r, LOCAL_MS)}`;
+        }
+        return { status: 409, body: { error: "git", message } };
+      }
       const commit = await this.headCommit();
       return { status: 200, body: { commit } };
     });
+  }
+
+  /** SHA-256 of each file's bytes now ("" when missing). */
+  private hashFiles(files: RelPath[]): Map<RelPath, string> {
+    const out = new Map<RelPath, string>();
+    for (const f of files) {
+      const abs = this.checkedFile(f);
+      const bytes = abs === undefined ? undefined : this.co.fs.readBytes?.(abs);
+      out.set(f, bytes === undefined ? "" : sha256(bytes));
+    }
+    return out;
   }
 
   private parseCommit(body: unknown): { files: RelPath[]; message: string; override: boolean } {
@@ -551,7 +623,7 @@ export class GitService {
 
   push(body: unknown): Promise<Outcome> {
     if (body !== undefined && body !== null && (!isObj(body) || Object.keys(body).length > 0)) return Promise.resolve({ status: 400, body: { error: "Bad request body" } });
-    return this.operation(async () => {
+    return this.networkThen(async () => {
       await this.requireRepo();
       const { branch, def } = await this.featureBranch();
       await this.must(["push", "--quiet", "-u", "origin", `HEAD:refs/heads/${branch}`], { timeoutMs: NETWORK_MS });
@@ -577,7 +649,7 @@ export class GitService {
     if (typeof title !== "string" || title.trim() === "" || title.length > MAX_TITLE || /[\0\r\n]/.test(title))
       return Promise.resolve({ status: 400, body: { error: "Bad title" } });
     if (typeof text !== "string" || text.length > MAX_BODY || text.includes("\0")) return Promise.resolve({ status: 400, body: { error: "Bad body" } });
-    return this.operation(async () => {
+    return this.networkThen(async () => {
       await this.requireRepo();
       const { branch, def } = await this.featureBranch();
       const url = await this.originUrl();
@@ -607,7 +679,8 @@ export class GitService {
       return Promise.resolve({ status: 400, body: { error: "Bad request body" } });
     if (body.confirm !== "discard") return Promise.resolve({ status: 400, body: { error: 'Discarding needs confirm: "discard"' } });
     const rel = body.file;
-    if (this.checkedFile(rel) === undefined) return Promise.resolve({ status: 400, body: { error: "Bad file path" } });
+    const abs = this.checkedFile(rel);
+    if (abs === undefined) return Promise.resolve({ status: 400, body: { error: "Bad file path" } });
     return this.operation(async () => {
       await this.requireRepo();
       const out = await this.must(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--", rel], { read: true });
@@ -615,14 +688,26 @@ export class GitService {
       const mine = out.split("\0").find((r) => r !== "" && !r.startsWith("# "));
       if (mine === undefined) return { status: 409, body: { error: "no-changes", message: "The file has no changes" } };
       const untracked = mine.startsWith("? ");
-      const added = mine.startsWith("1 A");
-      if (untracked || added) {
+      // Not in HEAD (added, intent-to-add, a rename's new name): restoring from HEAD would delete it for
+      // good, so it is removed through the writer (undoable) and then unstaged.
+      const inHead = !untracked && (await this.git(["cat-file", "-e", `HEAD:./${rel}`], { read: true })).code === 0;
+      if (!inHead) {
         const name = path.posix.basename(rel);
-        if (!/\.(json|css)$/.test(name))
-          return { status: 422, body: { error: "refused", file: rel, reason: "Only .json and .css files are removed here; remove this file yourself" } };
-        if (added) await this.must(["restore", "--staged", "--", rel]);
-        const o = this.editor.removeFile(rel, `Discard ${name}`);
-        if (o.status !== 200) return o;
+        const exists = this.co.fs.isFile(abs);
+        if (exists) {
+          if (!/\.(json|css)$/.test(name))
+            return { status: 422, body: { error: "refused", file: rel, reason: "Only .json and .css files are removed here; remove this file yourself" } };
+          // First the removal: when the writer refuses, the index is unchanged.
+          const o = this.editor.removeFile(rel, `Discard ${name}`);
+          if (o.status !== 200) return o;
+        }
+        if (!untracked) {
+          const r = await this.git(["restore", "--staged", "--", rel]);
+          if (r.code !== 0) {
+            const note = exists ? "\nThe file was removed (Undo brings it back) but is still staged." : "";
+            return { status: 409, body: { error: "git", message: this.failure(["restore"], r, LOCAL_MS) + note } };
+          }
+        }
       } else {
         await this.must(["restore", "--source=HEAD", "--staged", "--worktree", "--", rel]);
         this.opts.written([rel]);

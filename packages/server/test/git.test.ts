@@ -6,7 +6,9 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import type { AddressInfo } from "node:net";
 import * as path from "node:path";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import * as http from "node:http";
+import * as os from "node:os";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createApp, type AppOptions } from "../src/app.js";
 import type { GitStatusDto, LintResultDto } from "../src/dto.js";
 import { lintBlocks, prUrlOf, webUrlOf, type GitService } from "../src/git.js";
@@ -18,6 +20,15 @@ const TEMP_CSS = "wms/customers/fmi/layers/temp.css";
 const SHARED_CSS = "wms/resources/shared.css";
 const DALI = "dali/customers/fmi/products/d.json";
 const NEW_CSS = "wms/customers/fmi/layers/new.css";
+
+const GIT_ENV = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "SSH_ASKPASS", "GIT_ASKPASS", "DISPLAY", "SSH_ASKPASS_REQUIRE"];
+const savedEnv = Object.fromEntries(GIT_ENV.map((k) => [k, process.env[k]]));
+afterAll(() => {
+  for (const [k, v] of Object.entries(savedEnv)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+});
 
 beforeAll(() => {
   // Independent of the user's git configuration (signing, hooks paths, default branch …).
@@ -526,5 +537,148 @@ describe("confinement and messages", () => {
     expect(got.at(-1)?.changed).toEqual([{ file: TEMP_CSS, status: "modified", staged: false }]);
     expect((await e.call("POST", "/api/git/start", { ticket: "ABC-9" })).status).toBe(200);
     expect(got.at(-1)?.branch).toBe("feature/ABC-9");
+  });
+});
+
+/** An HTTP server answering every request 401 (Basic) after `delayMs`. */
+async function needsAuthServer(delayMs = 0): Promise<{ url: string; close(): Promise<void> }> {
+  const srv = http.createServer((_req, res) => {
+    setTimeout(() => {
+      res.writeHead(401, { "www-authenticate": 'Basic realm="test"', "content-type": "text/plain" });
+      res.end("auth needed");
+    }, delayMs);
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  const port = (srv.address() as AddressInfo).port;
+  return {
+    url: `http://127.0.0.1:${port}/x.git`,
+    close: () => new Promise<void>((r) => { srv.closeAllConnections(); srv.close(() => r()); }),
+  };
+}
+
+describe("credentials and the network", () => {
+  it("no askpass program is run; a clear message instead", async () => {
+    const e = await setup();
+    const log = path.join(e.fx.tmp, "askpass.log");
+    const script = path.join(e.fx.tmp, "askpass.sh");
+    fs.writeFileSync(script, `#!/bin/sh\necho "$@" >> '${log}'\necho secret\n`, { mode: 0o755 });
+    process.env.SSH_ASKPASS = script;
+    process.env.GIT_ASKPASS = script;
+    process.env.SSH_ASKPASS_REQUIRE = "force";
+    process.env.DISPLAY = ":0";
+    const srv = await needsAuthServer();
+    try {
+      e.sh(["remote", "set-url", "origin", srv.url]);
+      e.sh(["switch", "-q", "-c", "feature/ABC-6"]);
+      const t0 = Date.now();
+      const push = await e.call("POST", "/api/git/push", {});
+      const start = await e.call("POST", "/api/git/start", { ticket: "ABC-6" });
+      expect(Date.now() - t0).toBeLessThan(20_000);
+      for (const r of [push, start]) {
+        expect(r.status).toBe(409);
+        expect(r.body.message).toMatch(/^Credentials are needed for origin.*credential helper/);
+      }
+      expect(fs.existsSync(log)).toBe(false);
+    } finally {
+      for (const k of ["SSH_ASKPASS", "GIT_ASKPASS", "SSH_ASKPASS_REQUIRE", "DISPLAY"]) {
+        if (savedEnv[k] === undefined) delete process.env[k];
+        else process.env[k] = savedEnv[k];
+      }
+      await srv.close();
+    }
+  }, 30_000);
+
+  it("a slow push does not hold saves", async () => {
+    const e = await setup();
+    const srv = await needsAuthServer(2000);
+    try {
+      e.sh(["remote", "set-url", "origin", srv.url]);
+      e.sh(["switch", "-q", "-c", "feature/ABC-8"]);
+      const push = e.call("POST", "/api/git/push", {});
+      await new Promise((r) => setTimeout(r, 300));
+      const file = (await e.call("GET", `/api/file?file=${encodeURIComponent(TEMP_CSS)}`)).body;
+      const t0 = Date.now();
+      const r = await e.call("POST", "/api/edit", { edits: [{ file: TEMP_CSS, baseHash: file.hash, css: [{ op: "setDecl", className: "cold", prop: "fill", value: "#000000" }] }] });
+      expect(r.status).toBe(200);
+      expect(Date.now() - t0).toBeLessThan(1000);
+      expect((await push).status).toBe(409);
+    } finally {
+      await srv.close();
+    }
+  }, 30_000);
+
+  it("credentials in a remote URL are stripped from messages", async () => {
+    const e = await setup();
+    e.sh(["switch", "-q", "-c", "feature/ABC-2"]);
+    e.sh(["remote", "set-url", "origin", `http://user:s3cr3tTok@127.0.0.1:${await closedPort()}/x.git`]);
+    const r = await e.call("POST", "/api/git/push", {});
+    expect(r.status).toBe(409);
+    expect(r.text).not.toContain("s3cr3tTok");
+  });
+});
+
+describe("commit and discard edge cases", () => {
+  it("files changed since lint: 409", async () => {
+    const e = await setup({ app: { lint: async () => (write(e, TEMP_CSS, ".changed {}\n"), { tools: [], problems: [] }) } });
+    write(e, TEMP_CSS, ".x {}\n");
+    const r = await e.call("POST", "/api/git/commit", { files: [TEMP_CSS], message: "m" });
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ error: "changed-since-lint", files: [TEMP_CSS] });
+    expect(e.sh(["log", "--format=%s"]).trim()).toBe("initial");
+  });
+
+  it("a refused commit restores the staging of the files", async () => {
+    const e = await setup();
+    const hook = path.join(e.conf, ".git/hooks/pre-commit");
+    fs.writeFileSync(hook, "#!/bin/sh\necho 'hook says no' >&2\nexit 1\n", { mode: 0o755 });
+    write(e, TEMP_CSS, ".x {}\n");
+    write(e, NEW_CSS, ".n {}\n");
+    write(e, SHARED_CSS, ".s {}\n");
+    e.sh(["add", "--", SHARED_CSS]);
+    const r = await e.call("POST", "/api/git/commit", { files: [TEMP_CSS, NEW_CSS, SHARED_CSS], message: "m", overrideLint: true });
+    expect(r.status).toBe(409);
+    expect(r.body.message).toContain("hook says no");
+    expect(r.body.message).toMatch(/unstaged again/);
+    const s = await status(e);
+    expect([...s.changed].sort((a, b) => a.file.localeCompare(b.file))).toEqual([
+      { file: NEW_CSS, status: "untracked", staged: false },
+      { file: TEMP_CSS, status: "modified", staged: false },
+      { file: SHARED_CSS, status: "modified", staged: true },
+    ]);
+  });
+
+  it("discard of an intent-to-add file goes through the writer; redo removes again", async () => {
+    const e = await setup();
+    write(e, NEW_CSS, ".n {}\n");
+    e.sh(["add", "-N", "--", NEW_CSS]);
+    let r = await e.call("POST", "/api/git/discard", { file: NEW_CSS, confirm: "discard" });
+    expect(r.status).toBe(200);
+    expect(fs.existsSync(path.join(e.conf, NEW_CSS))).toBe(false);
+    expect(e.sh(["status", "--porcelain"]).trim()).toBe("");
+    expect((await e.call("POST", "/api/undo", {})).status).toBe(200);
+    expect(e.read(NEW_CSS)).toBe(".n {}\n");
+    r = await e.call("POST", "/api/redo", {});
+    expect(r.status).toBe(200);
+    expect(r.body.files).toEqual([{ file: NEW_CSS, hash: "" }]);
+    expect(fs.existsSync(path.join(e.conf, NEW_CSS))).toBe(false);
+  });
+
+  it("discard of an added file deleted from the working tree (AD) unstages it", async () => {
+    const e = await setup();
+    write(e, NEW_CSS, ".n {}\n");
+    e.sh(["add", "--", NEW_CSS]);
+    fs.rmSync(path.join(e.conf, NEW_CSS));
+    const r = await e.call("POST", "/api/git/discard", { file: NEW_CSS, confirm: "discard" });
+    expect(r.status).toBe(200);
+    expect(e.sh(["status", "--porcelain"]).trim()).toBe("");
+  });
+
+  it("a refused removal leaves the index unchanged", async () => {
+    const e = await setup();
+    write(e, "wms/resources/x.svg", "<svg/>");
+    e.sh(["add", "--", "wms/resources/x.svg"]);
+    const r = await e.call("POST", "/api/git/discard", { file: "wms/resources/x.svg", confirm: "discard" });
+    expect(r.status).toBe(422);
+    expect(e.sh(["status", "--porcelain"]).trim()).toBe("A  wms/resources/x.svg");
   });
 });
