@@ -133,9 +133,11 @@ describe("ProductView", () => {
 
   it("refetches on changed event", async () => {
     apiMock.mockResolvedValue(dto());
+    // the suggestions (also asked after each change) are counted apart
+    const productCalls = () => apiMock.mock.calls.filter((c) => c[0] === "/api/product").length;
     const { rerender } = render(<ProductView route={route()} change={noChange} />);
     await act(async () => {});
-    expect(apiMock).toHaveBeenCalledTimes(1);
+    expect(productCalls()).toBe(1);
     expect(apiMock).toHaveBeenCalledWith("/api/product", { file: F });
     const change = async (files?: string[]) => {
       rerender(<ProductView route={route()} change={{ seq: ++seq, files }} />);
@@ -143,12 +145,12 @@ describe("ProductView", () => {
     };
     let seq = 0;
     await change(["unrelated.json"]);
-    expect(apiMock).toHaveBeenCalledTimes(1);
+    expect(productCalls()).toBe(1);
     await change([INC]);
-    expect(apiMock).toHaveBeenCalledTimes(2);
+    expect(productCalls()).toBe(2);
     await change([F]);
-    expect(apiMock).toHaveBeenCalledTimes(3);
+    expect(productCalls()).toBe(3);
     await change(undefined);
-    expect(apiMock).toHaveBeenCalledTimes(4);
+    expect(productCalls()).toBe(4);
   });
 });

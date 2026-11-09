@@ -1,0 +1,210 @@
+// The refactoring dialog (spec §8.3, §8.4): the full diff and the equivalence proof before anything is
+// written; Apply only when the proof holds; afterwards the SmartMet Server check, Undo when it differs,
+// and a handoff to the git panel to commit this refactoring on its own.
+import { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  ConflictDto, ProofDto, RefactorApplyResponse, RefactorCheckEvent, RefactorPreviewDto, RefactorRequest, WriteFailedDto,
+} from "@smartmet-layer-editor/server/dto";
+import { onServerEvent, post } from "../api";
+import { notifyWritten, undoRedo } from "../edit/session";
+import { formatRoute } from "../route";
+import { DiffTable, fileDiffRows, hunks } from "./DiffView";
+
+type Answer = { status: number; body: unknown };
+
+/** Retry delays after a 503 "analysis-updating": about a minute in all. */
+const RETRY_DELAYS = [1000, 2000, 4000, 8000, 15000, 15000, 15000];
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const reasonOf = (b: unknown, status: number): string => {
+  const x = b as { reason?: unknown; error?: unknown } | undefined;
+  return typeof x?.reason === "string" ? x.reason : typeof x?.error === "string" ? x.error : `Request failed (${status})`;
+};
+const isUpdating = (r: Answer) => r.status === 503;
+
+type ApplyState =
+  | { s: "idle" }
+  | { s: "applying"; retrying?: boolean }
+  | { s: "failed"; message: string; again?: boolean }
+  | { s: "applied"; response: RefactorApplyResponse; undo?: { busy?: boolean; done?: boolean; error?: string } };
+
+function ProofResult({ proof }: { proof: ProofDto }) {
+  if (proof.ok) return <p className="proof-ok" role="status">✓ {proof.checked} products and variants identical</p>;
+  return (
+    <div className="error" role="alert">
+      <p>✗ The equivalence proof found differences ({proof.checked} products and variants checked): this refactoring cannot be applied.</p>
+      <ul className="proof-differences">
+        {proof.differences.map((d, i) => (
+          <li key={i}><code>{d.product}</code>{d.variant !== undefined && <> (variant <code>{d.variant}</code>)</>}: {d.what}: {d.detail}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function FileDiff({ file, old, now }: { file: string; old?: string; now?: string }) {
+  const rows = useMemo(() => hunks(fileDiffRows(old, now)), [old, now]);
+  return (
+    <section className="git-diff" aria-label={`Diff of ${file}`}>
+      <div className="git-diff-head">
+        <strong>{file}</strong>
+        {old === undefined && <span className="note"> (new file)</span>}
+        {now === undefined && <span className="note"> (deleted)</span>}
+      </div>
+      {rows.every((r) => r === null) ? <p className="note">No differences.</p>
+        : <DiffTable rows={rows} left={old === undefined ? "Before (no file)" : "Before"} right={now === undefined ? "After (deleted)" : "After"} />}
+    </section>
+  );
+}
+
+function ServerCheck({ response, check }: { response: RefactorApplyResponse; check?: RefactorCheckEvent }) {
+  if (response.serverCheck.status === "skipped") return <p className="note">Server check skipped: {response.serverCheck.reason}.</p>;
+  if (!check) return <p className="note" role="status">Checking against the SmartMet Server… (this can take up to 90 s)</p>;
+  const extra = <>
+    {check.truncated && <p className="note">The stage-4 output of {check.checked} of {check.total} affected layers was compared.</p>}
+    {check.note && <p className="note">{check.note}</p>}
+  </>;
+  if (check.ok) return <div role="status"><p className="proof-ok">✓ The SmartMet Server publishes {check.total} layers identically.</p>{extra}</div>;
+  return (
+    <div className="error" role="alert">
+      {check.error ? <p>The server check could not complete: {check.error}</p> : <p>The SmartMet Server publishes something different after the refactoring:</p>}
+      {check.differences.length > 0 && (
+        <ul className="proof-differences">{check.differences.map((d, i) => <li key={i}><code>{d.layer}</code>: {d.what}: {d.detail}</li>)}</ul>
+      )}
+      {extra}
+    </div>
+  );
+}
+
+export function RefactorDialog({ request, note, onClose }: {
+  request: RefactorRequest;
+  /** shown above the proof, e.g. that a merge needs added qids and will likely fail */
+  note?: string;
+  onClose: () => void;
+}) {
+  const [preview, setPreview] = useState<RefactorPreviewDto>();
+  const [loading, setLoading] = useState<{ retrying: boolean }>();
+  const [problem, setProblem] = useState<string>();
+  const [apply, setApply] = useState<ApplyState>({ s: "idle" });
+  const [checks, setChecks] = useState<Record<string, RefactorCheckEvent>>({});
+  const live = useRef(true);
+  const seq = useRef(0);
+
+  // Before Apply is pressed: the check's event can only follow the apply answer, but is kept by plan.
+  useEffect(() => onServerEvent((e) => {
+    if (e.type === "refactor-check") setChecks((c) => ({ ...c, [e.planId]: e }));
+  }), []);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+
+  /** Posts, retrying 503 answers for about a minute; undefined when superseded or closed. */
+  const withRetry = async (n: number, send: () => Promise<Answer>, retrying: () => void): Promise<Answer | undefined> => {
+    for (let i = 0; ; i++) {
+      const r = await send();
+      if (!live.current || n !== seq.current) return undefined;
+      if (!isUpdating(r) || i >= RETRY_DELAYS.length) return r;
+      retrying();
+      await new Promise((res) => setTimeout(res, RETRY_DELAYS[i]));
+      if (!live.current || n !== seq.current) return undefined;
+    }
+  };
+
+  const load = async () => {
+    const n = ++seq.current;
+    setPreview(undefined); setProblem(undefined); setApply({ s: "idle" }); setLoading({ retrying: false });
+    try {
+      const r = await withRetry(n, () => post<unknown>("/api/refactor/preview", request), () => setLoading({ retrying: true }));
+      if (!r) return;
+      setLoading(undefined);
+      if (r.status === 200) setPreview(r.body as RefactorPreviewDto);
+      else if (isUpdating(r)) setProblem("The checkout is still being analysed; try again in a moment.");
+      else setProblem(reasonOf(r.body, r.status));
+    } catch (e) {
+      if (live.current && n === seq.current) { setLoading(undefined); setProblem(errorText(e)); }
+    }
+  };
+
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const doApply = async () => {
+    if (!preview) return;
+    const n = seq.current;
+    setApply({ s: "applying" });
+    try {
+      const r = await withRetry(n, () => post<unknown>("/api/refactor/apply", { planId: preview.planId }), () => setApply({ s: "applying", retrying: true }));
+      if (!r) return;
+      const b = r.body as { error?: string } | undefined;
+      if (r.status === 200) {
+        const response = r.body as RefactorApplyResponse;
+        notifyWritten(response);
+        setApply({ s: "applied", response });
+      } else if (r.status === 409 && b?.error === "conflict") {
+        setApply({ s: "failed", message: `${(r.body as ConflictDto).file} changed since the preview; nothing was written.`, again: true });
+      } else if (r.status === 409) {
+        setApply({ s: "failed", message: `${reasonOf(r.body, r.status)}; nothing was written.`, again: true });
+      } else if (r.status === 404) {
+        setApply({ s: "failed", message: "The preview has expired; nothing was written.", again: true });
+      } else if (r.status === 422 && b?.error === "proof-failed") {
+        setPreview({ ...preview, proof: (r.body as { proof: ProofDto }).proof });
+        setApply({ s: "failed", message: "The proof fails now; nothing was written.", again: true });
+      } else if (r.status === 500 && b?.error === "write-failed") {
+        const w = r.body as WriteFailedDto;
+        setApply({ s: "failed", message: `Writing ${w.file} failed${w.written?.length ? ` after writing ${w.written.join(", ")}` : ""}; see the server log.` });
+      } else if (isUpdating(r)) {
+        setApply({ s: "failed", message: "The checkout is still being analysed; nothing was written. Try again in a moment." });
+      } else setApply({ s: "failed", message: reasonOf(r.body, r.status) });
+    } catch (e) {
+      if (live.current && n === seq.current) setApply({ s: "failed", message: errorText(e) });
+    }
+  };
+
+  const doUndo = async (response: RefactorApplyResponse) => {
+    setApply({ s: "applied", response, undo: { busy: true } });
+    const r = await undoRedo("undo", response.undoId);
+    if (!live.current) return;
+    setApply({ s: "applied", response, undo: r.ok ? { done: true } : { error: r.message } });
+  };
+
+  const commit = () => {
+    if (!preview) return;
+    window.location.hash = formatRoute({ view: "git", files: preview.diff.map((d) => d.file), title: preview.title });
+    onClose();
+  };
+
+  const applied = apply.s === "applied" ? apply : undefined;
+  const check = applied && applied.response.serverCheck.status === "pending" && preview ? checks[preview.planId] : undefined;
+  const offerUndo = applied && !applied.undo?.done && applied.response.undoId !== "" && check !== undefined && !check.ok;
+  const canApply = preview?.proof.ok === true && apply.s === "idle";
+
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog wide refactor-dialog" role="dialog" aria-modal="true" aria-labelledby="refactor-title">
+        <h3 id="refactor-title">{preview?.title ?? "Refactoring"}</h3>
+        <div className="dialog-body">
+          {loading && <p className="note" role="status">{loading.retrying ? "Analysing the checkout… retrying" : "Planning and proving…"}</p>}
+          {problem && <p className="error" role="alert">{problem}</p>}
+          {preview && <>
+            {note && <p className="note">{note}</p>}
+            <ProofResult proof={preview.proof} />
+            {preview.diff.map((d) => <FileDiff key={d.file} file={d.file} {...(d.old !== undefined ? { old: d.old } : {})} {...(d.new !== undefined ? { now: d.new } : {})} />)}
+          </>}
+          {apply.s === "applying" && <p className="note" role="status">{apply.retrying ? "Analysing the checkout… retrying" : "Applying…"}</p>}
+          {apply.s === "failed" && <p className="error" role="alert">{apply.message}</p>}
+          {applied && <>
+            <p role="status">Applied as one undoable change.</p>
+            <ServerCheck response={applied.response} check={check} />
+            {applied.undo?.done && <p className="note" role="status">Undone: the files are as before the refactoring.</p>}
+            {applied.undo?.error && <p className="error" role="alert">{applied.undo.error}</p>}
+          </>}
+        </div>
+        <div className="dialog-buttons">
+          {preview && !applied && <button disabled={!canApply} title={preview && !preview.proof.ok ? "The proof failed: this refactoring cannot be applied" : undefined}
+            onClick={() => void doApply()}>Apply</button>}
+          {apply.s === "failed" && apply.again && <button onClick={() => void load()}>Preview again</button>}
+          {offerUndo && <button disabled={applied.undo?.busy} onClick={() => void doUndo(applied.response)}>Undo</button>}
+          {applied && !applied.undo?.done && <button onClick={commit}>Commit this refactoring</button>}
+          <button autoFocus onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}

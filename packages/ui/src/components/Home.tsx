@@ -15,6 +15,7 @@ export function Home({ status, tree }: { status?: StatusDto; tree?: TreeDto }) {
         <dt>Index</dt><dd>{index ? (index.state === "building" ? `building ${index.done}/${index.total}` : index.state) : "…"}</dd>
       </dl>
       <p><a href={formatRoute({ view: "problems" })}>Problems</a></p>
+      <p><a href={formatRoute({ view: "duplicates" })}>Duplication report</a></p>
       <p className="note">Pick a product in the tree or search for a file, then switch between resolved and raw views.</p>
     </div>
   );

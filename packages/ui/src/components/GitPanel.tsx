@@ -39,16 +39,23 @@ export function GitBanner({ git }: { git?: GitStatusDto }) {
   );
 }
 
-export function GitPanel({ git, onGit }: { git?: GitStatusDto; onGit: (s: GitStatusDto) => void }) {
+/** A handoff into the panel (e.g. "Commit this refactoring"): only `files` start ticked, `title` follows the [TICKET] prefix. */
+export interface GitPreset { files?: string[]; title?: string }
+
+export function GitPanel({ git, onGit, preset }: { git?: GitStatusDto; onGit: (s: GitStatusDto) => void; preset?: GitPreset }) {
   const [busy, setBusy] = useState<string>();
   const [ticket, setTicket] = useState("");
   const [startError, setStartError] = useState<string>();
-  const [unticked, setUnticked] = useState<Set<string>>(() => new Set());
+  // Files whose tick differs from the default (all ticked, or with a preset only its files).
+  const [flipped, setFlipped] = useState<Set<string>>(() => new Set());
+  const presetFiles = preset?.files ? new Set(preset.files) : undefined;
+  const ticked = (file: string) => flipped.has(file) !== (presetFiles ? presetFiles.has(file) : true);
+  const suffix = preset?.title ?? "";
   const [diffFile, setDiffFile] = useState<string>();
   const [lint, setLint] = useState<LintResultDto>();
   const [lintError, setLintError] = useState<string>();
   const prefix = git?.ticket ? `[${git.ticket}] ` : "";
-  const [message, setMessage] = useState(prefix);
+  const [message, setMessage] = useState(prefix + suffix);
   const shownPrefix = useRef(prefix);
   const [override, setOverride] = useState(false);
   const [commitNote, setCommitNote] = useState<{ ok: boolean; text: string; files?: string[] }>();
@@ -63,19 +70,19 @@ export function GitPanel({ git, onGit }: { git?: GitStatusDto; onGit: (s: GitSta
   useEffect(() => {
     const old = shownPrefix.current;
     shownPrefix.current = prefix;
-    setMessage((m) => (m.trim() === "" || m === old ? prefix : m));
+    setMessage((m) => (m.trim() === "" || m === old ? prefix : m === old + suffix ? prefix + suffix : m));
     setTitle((t) => (t.trim() === "" || t === old ? prefix : t));
   }, [prefix]);
 
   // An override covers the files and lint results it was given for: a new selection asks again.
-  const selectionKey = (git?.changed ?? []).filter((c) => !unticked.has(c.file)).map((c) => c.file).join("\0");
+  const selectionKey = (git?.changed ?? []).filter((c) => ticked(c.file)).map((c) => c.file).join("\0");
   useEffect(() => { setOverride(false); }, [selectionKey]);
 
   if (!git) return <p className="note">Loading git status…</p>;
   if (!git.isRepo) return <p className="note">The checkout is not a git repository.</p>;
 
   const changed = git.changed;
-  const selected = changed.filter((c) => !unticked.has(c.file)).map((c) => c.file);
+  const selected = changed.filter((c) => ticked(c.file)).map((c) => c.file);
   const chosen = new Set(selected);
   const lintNow = lint && { tools: lint.tools, problems: lint.problems.filter((p) => chosen.has(p.file)) };
   const blocked = lintNow !== undefined && lintBlocks(lintNow);
@@ -159,7 +166,7 @@ export function GitPanel({ git, onGit }: { git?: GitStatusDto; onGit: (s: GitSta
     } catch (e) { setDiscarding(undefined); setDiscardError(errorText(e)); }
   });
 
-  const toggle = (file: string) => setUnticked((u) => {
+  const toggle = (file: string) => setFlipped((u) => {
     const n = new Set(u);
     if (n.has(file)) n.delete(file); else n.add(file);
     return n;
@@ -199,7 +206,7 @@ export function GitPanel({ git, onGit }: { git?: GitStatusDto; onGit: (s: GitSta
             <tbody>
               {changed.map((c) => (
                 <tr key={c.file}>
-                  <td><input type="checkbox" aria-label={`Include ${c.file}`} checked={!unticked.has(c.file)} onChange={() => toggle(c.file)} /></td>
+                  <td><input type="checkbox" aria-label={`Include ${c.file}`} checked={ticked(c.file)} onChange={() => toggle(c.file)} /></td>
                   <td className="git-letter" title={`${c.status}${c.staged ? ", staged" : ""}`}>{LETTER[c.status]}</td>
                   <td>{c.status === "deleted" ? c.file : <a href={formatRoute({ view: "file", file: c.file })}>{c.file}</a>}</td>
                   <td>

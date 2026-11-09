@@ -15,6 +15,7 @@ import { PreviewHost, PreviewPanel, type PreviewRefresh } from "./PreviewPanel";
 import { ScaleEditor, type VariantContext } from "./ScaleEditor";
 import { ScopeDialog } from "./ScopeDialog";
 import { StylesView } from "./StylesView";
+import { Suggestions } from "./Suggestions";
 import { VariantsTable } from "./VariantsTable";
 
 export interface Change { seq: number; /** absent: anything may have changed */ files?: string[]; /** after an SSE reconnect: events may have been missed */ reconnect?: true }
@@ -254,6 +255,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
         {edit.bar}
       </header>
       {edit.overlays}
+      <Suggestions product={file} change={change} />
       {scopeAsk && dto.text !== undefined && layer && (
         <ScopeDialog variant={variantName} overridden={overriddenKeys(dto.text, scopeAsk.edits, layer.index)} plan={(qid) => {
           const added = qid === undefined ? undefined : (() => { const r = variantOnlyEdits(dto.text!, scopeAsk.edits, layer.index, qids); return !r.ok && "needsQid" in r ? { layer: r.needsQid.layer, qid } : undefined; })();

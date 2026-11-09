@@ -98,3 +98,13 @@ export const getJson = <T>(path: string, params?: Record<string, string>): Promi
 /** GET of bytes (preview images): show them through URL.createObjectURL, never as a document. */
 export const getBlob = (path: string, params?: Record<string, string>): Promise<Fetched<Blob>> =>
   getRaw(path, params, (r) => r.blob());
+
+// Server events for components below App: App owns the EventSource and republishes each event here.
+const eventListeners = new Set<(e: EventDto) => void>();
+/** Listens to the server events App receives; returns the unsubscribe function. */
+export function onServerEvent(fn: (e: EventDto) => void): () => void {
+  eventListeners.add(fn);
+  return () => { eventListeners.delete(fn); };
+}
+/** Called by App for every server event. */
+export const publishServerEvent = (e: EventDto): void => { eventListeners.forEach((fn) => fn(e)); };

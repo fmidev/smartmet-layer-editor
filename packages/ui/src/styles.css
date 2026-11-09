@@ -176,3 +176,14 @@ table.diff .diff-skip td { color: var(--muted); text-align: center; }
 .lint-tools { list-style: none; padding: 0; margin: 4px 0; display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
 .lint-file h4 { margin: 6px 0 2px; font-size: 13px; font-weight: normal; }
 .lint-file ul { list-style: none; margin: 0; padding-left: 12px; font-size: 13px; }
+/* Suggestions, the duplication report and the refactoring dialog */
+.suggestions { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+.suggestion { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-color: var(--accent); }
+.proof-ok { color: var(--accent); font-weight: 600; }
+.proof-differences { margin: 4px 0; padding-left: 20px; }
+.refactor-dialog .git-diff { margin: 8px 0; }
+.duplicates { padding: 8px 12px; overflow: auto; }
+.dup-section ol { padding-left: 24px; }
+.dup-item { margin: 8px 0; }
+.dup-item .saving { margin-left: 6px; }
+.dup-block { max-height: 10em; overflow: auto; border: 1px solid var(--border); padding: 4px; font-size: 12px; }

@@ -10,6 +10,10 @@ describe("route", () => {
     expect(parseRoute("#/problems")).toEqual({ view: "problems" });
     expect(parseRoute(formatRoute({ view: "git" }))).toEqual({ view: "git" });
     expect(parseRoute("#/git/x")).toEqual({ view: "home" });
+    expect(parseRoute(formatRoute({ view: "duplicates" }))).toEqual({ view: "duplicates" });
+    const preset = { view: "git" as const, files: ["wms/a b.json", "wms/c&d.json"], title: "Use x & y" };
+    expect(parseRoute(formatRoute(preset))).toEqual(preset);
+    expect(parseRoute("#/git?file=&title=")).toEqual({ view: "git" });
     expect(formatRoute({ view: "home" })).toBe("#/");
   });
 

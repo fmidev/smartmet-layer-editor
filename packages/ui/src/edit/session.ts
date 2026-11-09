@@ -223,6 +223,8 @@ export function onSaved(fn: (files: string[]) => void): () => void {
   saveListeners.add(fn);
   return () => { saveListeners.delete(fn); };
 }
+/** After a write made elsewhere (e.g. an applied refactoring): history and saved-file listeners run. */
+export const notifyWritten = (r: EditResponse): void => { historyChanged(); saved(r); };
 const saved = (r: EditResponse) => {
   const files = Array.isArray(r?.files) ? r.files.map((f) => f.file) : [];
   if (files.length > 0) saveListeners.forEach((fn) => fn(files));

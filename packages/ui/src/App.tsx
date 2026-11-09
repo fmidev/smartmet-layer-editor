@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GitStatusDto, HistoryDto, StatusDto, TreeDto } from "@smartmet-layer-editor/server/dto";
-import { api, events, type Connection } from "./api";
+import { api, events, publishServerEvent, type Connection } from "./api";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { fetchHistory, hasUnsavedEdits, onHistoryChanged, undoRedo } from "./edit/session";
+import { DuplicatesView } from "./components/DuplicatesView";
 import { FileView } from "./components/FileView";
 import { GitBanner, GitPanel } from "./components/GitPanel";
 import { Home } from "./components/Home";
@@ -12,7 +13,7 @@ import { StatusBar } from "./components/StatusBar";
 import { ProductView, type Change } from "./components/ProductView";
 import { PreviewHost } from "./components/PreviewPanel";
 import { Tree } from "./components/Tree";
-import { parseRoute, type Route } from "./route";
+import { formatRoute, parseRoute, type Route } from "./route";
 
 /**
  * Whether a navigation leaves the editable view: another file, or a product's Raw/Resolved switch.
@@ -29,7 +30,11 @@ function View({ route, tree, status, change, origin, git, onGit }: {
 }) {
   if (route.view === "home") return <Home status={status} tree={tree} />;
   if (route.view === "problems") return <ProblemsView change={change} />;
-  if (route.view === "git") return <GitPanel git={git} onGit={onGit} />;
+  if (route.view === "git") {
+    const preset = route.files || route.title !== undefined ? { ...(route.files ? { files: route.files } : {}), ...(route.title !== undefined ? { title: route.title } : {}) } : undefined;
+    return <GitPanel key={formatRoute(route)} git={git} onGit={onGit} {...(preset ? { preset } : {})} />;
+  }
+  if (route.view === "duplicates") return <DuplicatesView />;
   if (route.view === "product") return <div className="view-col"><GitBanner git={git} /><ProductView route={route} change={change} /></div>;
   return <div className="view-col"><GitBanner git={git} /><FileView route={route} change={change} fromProduct={origin} /></div>;
 }
@@ -134,6 +139,7 @@ export function App() {
     loadHistory();
     loadGit();
     return events((e) => {
+      publishServerEvent(e);
       if (e.type === "index") {
         if (!hasStatus.current) loadStatus();
         else setStatus((s) => s && { ...s, index: { ...s.index, state: e.state, done: e.done, total: e.total, ...(e.builtAt !== undefined ? { builtAt: e.builtAt } : {}) } });
