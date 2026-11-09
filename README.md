@@ -10,7 +10,11 @@ Features:
 - **Editing**: product and layer JSON and CSS are changed in place; only the bytes that must change change.
 - **Colour scales**: edit isoband and isoline scales (colours, splitting and merging bands, palettes) with the CSS they use.
 - **Styles and variants**: edit styles and WMS layer variant overrides.
-- **Layer actions with dependents**: add, rename, copy and share layers; the products that use a shared file are listed before it is changed, and a private copy can be made.
+- **Layer actions with dependents**: add, duplicate, delete and move layers and add a qid. Before a change the
+  dependents are shown (masks and other `#id` users, `ref:` paths, styles, variants), and an edit that would
+  make a `ref:` point at a different value is refused.
+- **Shared files**: before the first edit of a file that other products use too, the products are listed;
+  from a product you can instead make a private copy of the file for that product.
 - **Conflicts and undo**: every write checks the file has not changed meanwhile (a conflict shows the current text); every edit can be undone and redone.
 - **Preview**: maps and legends rendered by a SmartMet Server on the same checkout, with a comparison to what the server sees.
 
@@ -62,7 +66,10 @@ To preview products that use your own data, give engine configurations that poin
 `--smartmet-engines`.
 
 Edits reach the preview without a restart: a product's WMS JSON immediately, CSS and Dali files within about
-10 to 12 seconds, and new WMS layers appear in GetCapabilities after about 35 seconds.
+10 to 12 seconds, and new WMS layers appear in GetCapabilities after about 35 seconds. A WMS layer that is
+still not in GetCapabilities after that was not published by the server, usually because its producer has
+no data there (with the default engine configurations: anything outside the test data); the preview says
+so, and the map answers "The requested layer is not supported".
 
 Security: `smartmetd` has no bind option and listens on all interfaces (it binds `tcp::v4()`), unlike
 Slayer itself. Use a host firewall, `--no-smartmet` or `--smartmet <url>` if that is a concern. A Slayer
@@ -80,8 +87,22 @@ refactoring) are not done yet.
 - **Tree**: roots, customers, products (with error and warning counts), layer and resource files.
 - **Search**: customers, products (by path, layer name, qid, parameter, producer) and files.
 - **Product**: the resolved product (per WMS layer variant) with an outline; hovering a value
-  shows the file and line it comes from and links there. **Raw** shows the file itself.
-- **File**: any configuration file, its issues, the products that use it and its duplicates.
+  shows the file and line it comes from and links there. The outline offers the layer actions on layers
+  written in the product file (others say where they are defined, copied by `ref:` or set by a variant).
+  - **Resolved** is read-only; **Raw** is the product file itself, edited in place (save with Ctrl/Cmd-S).
+    With a variant selected, an edit of a base-layer value asks whether it is for all variants or only
+    the selected one (written as a variant override).
+  - **Scale** (on isoband and isoline layers): the colour scale editor — limits, qids, classes and colours
+    per band, split, merge, insert, shift, regenerate names, palettes and generated isolines; a scale
+    copied by `ref:` says that an edit changes its original.
+  - **Styles** (WMS): the product's styles and their overrides; selecting one previews it.
+  - **Variants** (WMS): the variants table with each variant's overrides, editable.
+- **File**: any configuration file, its issues, the products that use it and its duplicates; JSON and CSS
+  files are edited in place like the product file.
+- **Preview** (right-hand column of a product): the map (PNG or SVG) and legend from the SmartMet Server,
+  time, level, style and size controls, before/after images of the session, refreshed after every save;
+  **As the server sees it** compares the server's resolution of the product with Slayer's, stage by stage.
+- **History**: undo and redo in the status bar, across all files; an undo restores the files byte for byte.
 - **Problems**: products with errors or warnings, sortable and filterable by issue code.
 
 ## Development
