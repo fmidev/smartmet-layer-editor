@@ -28,6 +28,7 @@ export {
 // Lossless documents and edits (jsondoc, cssdoc)
 export { locatePath, offsetToLine, parseJsonDoc, type JsonDoc } from "./jsondoc/parse.js";
 export { applyJsonEdits, type EditResult, type JsonEdit } from "./jsondoc/edit.js";
+export { diffJson, editsFromCompact } from "./jsondoc/diff.js";
 export { applyCssEdits, parseCssDoc, type CssDoc, type CssEdit, type CssRuleInfo } from "./cssdoc/cssdoc.js";
 
 // Display
