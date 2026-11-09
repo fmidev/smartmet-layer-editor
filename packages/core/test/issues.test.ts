@@ -50,6 +50,8 @@ describe("IssueCode", () => {
     "scale-class-missing": true,
     "scale-css-unused": true,
     "css-duplicate-class": true,
+    "schema-unknown-setting": true,
+    "schema-type": true,
   };
 
   it("lists exactly the codes the sources report", () => {

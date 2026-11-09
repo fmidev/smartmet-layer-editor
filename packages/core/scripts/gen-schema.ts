@@ -1,0 +1,130 @@
+// Generates src/schema/layers.json from the SmartMet WMS plugin reference (docs/reference.md).
+//   npm run gen-schema -w @smartmet-layer-editor/core
+// The plugin directory is $WMS_PLUGIN_DIR (default ~/hub/brainstorm/plugins/wms). Run with Node's
+// type stripping (no imports of local files here: node needs the .ts extension, tsc does not).
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export interface SettingDoc {
+  name: string;
+  type?: string;
+  default?: string;
+  doc: string;
+}
+export interface SchemaFile {
+  common: Record<string, SettingDoc>;
+  layers: Record<string, { layerType: string; settings: Record<string, SettingDoc> }>;
+}
+
+/** Sections (### headings) whose tables hold the settings every layer, view or product may have. */
+const COMMON_SECTIONS = new Set(["Shared attributes", "Product level attributes", "Views", "Layers"]);
+/** Identifier-like setting names. */
+const NAME_RE = /^[A-Za-z_][\w.-]*$/;
+
+const ENTITIES: Record<string, string> = { "&lt;": "<", "&gt;": ">", "&amp;": "&", "&quot;": '"', "&nbsp;": " ", "&#39;": "'" };
+const clean = (s: string): string =>
+  s
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(?:lt|gt|amp|quot|nbsp|#39);/g, (e) => ENTITIES[e])
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** The cells of a table row line, or undefined when the line is not a row. */
+function rowCells(line: string): string[] | undefined {
+  const t = line.trim();
+  if (t.startsWith("<tr><td")) {
+    // lenient: some rows end with "|" or "./td>" instead of </td></tr>
+    const body = t.replace(/<\/tr>\s*$/, "");
+    return body
+      .split(/<td[^>]*>/)
+      .slice(1)
+      .map((c) => clean(c.replace(/(?:<\/td>|\/td>|\|)\s*$/, "")));
+  }
+  if (t.startsWith("|")) {
+    const parts = t.replace(/^\|/, "").replace(/\|\s*$/, "").split(/(?<!\\)\|/);
+    const cells = parts.slice(0, 3).map((c) => clean(c.replace(/\\\|/g, "|")));
+    if (parts.length > 3) cells.push(clean(parts.slice(3).join("|").replace(/\\\|/g, "|")));
+    return cells;
+  }
+  return undefined;
+}
+
+const unitalic = (s: string) => s.replace(/^[_*]+|[_*]+$/g, "");
+
+export function buildSchema(markdown: string): SchemaFile {
+  const lines = markdown.split(/\r?\n/);
+  // 1. layer type by heading name, from the layer_type value table (arrow | ArrowLayer ...)
+  const typeOf = new Map<string, string>();
+  for (const line of lines) {
+    const m = /^<tr><td>([a-z_]+)<\/td><td>(\w+Layer)<\/td><\/tr>/.exec(line.trim());
+    if (m) typeOf.set(m[2], m[1]);
+  }
+
+  const common: Record<string, SettingDoc> = {};
+  const layers: SchemaFile["layers"] = {};
+  let commonSection = false;
+  let target: Record<string, SettingDoc> | undefined;
+  let fence = false;
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) fence = !fence;
+    if (fence) continue;
+    const h = /^(#{2,6})\s+(.*?)\s*$/.exec(line);
+    if (h) {
+      const level = h[1].length;
+      const title = h[2].replace(/`/g, "").trim();
+      if (level <= 3) {
+        commonSection = level === 3 && COMMON_SECTIONS.has(title);
+        target = commonSection ? common : undefined;
+      } else if (level === 4) {
+        const lm = /^(\w+Layer)$/.exec(title);
+        if (lm) {
+          const type = typeOf.get(lm[1]) ?? lm[1].slice(0, -5).toLowerCase();
+          layers[type] ??= { layerType: type, settings: {} };
+          target = layers[type].settings;
+        } else target = commonSection ? common : undefined;
+      }
+      continue;
+    }
+    if (target === undefined) continue;
+    const cells = rowCells(line);
+    if (cells === undefined || cells.length < 4) continue;
+    const [name, type, def, ...rest] = cells;
+    if (!NAME_RE.test(name) || /^(type|value)$/i.test(type)) continue;
+    if (Object.hasOwn(target, name)) continue;
+    const s: SettingDoc = { name, doc: rest.join(" ") };
+    const ty = unitalic(type);
+    if (ty !== "") s.type = type.startsWith("(") ? type : ty;
+    if (def !== "") s.default = def;
+    target[name] = s;
+  }
+  return { common, layers };
+}
+
+function sortKeys(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v !== null && typeof v === "object")
+    return Object.fromEntries(
+      Object.entries(v as Record<string, unknown>)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([k, x]) => [k, sortKeys(x)]),
+    );
+  return v;
+}
+
+/** The committed file's exact text: keys sorted (code point order), 2-space indent, final newline. */
+export const serializeSchema = (s: SchemaFile): string => JSON.stringify(sortKeys(s), null, 2) + "\n";
+
+export function referencePath(): string {
+  const dir = process.env.WMS_PLUGIN_DIR ?? path.join(os.homedir(), "hub/brainstorm/plugins/wms");
+  return path.join(dir, "docs/reference.md");
+}
+
+if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const ref = referencePath();
+  const out = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/schema/layers.json");
+  const schema = buildSchema(fs.readFileSync(ref, "utf8"));
+  fs.writeFileSync(out, serializeSchema(schema));
+  console.log(`${Object.keys(schema.layers).length} layer types, ${Object.keys(schema.common).length} common settings -> ${out}`);
+}

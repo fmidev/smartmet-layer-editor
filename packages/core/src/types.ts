@@ -40,7 +40,10 @@ export type IssueCode =
   | "scale-duplicate-qid"
   | "scale-class-missing"
   | "scale-css-unused"
-  | "css-duplicate-class";
+  | "css-duplicate-class"
+  // the plugin reference (layer schema)
+  | "schema-unknown-setting"
+  | "schema-type";
 
 /**
  * A problem found in the configuration. `file` and `path` locate it in a file's JSON tree;

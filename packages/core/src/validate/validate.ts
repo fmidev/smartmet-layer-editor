@@ -4,6 +4,7 @@ import { parseCssDoc, type CssDoc } from "../cssdoc/cssdoc.js";
 import { resolveFilePath, resolveSvgPath } from "../resolve/lookup.js";
 import { resolveProduct } from "../resolve/product.js";
 import { toJson, type RNode, type RObject } from "../resolve/rnode.js";
+import { checkLayerSettings } from "../schema/schema.js";
 import { checkScale, readScale } from "../scale/scale.js";
 import { rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { compareBytes } from "../util/compare.js";
@@ -116,6 +117,7 @@ function checkLayer(ctx: Ctx, layer: RObject): void {
   if (scale !== undefined) issues.push(...checkScale(scale, scale.cssDoc));
 
   checkSvg(ctx, layer);
+  issues.push(...checkLayerSettings(layer));
 }
 
 /** Plugin::getStyle: an empty customer or css means no style sheet; a missing file throws. */

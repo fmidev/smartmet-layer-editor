@@ -28,6 +28,7 @@
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "test:checkout": "vitest run --mode checkout"
+    "test:checkout": "vitest run --mode checkout",
+    "gen-schema": "node --experimental-strip-types scripts/gen-schema.ts"
   }
 }

@@ -53,3 +53,6 @@ export { buildCheckoutIndex, type CheckoutIndex, type ProductProblems, type Sear
 
 // Product outline (views and layers of a resolved product)
 export { productOutline, type OutlineNode } from "./outline/outline.js";
+
+// Layer schema from the plugin reference
+export { checkLayerSettings, commonSettings, layerSchema, settingDoc, type LayerSchema, type SettingDoc } from "./schema/schema.js";
