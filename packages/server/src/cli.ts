@@ -74,6 +74,8 @@ if (values["no-smartmet"] || (values.smartmet as unknown) === false) {
   } catch {
     url = undefined;
   }
+  if (url !== undefined && (url.username !== "" || url.password !== ""))
+    fail(2, "Invalid --smartmet: a user name or password in the URL is not supported (it would be shown and logged)");
   if (url === undefined || !["http:", "https:"].includes(url.protocol) || url.search !== "" || url.hash !== "")
     fail(2, `Invalid --smartmet ${smartmetUrl}; expected an http(s) base URL such as http://host:8080`);
   smartmetCfg = { mode: "external", url: url.href.replace(/\/+$/, "") };
@@ -175,6 +177,7 @@ function reportSmartmet(): void {
       began = Date.now();
       const roots = (now.roots ?? []).map((r) => path.join(conf, r)).join(", ");
       console.log(`SmartMet Server: managed on ${now.url} (roots ${roots})`);
+      if (now.note !== undefined) console.log(`Warning: ${now.note}`);
     } else if (now.state === "ready") {
       console.log(`SmartMet Server ready in ${((Date.now() - began) / 1000).toFixed(1)} s`);
     } else if (now.state === "exited") {

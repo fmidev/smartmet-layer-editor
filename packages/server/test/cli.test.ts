@@ -122,6 +122,7 @@ describe("smartmet-layer-editor CLI", () => {
       expect(m, out).not.toBeNull();
       expect(m![2]).toBe(`${fx.conf}/wms, ${fx.conf}/dali`);
       expect(out).toMatch(/SmartMet Server ready in \d+\.\d s/);
+      expect(out).toContain(`Warning: smartmetd listens on all network interfaces (port ${new URL(m![1]).port}); it has no option to bind 127.0.0.1 only. Use --no-smartmet or --smartmet <url> if that is a problem.`);
       const [, port, token] = /Slayer: http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/.exec(out)!;
       const st = await (await fetch(`http://127.0.0.1:${port}/api/smartmet`, { headers: { authorization: `Bearer ${token}` } })).json();
       expect(st).toMatchObject({ mode: "managed", state: "ready", url: m![1] });
@@ -166,6 +167,9 @@ describe("smartmet-layer-editor CLI", () => {
       await exited;
       for (const bad of [
         ["--smartmet", "ftp://x"],
+        ["--smartmet", "file:///etc"],
+        ["--smartmet", "http://user:secret@x:8080"],
+        ["--smartmet", "http://user@x"],
         ["--smartmet", "not a url"],
         ["--smartmet", "http://x", "--no-smartmet"],
         ["--smartmet", "http://x", "--smartmetd", "/bin/true"],
@@ -173,8 +177,29 @@ describe("smartmet-layer-editor CLI", () => {
       ]) {
         const r = spawnSync("node", [cli, "--conf", fx.conf, "--no-watch", ...bad], { encoding: "utf8" });
         expect(r.status, bad.join(" ")).toBe(2);
+        expect(r.stderr).not.toContain("secret");
+        if (bad[1]?.includes("@")) expect(r.stderr).toContain("a user name or password in the URL is not supported");
       }
     } finally {
+      fx.cleanup();
+    }
+  });
+  it("CLI prints the exit reason with the database hint", async () => {
+    const fx = writeFixture();
+    const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-fake-"));
+    try {
+      const bin = writeFakeSmartmetd(binDir);
+      const { child, lines, output } = start(["--conf", fx.conf, "--port", "0", "--no-watch", "--smartmetd", bin], { FAKE_MODE: "dberror" });
+      await lines;
+      for (let i = 0; i < 200 && !/SmartMet Server exited/.test(output()); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(output()).toContain(
+        "SmartMet Server exited with code 0 (Failed to open PostgreSQL connection to smartmet-test:5444/avi after 2 attempts: Connection error. The generated engine configs use the FMI test database (smartmet-test:5444); give your own engine configs with --smartmet-engines <dir> or use --smartmet <url>.); running without a preview",
+      );
+      const exited = new Promise((res) => child.on("exit", res));
+      child.kill("SIGTERM");
+      await exited;
+    } finally {
+      fs.rmSync(binDir, { recursive: true, force: true });
       fx.cleanup();
     }
   });

@@ -40,6 +40,24 @@ export const TEMPLATES = path.resolve(path.dirname(fileURLToPath(import.meta.url
 /** The engine configurations --smartmet-engines may replace. */
 export const ENGINES = ["querydata", "geonames", "contour", "gis", "avi"] as const;
 const LOG_LINES = 40;
+const ERROR_LINES = 20;
+/** A longer line without a newline is cut here. */
+const MAX_LINE = 8192;
+const ERROR_LINE = /EXCEPTION|Failed|Error|error:|could not/;
+const DB_ERROR = /could not translate host name|connection refused|Connection error|PostgreSQL connection|smartmet-test|:5444\b/i;
+export const DB_HINT =
+  "The generated engine configs use the FMI test database (smartmet-test:5444); give your own engine configs with --smartmet-engines <dir> or use --smartmet <url>.";
+export const allInterfacesNote = (port: number) =>
+  `smartmetd listens on all network interfaces (port ${port}); it has no option to bind 127.0.0.1 only. Use --no-smartmet or --smartmet <url> if that is a problem.`;
+const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Replaces `abs` (as a whole path: followed by "/" or a non-path character) with `name`. */
+const redact = (abs: string, name: string) => {
+  const re = new RegExp(`${escapeRegExp(abs)}(?=/|$|[^\\w.~+-])`, "g");
+  return (line: string) => line.replace(re, name);
+};
+/** smartmetd expands $(...) in configuration strings; such a path would change meaning. */
+const SHELLISH = "$(";
 const READY_PATH = "/wms?service=WMS&request=GetCapabilities&version=1.3.0";
 
 function isExecutableFile(p: string): boolean {
@@ -90,10 +108,9 @@ const libconfigString = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\
 function fillTemplate(templates: string, name: string, tokens: Record<string, string>): string {
   const inFile = path.join(templates, `${name}.in`);
   const text = fs.readFileSync(fs.existsSync(inFile) ? inFile : path.join(templates, name), "utf8");
-  const out = text.replace(/@([A-Z_]+)@/g, (all, key: string) => (key in tokens ? libconfigString(tokens[key]) : all));
-  const left = /@[A-Z_]+@/.exec(out);
-  if (left !== null) throw new Error(`template ${name}: unknown token ${left[0]}`);
-  return out;
+  const unknown = [...text.matchAll(/@([A-Z_]+)@/g)].find((m) => !(m[1] in tokens));
+  if (unknown !== undefined) throw new Error(`template ${name}: unknown token ${unknown[0]}`);
+  return text.replace(/@([A-Z_]+)@/g, (_all, key: string) => libconfigString(tokens[key]));
 }
 
 /** The checkout's roots smartmetd serves: wms and dali, those that exist. */
@@ -122,6 +139,9 @@ export function generateConfig(opts: { conf: string; dir: string; engines?: stri
     CACHE_DIR: cache,
     GIS_CRS_DIR: path.join(templates, "gis"),
   };
+  for (const p of [...Object.values(tokens), opts.engines ?? ""]) {
+    if (p.includes(SHELLISH)) throw new Error(`path ${p} contains '$(' which smartmetd would expand`);
+  }
   const write = (name: string) => {
     const out = path.join(dir, `${name}.conf`);
     fs.writeFileSync(out, fillTemplate(templates, `${name}.conf`, tokens), { mode: 0o600 });
@@ -157,11 +177,13 @@ export class SmartmetManager {
   private exited: Promise<void> | undefined;
   private dir: string | undefined;
   private log: string[] = [];
+  private errors: string[] = [];
   private partial = { out: "", err: "" };
   /** bumped by stop(): a run's late events are ignored */
   private run = 0;
   private health: NodeJS.Timeout | undefined;
   private starting: Promise<void> | undefined;
+  private restarting: Promise<void> | undefined;
 
   constructor(
     private readonly cfg: SmartmetConfig,
@@ -178,6 +200,7 @@ export class SmartmetManager {
   status(): SmartmetStatusDto {
     const s = { ...this.current };
     if (s.mode === "managed" && this.log.length > 0) s.log = [...this.log];
+    if (s.mode === "managed" && this.errors.length > 0) s.errors = [...this.errors];
     return s;
   }
 
@@ -210,9 +233,13 @@ export class SmartmetManager {
     return this.starting;
   }
 
-  async restart(): Promise<void> {
-    await this.stop();
-    await this.start();
+  /** Stops and starts again; a restart requested while one runs joins it (one child). */
+  restart(): Promise<void> {
+    this.restarting ??= (async () => {
+      await this.stop();
+      await this.start();
+    })().finally(() => (this.restarting = undefined));
+    return this.restarting;
   }
 
   /** Stops the child (SIGTERM, then SIGKILL after killMs) and removes the temporary directory. */
@@ -320,11 +347,24 @@ export class SmartmetManager {
     if (smartmetRoots(cfg.conf).length === 0) {
       return this.set({ mode: "off", state: "off", reason: "the checkout has no wms/ or dali/ root" });
     }
+    const tmp = os.tmpdir();
+    const templates = this.opts.templates ?? TEMPLATES;
+    for (const p of [cfg.conf, cfg.engines, templates, tmp]) {
+      if (p?.includes(SHELLISH)) return this.set({ mode: "off", state: "off", reason: `path ${p} contains '$(' which smartmetd would expand` });
+    }
+    const inside = path.relative(cfg.conf, path.resolve(tmp));
+    if (!inside.startsWith("..") && !path.isAbsolute(inside)) {
+      return this.set({ mode: "off", state: "off", reason: `the temporary directory ${tmp} is inside the checkout; set TMPDIR elsewhere` });
+    }
     const run = this.run;
     this.removeDir(); // a previous run that exited by itself
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-smartmetd-"));
+    const dir = fs.mkdtempSync(path.join(tmp, "smartmet-layer-editor-smartmetd-"));
     fs.chmodSync(dir, 0o700);
     this.dir = dir;
+    if (dir.includes(SHELLISH)) {
+      this.removeDir();
+      return this.set({ mode: "off", state: "off", reason: `path ${dir} contains '$(' which smartmetd would expand` });
+    }
     let roots: RelPath[];
     let port: number;
     try {
@@ -340,6 +380,7 @@ export class SmartmetManager {
     const nice = this.opts.nice ?? process.env.SLAYER_NICE === "1";
     const env = childEnv(this.opts.env ?? process.env, this.opts.preload === undefined ? DEFAULT_PRELOAD : this.opts.preload);
     this.log = [];
+    this.errors = [];
     this.partial = { out: "", err: "" };
     const child = spawn(nice ? "nice" : binary, nice ? ["-n", "10", binary, ...args] : args, {
       cwd: cfg.engines ?? dir,
@@ -347,13 +388,28 @@ export class SmartmetManager {
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.child = child;
-    const sanitize = (line: string) => line.split(cfg.conf).join("<checkout>").split(dir).join("<config>");
+    const hideConf = redact(cfg.conf, "<checkout>");
+    const hideDir = redact(dir, "<config>");
+    const sanitize = (line: string) => hideDir(hideConf(line.replace(ANSI, "")));
+    const add = (raw: string) => {
+      const line = sanitize(raw);
+      this.log.push(line);
+      if (this.log.length > LOG_LINES) this.log.splice(0, this.log.length - LOG_LINES);
+      if (this.errors.length < ERROR_LINES && ERROR_LINE.test(line) && !this.errors.includes(line.trim())) this.errors.push(line.trim());
+    };
     const take = (key: "out" | "err", chunk: Buffer, end = false) => {
       const text = this.partial[key] + chunk.toString("utf8");
       const lines = text.split(/\r?\n/);
-      this.partial[key] = end ? "" : lines.pop()!;
-      for (const l of lines) if (l !== "" || !end) this.log.push(sanitize(l));
-      if (this.log.length > LOG_LINES) this.log.splice(0, this.log.length - LOG_LINES);
+      let rest = end ? "" : lines.pop()!;
+      while (rest.length > MAX_LINE) {
+        lines.push(rest.slice(0, MAX_LINE));
+        rest = rest.slice(MAX_LINE);
+      }
+      this.partial[key] = rest;
+      for (const l of lines) {
+        if (l === "" && end) continue;
+        for (let i = 0; i === 0 || i < l.length; i += MAX_LINE) add(l.slice(i, i + MAX_LINE));
+      }
     };
     child.stdout!.on("data", (d: Buffer) => take("out", d));
     child.stderr!.on("data", (d: Buffer) => take("err", d));
@@ -366,7 +422,8 @@ export class SmartmetManager {
       child.once("close", () => resolve());
     });
     this.exited = exited;
-    const base = { mode: "managed" as const, url, roots, ...(child.pid !== undefined ? { pid: child.pid } : {}) };
+    const base = { mode: "managed" as const, url, roots, note: allInterfacesNote(port), ...(child.pid !== undefined ? { pid: child.pid } : {}) };
+    let ready = false;
     this.set({ ...base, state: "starting" });
 
     // Exit: reported whenever it happens (during startup or later), unless stop() asked for it.
@@ -374,10 +431,18 @@ export class SmartmetManager {
       if (run !== this.run) return;
       take("out", Buffer.alloc(0), true);
       take("err", Buffer.alloc(0), true);
-      const reason =
+      const reason = withHint(
         spawnError !== undefined
           ? sanitize(spawnError.message)
-          : (this.current.reason ?? (child.signalCode !== null ? `killed by ${child.signalCode}` : undefined));
+          : (this.current.reason ??
+              this.errors.find((l) => DB_ERROR.test(l)) ??
+              this.errors[0] ??
+              (child.signalCode !== null
+                ? `killed by ${child.signalCode}`
+                : ready
+                  ? undefined
+                  : `exited with code ${child.exitCode} before it was ready`)),
+      );
       this.set({ ...base, state: "exited", exitCode: child.exitCode, ...(reason !== undefined ? { reason } : {}) });
     });
 
@@ -391,7 +456,10 @@ export class SmartmetManager {
         const r = await fetch(readyUrl, { signal: AbortSignal.timeout(5000) });
         await r.body?.cancel();
         if (r.status === 200 || !roots.includes("wms")) {
-          if (run === this.run && !gone) this.set({ ...base, state: "ready" });
+          if (run === this.run && !gone) {
+            ready = true;
+            this.set({ ...base, state: "ready" });
+          }
           return;
         }
       } catch {
@@ -409,4 +477,9 @@ export class SmartmetManager {
     // Exited during startup (its report runs first: registered before this wait), or stopped.
     await exited;
   }
+}
+
+/** The reason with the database hint when it is about the database. */
+function withHint(reason: string | undefined): string | undefined {
+  return reason !== undefined && DB_ERROR.test(reason) ? `${reason}. ${DB_HINT}` : reason;
 }

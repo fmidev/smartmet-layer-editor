@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SmartmetStatusDto } from "../src/dto.js";
-import { childEnv, findSmartmetd, generateConfig, SmartmetManager, type ManagerOptions } from "../src/smartmetd.js";
+import { allInterfacesNote, childEnv, DB_HINT, findSmartmetd, generateConfig, SmartmetManager, type ManagerOptions } from "../src/smartmetd.js";
 import { writeFakeSmartmetd } from "./fake-smartmetd.js";
 import { writeFixture } from "./fixture.js";
 
@@ -414,5 +414,120 @@ describe("start is idempotent", () => {
     expect(m.status().state).toBe("ready");
     expect(m.status().pid).not.toBe(pid);
     expect(fs.existsSync(dir)).toBe(false);
+  });
+});
+
+describe("fix round 1", () => {
+  it("a database error early in a long output is the reason, with the hint", async () => {
+    const fx = fixture();
+    const m = managed(fx.conf, "dberror");
+    await m.start();
+    const s = m.status();
+    expect(s).toMatchObject({ state: "exited", exitCode: 0 });
+    const line = "Failed to open PostgreSQL connection to smartmet-test:5444/avi after 2 attempts: Connection error";
+    expect(s.reason).toBe(`${line}. ${DB_HINT}`);
+    expect(s.errors).toEqual([line, "EXCEPTION Operation failed"]);
+    expect(s.log).toHaveLength(40);
+    expect(s.log).not.toContain(line);
+    expect(s.log!.join("\n")).not.toContain("\x1b");
+  });
+
+  it("a clean exit before readiness is exited with a reason", async () => {
+    const fx = fixture();
+    const m = managed(fx.conf, "exit");
+    await m.start();
+    expect(m.status().reason).toBe("Error: cannot read <checkout>/dali/customers");
+  });
+
+  it("long lines are cut; the checkout path is redacted only as a whole path", async () => {
+    const fx = fixture();
+    const m = managed(fx.conf, "longline");
+    await m.start();
+    const s = m.status();
+    expect(s.exitCode).toBe(4);
+    expect(s.log!.filter((l) => l.startsWith("xxx")).map((l) => l.length)).toEqual([8192, 8192, 20000 - 2 * 8192]);
+    expect(s.reason).toBe(`Error: after a long line in <checkout>/dali/x ${fx.conf}-sibling`);
+  });
+
+  it("managed status carries the all-interfaces note", async () => {
+    const fx = fixture();
+    const m = managed(fx.conf, "ready");
+    await m.start();
+    const s = m.status();
+    expect(s.note).toBe(allInterfacesNote(Number(new URL(s.url!).port)));
+    expect(s.note).toMatch(/all network interfaces/);
+  });
+
+  it("a path containing $( is refused", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-shell-"));
+    fixtures.push({ cleanup: () => fs.rmSync(tmp, { recursive: true, force: true }) });
+    const conf = path.join(tmp, "co$(touch x)");
+    fs.mkdirSync(path.join(conf, "wms"), { recursive: true });
+    const m = managed(conf, "ready");
+    await m.start();
+    expect(m.status()).toMatchObject({ mode: "off", state: "off" });
+    expect(m.status().reason).toContain("contains '$(' which smartmetd would expand");
+    const engines = path.join(tmp, "e$(x)");
+    fs.mkdirSync(engines);
+    const fx = fixture();
+    const m2 = managed(fx.conf, "ready", {}, engines);
+    await m2.start();
+    expect(m2.status().reason).toContain("contains '$('");
+    const m3 = managed(fx.conf, "ready", { templates: engines });
+    await m3.start();
+    expect(m3.status().reason).toContain("contains '$('");
+    const dir = path.join(tmp, "gen");
+    fs.mkdirSync(dir);
+    expect(() => generateConfig({ conf, dir })).toThrow(/\$\(/);
+  });
+
+  it("unknown template tokens are refused before substitution", () => {
+    const fx = fixture();
+    const templates = fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-tpl-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-gen-"));
+    fixtures.push({ cleanup: () => (fs.rmSync(templates, { recursive: true, force: true }), fs.rmSync(dir, { recursive: true, force: true })) });
+    // A checkout path that looks like a token is substituted, not mistaken for one.
+    fs.cpSync(path.join(import.meta.dirname, "../smartmetd"), templates, { recursive: true });
+    const conf = path.join(dir, "@NOPE@");
+    fs.mkdirSync(path.join(conf, "wms"), { recursive: true });
+    const out = path.join(dir, "out");
+    fs.mkdirSync(out);
+    expect(() => generateConfig({ conf, dir: out, templates })).not.toThrow();
+    fs.appendFileSync(path.join(templates, "wms.conf.in"), "x = \"@BOGUS@\";\n");
+    expect(() => generateConfig({ conf: fx.conf, dir: out, templates })).toThrow(/unknown token @BOGUS@/);
+  });
+
+  it("a temporary directory inside the checkout is refused", async () => {
+    const fx = fixture();
+    const inside = path.join(fx.conf, "tmp");
+    fs.mkdirSync(inside);
+    const saved = process.env.TMPDIR;
+    process.env.TMPDIR = inside;
+    try {
+      const m = managed(fx.conf, "ready");
+      await m.start();
+      expect(m.status()).toMatchObject({ mode: "off", state: "off" });
+      expect(m.status().reason).toMatch(/inside the checkout/);
+      expect(fs.readdirSync(inside)).toEqual([]);
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+    }
+  });
+
+  it("two concurrent restarts leave one child", async () => {
+    const fx = fixture();
+    const m = managed(fx.conf, "ready");
+    await m.start();
+    const first = m.status().pid!;
+    const pids: number[] = [];
+    m.onChange((s) => {
+      if (s.state === "starting" && s.pid !== undefined) pids.push(s.pid);
+    });
+    await Promise.all([m.restart(), m.restart()]);
+    expect(m.status().state).toBe("ready");
+    expect(pids).toHaveLength(1);
+    expect(alive(first)).toBe(false);
+    expect(alive(pids[0])).toBe(true);
   });
 });
