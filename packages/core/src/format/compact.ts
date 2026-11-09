@@ -47,12 +47,33 @@ export function formatCompactMapped(
   text: string,
   opts: CompactOptions = {}
 ): { text: string; sourceLines: number[] } {
-  const width = opts.width ?? 100;
-  const indentSize = opts.indent ?? 2;
   const doc = parseJsonDoc(text);
   if (!doc.tree || doc.issues.some((i) => i.code === "json-syntax")) {
     return { text, sourceLines: text.split("\n").map((_, i) => i + 1) };
   }
+  return layout(text, doc.tree, opts);
+}
+
+/**
+ * The number of display lines formatCompact gives each container value of a parsed document
+ * (its jsonc-parser tree), at the value's own nesting level. Containers inside a value printed on
+ * one line are not listed (they share that line). Leading comments of a member are counted in
+ * its parent, as they are printed there.
+ */
+export function compactLineCounts(text: string, tree: Node, opts: CompactOptions = {}): Map<Node, number> {
+  const out = new Map<Node, number>();
+  layout(text, tree, opts, (n, lines) => out.set(n, lines));
+  return out;
+}
+
+function layout(
+  text: string,
+  tree: Node,
+  opts: CompactOptions,
+  onContainer?: (n: Node, lines: number) => void
+): { text: string; sourceLines: number[] } {
+  const width = opts.width ?? 100;
+  const indentSize = opts.indent ?? 2;
   const comments = collectComments(text);
 
   const raw = (n: Node) => text.slice(n.offset, n.offset + n.length);
@@ -88,7 +109,10 @@ export function formatCompactMapped(
     if (n.type !== "object" && n.type !== "array") return [{ text: raw(n), off: n.offset }];
     const ind = " ".repeat(level * indentSize);
     const s = single(n);
-    if (s !== undefined && ind.length + headLen + s.length + tail <= width) return [{ text: s, off: n.offset }];
+    if (s !== undefined && ind.length + headLen + s.length + tail <= width) {
+      onContainer?.(n, 1);
+      return [{ text: s, off: n.offset }];
+    }
 
     const kids = n.children ?? [];
     const open = n.type === "object" ? "{" : "[";
@@ -140,7 +164,14 @@ export function formatCompactMapped(
       });
     });
     for (const c of dangling) lines.push({ text: innerInd + c.text, off: c.start });
-    if (lines.length === 0) return [{ text: open + close, off: n.offset }];
+    if (lines.length === 0) {
+      onContainer?.(n, 1);
+      return [{ text: open + close, off: n.offset }];
+    }
+    // A block comment spanning lines is one Line holding newlines.
+    let count = 2;
+    for (const l of lines) count += countLines(l.text);
+    onContainer?.(n, count);
     return [
       { text: open, off: n.offset },
       ...lines,
@@ -148,7 +179,7 @@ export function formatCompactMapped(
     ];
   }
 
-  const root = doc.tree;
+  const root = tree;
   const rootEnd = root.offset + root.length;
   const out: Line[] = [];
   for (const c of comments) if (c.end <= root.offset) out.push({ text: c.text, off: c.start });
@@ -180,4 +211,10 @@ export function formatCompactMapped(
     l.text.split("\n").forEach((_, k) => sourceLines.push(first + k));
   }
   return { text: out.map((l) => l.text).join("\n"), sourceLines };
+}
+
+function countLines(s: string): number {
+  let n = 1;
+  for (let i = s.indexOf("\n"); i >= 0; i = s.indexOf("\n", i + 1)) n++;
+  return n;
 }

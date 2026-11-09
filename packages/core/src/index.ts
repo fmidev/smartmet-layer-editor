@@ -39,7 +39,7 @@ export { styleModel, type StyleInfo, type StyleOverride } from "./edit/styles-mo
 export { applyCssEdits, parseCssDoc, type CssDoc, type CssEdit, type CssRuleInfo } from "./cssdoc/cssdoc.js";
 
 // Display
-export { formatCompact, formatCompactMapped, type CompactOptions } from "./format/compact.js";
+export { compactLineCounts, formatCompact, formatCompactMapped, type CompactOptions } from "./format/compact.js";
 export { formatResolved, type ResolvedSpan } from "./format/resolved.js";
 export { formatColour, interpolatePalette, parseColour, type Colour } from "./colour/colour.js";
 
@@ -72,6 +72,28 @@ export { buildUsageIndex, type UsageIndex } from "./usage/usage.js";
 
 // Checkout index: usage, search, problem counts
 export { buildCheckoutIndex, type CheckoutIndex, type ProductProblems, type SearchField, type SearchHit } from "./index/checkout-index.js";
+
+// Duplication analysis and suggestions (spec §8.1–8.2)
+export {
+  analyseDuplication,
+  findDuplicateFiles,
+  findRepeatedBlocks,
+  findVariantGroups,
+  rankSavings,
+  readIncludeFiles,
+  readProducts,
+  suggestionsFor,
+  type BlockOccurrence,
+  type DuplicateFileGroup,
+  type DuplicationReport,
+  type IncludeMatch,
+  type IncludeSource,
+  type ProductSource,
+  type RankedSaving,
+  type RepeatedBlock,
+  type Suggestion,
+  type VariantGroup,
+} from "./refactor/duplicates.js";
 
 // Product outline (views and layers of a resolved product)
 export { productOutline, type OutlineNode } from "./outline/outline.js";
