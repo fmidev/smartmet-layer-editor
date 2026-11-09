@@ -54,7 +54,7 @@ describe("layer ops", () => {
     const r = apply(T, deleteLayer(T, [...L, 1]));
     expect(names(r.value)).toEqual(["a", "c", "d"]);
     expect(deleteLayer(INC, [...L, 1])).toMatchObject({ ok: false, code: "not-in-file" });
-    expect(deleteLayer(T, [...L, 7])).toMatchObject({ ok: false, code: "not-in-file" });
+    expect(deleteLayer(T, [...L, 7])).toMatchObject({ ok: false, code: "invalid-target", reason: "No layer at this position" });
   });
   it("moveLayer within array, both directions", () => {
     expect(names(apply(T, moveLayer(T, [...L, 0], L, 3)).value)).toEqual(["b", "c", "a", "d"]);
@@ -87,5 +87,52 @@ describe("layer ops", () => {
     expect(suggestQid({ layer_type: "wms", parameter: "Temperature-C" }, new Set())).toBe("wms_temperaturec");
     expect(suggestQid({ layer_type: "tag" }, new Set())).toBe("tag");
     expect(suggestQid({ layer_type: "tag" }, new Set(["tag", "tag_2"]))).toBe("tag_3");
+  });
+});
+
+describe("layer ops edge cases", () => {
+  const two = `{ "views": [ { "layers": [ { "n": "a" }, { "n": "b" } ] }, { "layers": [ { "n": "x" } ] } ] }`;
+  const V0 = ["views", 0, "layers"];
+  const V1 = ["views", 1, "layers"];
+  it("moves between views and back", () => {
+    const r = apply(two, moveLayer(two, [...V0, 0], V1, 1));
+    expect(names(r.value, V0)).toEqual(["b"]);
+    expect(names(r.value, V1)).toEqual(["x", "a"]);
+    const back = apply(r.text, moveLayer(r.text, [...V1, 1], V0, 0));
+    expect(names(back.value, V0)).toEqual(["a", "b"]);
+    expect(names(back.value, V1)).toEqual(["x"]);
+  });
+  it("moving the sole element leaves a valid []", () => {
+    const r = apply(two, moveLayer(two, [...V1, 0], V0, 2));
+    expect(r.value.views[1].layers).toEqual([]);
+    expect(names(r.value, V0)).toEqual(["a", "b", "x"]);
+    const g = `{ "views": [ { "layers": [ { "n": "g", "layers": [ { "n": "s" } ] }, { "n": "z" } ] } ] }`;
+    const m = apply(g, moveLayer(g, [...V0, 0, "layers", 0], V0, 0));
+    expect(m.value.views[0].layers[1].layers).toEqual([]);
+    expect(names(m.value)).toEqual(["s", "g", "z"]);
+  });
+  it("moves the last element of a nested group", () => {
+    const r = apply(T, moveLayer(T, [...L, 2, "layers", 1], L, 0));
+    expect(names(r.value)).toEqual(["c2", "a", "b", "c", "d"]);
+    expect(names(r.value, [...L, 3, "layers"])).toEqual(["c1"]);
+  });
+  it("deleteLayer of a sole element", () => {
+    const t = `{ "views": [ { "layers": [ { "n": "a" } ] } ] }`;
+    expect(apply(t, deleteLayer(t, [...V0, 0])).value.views[0].layers).toEqual([]);
+  });
+  it("moves out of a nested group to an index after the group", () => {
+    const r = apply(T, moveLayer(T, [...L, 2, "layers", 0], L, 4));
+    expect(names(r.value)).toEqual(["a", "b", "c", "d", "c1"]);
+    expect(names(r.value, [...L, 2, "layers"])).toEqual(["c2"]);
+  });
+  it("duplicate renames all nested qids uniquely", () => {
+    const t = `{ "views": [ { "layers": [ { "qid": "g", "layers": [ { "qid": "g_copy" }, { "qid": "h" } ] } ] } ] }`;
+    const r = apply(t, duplicateLayer(t, [...V0, 0]));
+    const c = r.value.views[0].layers[1];
+    expect(c.qid).toBe("g_copy2");
+    expect(c.layers.map((l: any) => l.qid)).toEqual(["g_copy_copy", "h_copy"]);
+    const all: string[] = [];
+    JSON.stringify(r.value, (k, v) => (k === "qid" ? (all.push(v), v) : v));
+    expect(new Set(all).size).toBe(all.length);
   });
 });

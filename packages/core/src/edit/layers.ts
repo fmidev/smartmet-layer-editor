@@ -12,16 +12,6 @@ const HAS_COMMENTS = "This layer contains comments; move it in the file itself";
 const fail = (reason: string, code?: OpFailCode): OpResult => (code ? { ok: false, reason, code } : { ok: false, reason });
 const isObj = (v: unknown): v is { [k: string]: JsonValue } => typeof v === "object" && v !== null && !Array.isArray(v);
 
-function valueAt(root: JsonValue | undefined, path: JsonPath): JsonValue | undefined {
-  let cur: unknown = root;
-  for (const s of path) {
-    if (typeof s === "number") cur = Array.isArray(cur) ? cur[s] : undefined;
-    else cur = isObj(cur) ? cur[s] : undefined;
-    if (cur === undefined) return undefined;
-  }
-  return cur as JsonValue | undefined;
-}
-
 function parse(text: string): JsonDoc | OpResult {
   const doc = parseJsonDoc(text);
   if (doc.issues.some((i) => i.code === "json-syntax") || doc.value === undefined) return fail("syntax error in file");
@@ -48,24 +38,37 @@ function collectQids(v: JsonValue | undefined, out: Set<string>): Set<string> {
   return out;
 }
 
-/** The layer object at path, or a refusal (not-in-file when the path is absent or an include string). */
+type Probe = { kind: "found"; value: JsonValue } | { kind: "include" } | { kind: "absent" };
+
+/** Walk path; "include" when it ends at or passes through a string (a json: include), "absent" when missing. */
+function probe(root: JsonValue | undefined, path: JsonPath): Probe {
+  let cur: unknown = root;
+  for (const s of path) {
+    if (typeof cur === "string") return { kind: "include" };
+    if (typeof s === "number") cur = Array.isArray(cur) ? cur[s] : undefined;
+    else cur = isObj(cur) ? cur[s] : undefined;
+    if (cur === undefined) return { kind: "absent" };
+  }
+  return typeof cur === "string" ? { kind: "include" } : { kind: "found", value: cur as JsonValue };
+}
+
+/** The layer object at path, or a refusal (not-in-file only when the path goes through a json: include). */
 function layerAt(doc: JsonDoc, path: JsonPath): { value: JsonValue; arr: JsonPath; index: number } | OpResult {
   const last = path[path.length - 1];
   if (typeof last !== "number") return fail("Not a layer path", "invalid-target");
-  const arr = path.slice(0, -1);
-  const v = valueAt(doc.value, path);
-  if (v === undefined || typeof v === "string") return fail(NOT_IN_FILE, "not-in-file");
-  const parent = valueAt(doc.value, arr);
-  if (!Array.isArray(parent)) return fail(NOT_IN_FILE, "not-in-file");
-  return { value: v, arr, index: last };
+  const p = probe(doc.value, path);
+  if (p.kind === "include") return fail(NOT_IN_FILE, "not-in-file");
+  if (p.kind === "absent") return fail("No layer at this position", "invalid-target");
+  return { value: p.value, arr: path.slice(0, -1), index: last };
 }
 const isLayerFail = (x: object): x is OpResult => "ok" in x;
 
 function arrayAt(doc: JsonDoc, path: JsonPath): JsonValue[] | OpResult {
-  const v = valueAt(doc.value, path);
-  if (v === undefined || typeof v === "string") return fail(NOT_IN_FILE, "not-in-file");
-  if (!Array.isArray(v)) return fail("Target is not a layers array", "invalid-target");
-  return v;
+  const p = probe(doc.value, path);
+  if (p.kind === "include") return fail(NOT_IN_FILE, "not-in-file");
+  if (p.kind === "absent") return fail("No layers array at this position", "invalid-target");
+  if (!Array.isArray(p.value)) return fail("Target is not a layers array", "invalid-target");
+  return p.value;
 }
 
 /** Insert a layer into the layers array at parent, at index (0..length). */
