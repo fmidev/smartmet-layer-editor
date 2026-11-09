@@ -20,7 +20,8 @@ export function editRoute(product: string, s: SourceRef | undefined): string {
 const compact = (v: unknown) => { const s = JSON.stringify(v) ?? ""; return s.length > MAX ? `${s.slice(0, MAX)}…` : s; };
 const at = (s: SourceRef | undefined) => s ? `${s.file}${s.line !== undefined ? `:${s.line}` : ""}` : "";
 
-export function StylesView({ product, change }: { product: string; change: Change }) {
+/** onPreview: shows the style in the preview column; previewed: the style it shows. */
+export function StylesView({ product, change, previewed, onPreview }: { product: string; change: Change; previewed?: string; onPreview?: (style: string) => void }) {
   const [dto, setDto] = useState<StylesDto>();
   const [problem, setProblem] = useState<string>();
   useEffect(() => {
@@ -35,7 +36,9 @@ export function StylesView({ product, change }: { product: string; change: Chang
     <div className="styles-view">
       {dto.styles.map((st, si) => (
         <section key={si} className="style">
-          <h3>Style {st.name || <em>(no name)</em>}{typeof st.title === "string" ? <span className="note"> — {st.title}</span> : null}</h3>
+          <h3>Style {st.name || <em>(no name)</em>}{typeof st.title === "string" ? <span className="note"> — {st.title}</span> : null}
+            {onPreview && st.name !== "" && <> <button aria-pressed={previewed === st.name} aria-label={`Preview style ${st.name}`}
+              onClick={() => onPreview(previewed === st.name ? "" : st.name)}>{previewed === st.name ? "Previewed" : "Preview"}</button></>}</h3>
           <table className="overrides">
             <thead><tr><th>qid / tag</th><th>override</th><th>base layer</th><th /></tr></thead>
             <tbody>{st.overrides.map((o, i) => (

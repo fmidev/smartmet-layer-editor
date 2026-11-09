@@ -13,11 +13,13 @@ vi.mock("../src/api", async (orig) => ({
   getJson: (p: string, q?: Record<string, string>) => getJson(p, q),
   getBlob: (p: string, q?: Record<string, string>) => getBlob(p, q),
   post: (p: string, b: unknown) => postMock(p, b),
+  fetchStyles: (p: string) => apiMock("/api/styles", { product: p }),
 }));
 const { PreviewPanel } = await import("../src/components/PreviewPanel");
 const { ServerStatus } = await import("../src/components/ServerStatus");
 const { ProductView } = await import("../src/components/ProductView");
 const { PreviewHost } = await import("../src/components/PreviewPanel");
+const { saveBatch } = await import("../src/edit/session");
 
 const P = "wms/customers/fmi/products/a.json";
 const T1 = "2008-08-05T12:00:00Z", T2 = "2008-08-05T15:00:00Z";
@@ -25,17 +27,20 @@ const listed: PreviewOptionsDto = { listed: true, times: [T1, T2], defaultTime: 
 const ok = <T,>(value: T): Fetched<T> => ({ ok: true, value });
 const blob = () => ok(new Blob(["x"], { type: "image/png" }));
 
+// jsdom has no object URLs: define them so they can be spied on.
+for (const k of ["createObjectURL", "revokeObjectURL"] as const) {
+  if (!(k in URL)) Object.defineProperty(URL, k, { value: () => undefined, writable: true, configurable: true });
+}
 let urls = 0;
+const created: string[] = [];
 const revoked: string[] = [];
 beforeEach(() => {
-  urls = 0; revoked.length = 0;
+  urls = 0; created.length = 0; revoked.length = 0;
   getJson.mockReset(); getBlob.mockReset(); postMock.mockReset(); apiMock.mockReset();
-  vi.stubGlobal("URL", Object.assign(URL, {
-    createObjectURL: () => `blob:${++urls}`,
-    revokeObjectURL: (u: string) => { revoked.push(u); },
-  }));
+  vi.spyOn(URL, "createObjectURL").mockImplementation(() => { const u = `blob:${++urls}`; created.push(u); return u; });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation((u: string) => { revoked.push(u); });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const mapCalls = () => getBlob.mock.calls.filter(([p]) => p === "/api/preview/map");
 const mapImg = () => screen.getByRole("img", { name: "Map preview" }).getAttribute("src");
@@ -121,20 +126,20 @@ describe("PreviewPanel", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const route = { view: "product" as const, file: P };
-    const view = render(<PreviewHost.Provider value={host}><ProductView route={route} change={{ seq: 0 }} /></PreviewHost.Provider>);
+    const view = render(<PreviewHost.Provider value={{ host, visible: true }}><ProductView route={route} change={{ seq: 0 }} /></PreviewHost.Provider>);
     await act(async () => {});
     expect(host.querySelector("img")).toBeTruthy();
     expect(mapCalls()).toHaveLength(1);
-    view.rerender(<PreviewHost.Provider value={host}><ProductView route={route} change={{ seq: 1, files: ["dali/other.json"] }} /></PreviewHost.Provider>);
+    view.rerender(<PreviewHost.Provider value={{ host, visible: true }}><ProductView route={route} change={{ seq: 1, files: ["dali/other.json"] }} /></PreviewHost.Provider>);
     await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
     expect(mapCalls()).toHaveLength(1);
-    view.rerender(<PreviewHost.Provider value={host}><ProductView route={route} change={{ seq: 2, files: [INC] }} /></PreviewHost.Provider>);
+    view.rerender(<PreviewHost.Provider value={{ host, visible: true }}><ProductView route={route} change={{ seq: 2, files: [INC] }} /></PreviewHost.Provider>);
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(mapCalls()).toHaveLength(2);
-    view.rerender(<PreviewHost.Provider value={host}><ProductView route={route} change={{ seq: 3, files: ["wms/customers/fmi/layers/other.css"] }} /></PreviewHost.Provider>);
+    view.rerender(<PreviewHost.Provider value={{ host, visible: true }}><ProductView route={route} change={{ seq: 3, files: ["wms/customers/fmi/layers/other.css"] }} /></PreviewHost.Provider>);
     await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
     expect(mapCalls()).toHaveLength(2);
-    view.rerender(<PreviewHost.Provider value={host}><ProductView route={route} change={{ seq: 4, files: [CSS] }} /></PreviewHost.Provider>);
+    view.rerender(<PreviewHost.Provider value={{ host, visible: true }}><ProductView route={route} change={{ seq: 4, files: [CSS] }} /></PreviewHost.Provider>);
     await act(async () => {}); // the usedBy answer
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(mapCalls()).toHaveLength(3);
@@ -198,6 +203,157 @@ describe("PreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
     await act(async () => {});
     expect(screen.getByText(/identical/)).toBeTruthy();
+  });
+});
+
+describe("PreviewPanel fix round 1", () => {
+  const props = { product: P, root: "wms" as const };
+
+  it("recovers when the server becomes ready", async () => {
+    const starting: SmartmetStatusDto = { mode: "managed", state: "starting" };
+    let up = false;
+    getJson.mockImplementation(async (p) => p !== "/api/preview/options" ? ok({})
+      : up ? ok(listed) : { ok: false, status: 503, body: { error: "no-server", status: starting } });
+    getBlob.mockImplementation(async () => blob());
+    const view = render(<PreviewPanel {...props} refresh={{ seq: 0, slow: false }} server={starting} />);
+    await act(async () => {});
+    expect(screen.getByText("SmartMet Server is starting…")).toBeTruthy();
+    expect(screen.queryByText(/No SmartMet Server/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+    expect(mapCalls()).toHaveLength(0);
+    up = true;
+    view.rerender(<PreviewPanel {...props} refresh={{ seq: 0, slow: false }} server={{ mode: "managed", state: "ready", pid: 7 }} />);
+    await act(async () => {});
+    expect(getJson.mock.calls.filter(([p]) => p === "/api/preview/options")).toHaveLength(2);
+    expect(mapCalls()).toHaveLength(1);
+    expect(mapImg()).toMatch(/^blob:/);
+  });
+
+  it("Reload re-fetches options: a newly listed layer replaces the manual time field", async () => {
+    let opts: PreviewOptionsDto = { listed: false, note: "unlisted", sizeControls: true, stages: [1, 2, 3, 4] };
+    getJson.mockImplementation(async (p) => (p === "/api/preview/options" ? ok(opts) : ok({})));
+    getBlob.mockImplementation(async () => blob());
+    render(<PreviewPanel {...props} refresh={{ seq: 0, slow: false }} />);
+    await act(async () => {});
+    expect(screen.getByLabelText("Time").tagName).toBe("INPUT");
+    opts = listed;
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await act(async () => {});
+    expect(screen.getByLabelText("Time").tagName).toBe("SELECT");
+    expect(mapCalls().at(-1)![1]).toMatchObject({ time: T2 });
+    expect(mapCalls()).toHaveLength(2);
+  });
+
+  it("burst of parameter changes leaks no blob URLs", async () => {
+    getJson.mockImplementation(async () => ok(listed));
+    const pending: ((v: Fetched<Blob>) => void)[] = [];
+    getBlob.mockImplementation((p) => p === "/api/preview/map" ? new Promise((resolve) => pending.push(resolve)) : Promise.resolve(blob()));
+    const view = render(<PreviewPanel {...props} refresh={{ seq: 0, slow: false }} />);
+    await act(async () => {});
+    for (const v of [T1, T2, T1, T2]) fireEvent.change(screen.getByLabelText("Time"), { target: { value: v } });
+    fireEvent.click(screen.getByRole("button", { name: "SVG" }));
+    fireEvent.click(screen.getByRole("button", { name: "PNG" }));
+    await act(async () => {});
+    await act(async () => { pending.forEach((r) => r(blob())); });
+    // only the answers still wanted made URLs; every URL is shown or revoked
+    const live = new Set([mapImg(), screen.getByRole("img", { name: "Legend" }).getAttribute("src")]);
+    expect(created.filter((u) => !live.has(u) && !revoked.includes(u))).toEqual([]);
+    view.unmount();
+    expect(created.filter((u) => !revoked.includes(u))).toEqual([]);
+  });
+
+  it("paused: no requests while hidden; the before image survives", async () => {
+    vi.useFakeTimers();
+    getJson.mockImplementation(async () => ok(listed));
+    getBlob.mockImplementation(async () => blob());
+    const view = render(<PreviewPanel {...props} refresh={{ seq: 0, slow: false }} paused />);
+    await act(async () => {});
+    expect(getJson).not.toHaveBeenCalled();
+    view.rerender(<PreviewPanel {...props} refresh={{ seq: 0, slow: false }} />);
+    await act(async () => {});
+    const first = mapImg();
+    view.rerender(<PreviewPanel {...props} refresh={{ seq: 1, slow: false }} paused />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(mapCalls()).toHaveLength(1);
+    view.rerender(<PreviewPanel {...props} refresh={{ seq: 1, slow: false }} />);
+    await act(async () => {});
+    expect(mapCalls()).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Before" }));
+    expect(mapImg()).toBe(first);
+  });
+
+  it("before/after caption says when the settings differ", async () => {
+    await panel();
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: T1 } });
+    await act(async () => {});
+    const caption = document.querySelector(".preview-caption")!.textContent!;
+    expect(caption).toContain(`After: time ${T1}, style (server default), PNG`);
+    expect(caption).toContain(`different settings (before: time ${T2}, style (server default), PNG)`);
+  });
+
+  it("cnf diff leaves out the margins the server added", async () => {
+    const cnf: PreviewCnfDto = { server: { a: 1, xmargin: 5, ymargin: 5, b: 2 }, core: { a: 1, b: 3 }, equal: false, stage: 4, stages: [1, 2, 3, 4],
+      differences: [{ path: ["b"], server: 2, core: 3 }], notes: ["xmargin and ymargin added from the WMS default margin are left out of the comparison."] };
+    getJson.mockImplementation(async (p) => (p === "/api/preview/options" ? ok(listed) : ok(cnf)));
+    getBlob.mockImplementation(async () => blob());
+    render(<PreviewPanel {...props} refresh={{ seq: 0, slow: false }} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("tab", { name: "As the server sees it" }));
+    await act(async () => {});
+    const table = document.querySelector("table.diff")!.textContent!;
+    expect(table).toContain('"b": 2');
+    expect(table).not.toContain("xmargin");
+  });
+
+  describe("product view", () => {
+    const INC = "wms/customers/fmi/layers/inc.json";
+    const dto: ProductDto = {
+      product: { file: P, name: "a", root: "wms", customer: "fmi" }, raw: { text: '{"styles":[]}', sourceLines: [1] }, text: '{"styles":[]}', hash: "h", qids: [], ids: [], hasVariants: false,
+      layers: [{ index: 0, outline: [{ kind: "layer", path: [], source: { file: INC, line: 1, via: "include" }, inFile: false, children: [] }], resolved: { text: "{}", spans: [] } }],
+      issues: [],
+    };
+    const host = () => { const h = document.createElement("div"); document.body.appendChild(h); return h; };
+    const route = { view: "product" as const, file: P };
+
+    it("refresh from the save result and after a reconnect", async () => {
+      vi.useFakeTimers();
+      apiMock.mockImplementation(async (path: string) => (path === "/api/history" ? {} : dto));
+      getJson.mockImplementation(async () => ok(listed));
+      getBlob.mockImplementation(async () => blob());
+      postMock.mockResolvedValue({ status: 200, body: { files: [{ file: INC, hash: "x" }], undoId: "u" } });
+      const h = host();
+      const view = render(<PreviewHost.Provider value={{ host: h, visible: true }}><ProductView route={route} change={{ seq: 0 }} /></PreviewHost.Provider>);
+      await act(async () => {});
+      expect(mapCalls()).toHaveLength(1);
+      await act(async () => { await saveBatch({ edits: [] }); });
+      // the "changed" event follows within the debounce: still one render
+      view.rerender(<PreviewHost.Provider value={{ host: h, visible: true }}><ProductView route={route} change={{ seq: 1, files: [INC] }} /></PreviewHost.Provider>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(mapCalls()).toHaveLength(2);
+      // an index event (no files) does not refresh; a reconnect does
+      view.rerender(<PreviewHost.Provider value={{ host: h, visible: true }}><ProductView route={route} change={{ seq: 2 }} /></PreviewHost.Provider>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(mapCalls()).toHaveLength(2);
+      view.rerender(<PreviewHost.Provider value={{ host: h, visible: true }}><ProductView route={route} change={{ seq: 3, reconnect: true }} /></PreviewHost.Provider>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(mapCalls()).toHaveLength(3);
+      h.remove();
+    });
+
+    it("the Styles view selects the previewed style", async () => {
+      apiMock.mockImplementation(async (path: string) => path === "/api/styles"
+        ? { styles: [{ name: "dark", overrides: [] }] } : dto);
+      getJson.mockImplementation(async () => ok({ ...listed, styles: [{ name: "dark" }] }));
+      getBlob.mockImplementation(async () => blob());
+      const h = host();
+      render(<PreviewHost.Provider value={{ host: h, visible: true }}><ProductView route={{ ...route, mode: "styles" }} change={{ seq: 0 }} /></PreviewHost.Provider>);
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: "Preview style dark" }));
+      await act(async () => {});
+      expect(mapCalls().at(-1)![1]).toMatchObject({ style: "dark" });
+      expect((screen.getByLabelText("Style") as HTMLSelectElement).value).toBe("dark");
+      h.remove();
+    });
   });
 });
 

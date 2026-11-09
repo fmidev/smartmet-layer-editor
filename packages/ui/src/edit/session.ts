@@ -174,7 +174,7 @@ export const scaleOp = (req: ScaleOpRequest): Promise<SaveOutcome> => postEdit("
 async function postEdit(path: string, req: unknown): Promise<SaveOutcome> {
   try {
     const r = await post<unknown>(path, req);
-    if (r.status === 200) { historyChanged(); return { kind: "saved", response: r.body as EditResponse }; }
+    if (r.status === 200) { historyChanged(); saved(r.body as EditResponse); return { kind: "saved", response: r.body as EditResponse }; }
     if (r.status === 409 && (r.body as { error?: string } | undefined)?.error === "conflict") return { kind: "conflict", conflict: r.body as ConflictDto };
     if (r.status === 422) return { kind: "refused", reason: (r.body as RefusedDto).reason };
     if (r.status === 500) {
@@ -199,7 +199,7 @@ const HISTORY_ERRORS: Record<HistoryErrorDto["error"], string> = {
 export async function undoRedo(which: "undo" | "redo", id?: string): Promise<HistoryOutcome> {
   try {
     const r = await post<unknown>(`/api/${which}`, id === undefined ? {} : { id });
-    if (r.status === 200) { historyChanged(); return { ok: true, response: r.body as EditResponse }; }
+    if (r.status === 200) { historyChanged(); saved(r.body as EditResponse); return { ok: true, response: r.body as EditResponse }; }
     const b = r.body as { error?: string; file?: string } | undefined;
     if (b?.error === "conflict") return { ok: false, message: `Cannot ${which}: ${b.file} changed since` };
     if (b?.error && b.error in HISTORY_ERRORS) return { ok: false, message: HISTORY_ERRORS[b.error as HistoryErrorDto["error"]] };
@@ -216,6 +216,17 @@ export function onHistoryChanged(fn: () => void): () => void {
   return () => { historyListeners.delete(fn); };
 }
 const historyChanged = () => historyListeners.forEach((fn) => fn());
+
+const saveListeners = new Set<(files: string[]) => void>();
+/** Called with the written files after each own write, undo or redo (before the "changed" event). */
+export function onSaved(fn: (files: string[]) => void): () => void {
+  saveListeners.add(fn);
+  return () => { saveListeners.delete(fn); };
+}
+const saved = (r: EditResponse) => {
+  const files = Array.isArray(r?.files) ? r.files.map((f) => f.file) : [];
+  if (files.length > 0) saveListeners.forEach((fn) => fn(files));
+};
 
 export const fetchHistory = (): Promise<HistoryDto> => api<HistoryDto>("/api/history");
 

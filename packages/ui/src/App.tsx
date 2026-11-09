@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { HistoryDto, StatusDto, TreeDto } from "@smartmet-layer-editor/server/dto";
 import { api, events, type Connection } from "./api";
 import { ConfirmDialog } from "./components/ConfirmDialog";
@@ -130,7 +130,7 @@ export function App() {
     }, (c) => {
       setConnection(c);
       if (c !== "open") wasDown.current = true;
-      else if (wasDown.current) { wasDown.current = false; loadStatus(); loadTree(); setChange((c) => ({ seq: c.seq + 1 })); } // events may have been missed
+      else if (wasDown.current) { wasDown.current = false; loadStatus(); loadTree(); setChange((c) => ({ seq: c.seq + 1, reconnect: true })); } // events may have been missed
     });
   }, [loadTree, loadStatus, loadHistory]);
 
@@ -146,6 +146,7 @@ export function App() {
   const onPreviewDrag = (e: React.PointerEvent) => {
     if (previewDragging.current) setPreviewWidth(Math.max(200, Math.min(window.innerWidth - e.clientX, window.innerWidth - width - 200)));
   };
+  const slot = useMemo(() => ({ host: previewHost, visible: previewOpen, ...(status?.smartmet ? { server: status.smartmet } : {}) }), [previewHost, previewOpen, status?.smartmet]);
   const columns = previewOpen ? `${width}px 5px 1fr 5px ${previewWidth}px` : `${width}px 5px 1fr 28px`;
 
   return (
@@ -158,27 +159,22 @@ export function App() {
         <div className="splitter" role="separator" onPointerDown={startDrag} onPointerMove={onDrag}
           onPointerUp={() => { dragging.current = false; }} />
         <main className="centre">
-          <PreviewHost.Provider value={previewOpen ? previewHost : null}>
+          <PreviewHost.Provider value={slot}>
             {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} status={status} change={change} origin={origin} />}
           </PreviewHost.Provider>
         </main>
-        {previewOpen ? (
-          <>
-            <div className="splitter" role="separator" onPointerDown={startPreviewDrag} onPointerMove={onPreviewDrag}
-              onPointerUp={() => { previewDragging.current = false; }} />
-            <aside className="right" aria-label="Preview">
-              <div className="right-head">
-                <span>Preview</span>
-                <button title="Hide the preview" aria-label="Hide the preview" onClick={() => setPreviewOpen(false)}>»</button>
-              </div>
-              <div className="preview-host" ref={setPreviewHost} />
-            </aside>
-          </>
-        ) : (
-          <aside className="right collapsed">
-            <button title="Show the preview" aria-label="Show the preview" onClick={() => setPreviewOpen(true)}>«</button>
-          </aside>
-        )}
+        {previewOpen && <div className="splitter" role="separator" onPointerDown={startPreviewDrag} onPointerMove={onPreviewDrag}
+          onPointerUp={() => { previewDragging.current = false; }} />}
+        {/* The column stays mounted when collapsed: the panel keeps its before image and pauses. */}
+        <aside className={previewOpen ? "right" : "right collapsed"} aria-label="Preview">
+          {previewOpen ? (
+            <div className="right-head">
+              <span>Preview</span>
+              <button title="Hide the preview" aria-label="Hide the preview" onClick={() => setPreviewOpen(false)}>»</button>
+            </div>
+          ) : <button title="Show the preview" aria-label="Show the preview" onClick={() => setPreviewOpen(true)}>«</button>}
+          <div className="preview-host" ref={setPreviewHost} hidden={!previewOpen} />
+        </aside>
       </div>
       <StatusBar status={status} connection={connection}
         undo={{ history, busy: historyBusy, message: historyMessage, onUndo: () => runHistory("undo"), onRedo: () => runHistory("redo") }} />

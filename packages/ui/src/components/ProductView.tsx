@@ -6,6 +6,7 @@ import { api, ApiError } from "../api";
 import { formatRoute, type ProductMode, type Route } from "../route";
 import { touchesBaseLayers, variantOnlyEdits } from "../edit/variant-scope";
 import { useEdit, type EditTarget } from "../edit/useEdit";
+import { onSaved } from "../edit/session";
 import { CodeView, type Mark } from "./CodeView";
 import { IssueList } from "./IssueList";
 import { LayerActions, layersArrayAt, nodeLabel, type MoveTarget, type Notice } from "./LayerActions";
@@ -16,7 +17,7 @@ import { ScopeDialog } from "./ScopeDialog";
 import { StylesView } from "./StylesView";
 import { VariantsTable } from "./VariantsTable";
 
-export interface Change { seq: number; /** absent: anything may have changed (reconnect) */ files?: string[] }
+export interface Change { seq: number; /** absent: anything may have changed */ files?: string[]; /** after an SSE reconnect: events may have been missed */ reconnect?: true }
 type ProductRoute = Extract<Route, { view: "product" }>;
 
 function sourceFiles(d: ProductDto): Set<string> {
@@ -56,8 +57,9 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const [notice, setNotice] = useState<Notice>();
   const [scaleNode, setScaleNode] = useState<OutlineDto>(); // the layer whose colour scale is open
   const [scopeAsk, setScopeAsk] = useState<{ edits: JsonEdit[]; resolve: (e: JsonEdit[] | undefined) => void }>();
-  const previewHost = useContext(PreviewHost);
+  const slot = useContext(PreviewHost);
   const [refresh, setRefresh] = useState<PreviewRefresh>({ seq: 0, slow: false });
+  const [previewStyle, setPreviewStyle] = useState("");
   const rootRef = useRef<string | undefined>(undefined);
 
   const load = (): Promise<void> => {
@@ -83,7 +85,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
 
   useEffect(() => { // new file: start clean
     loadedFor.current = file;
-    setDto(undefined); setProblem(undefined); setScrollTo(undefined); setNotice(undefined); setScaleNode(undefined);
+    setDto(undefined); setProblem(undefined); setScrollTo(undefined); setNotice(undefined); setScaleNode(undefined); setPreviewStyle("");
     shown.current = new Set([file]);
     load();
     return () => { seq.current++; };
@@ -95,7 +97,13 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     lastSeq.current = change.seq;
     if (!change.files || change.files.some((f) => shown.current.has(f))) load();
     if (change.files) previewAfter(change.files);
+    else if (change.reconnect) setRefresh((r) => ({ seq: r.seq + 1, slow: false }));
   }, [change]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Own saves refresh the preview at once from the save result; the "changed" event that follows
+  // within the 1 s debounce adds no second render.
+  const previewAfterRef = useRef<(files: string[]) => void>(() => {});
+  useEffect(() => onSaved((files) => previewAfterRef.current(files)), []);
 
   // The preview re-renders after a save of the product or of a file it uses: its JSON sources, or a
   // CSS file it uses (asked from the file's usedBy, since the product's CSS files are not listed here).
@@ -111,6 +119,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     void Promise.all(css.map((f) => api<FileDto>("/api/file", { file: f }).then((d) => d.usedBy?.some((u) => u.file === forFile) ?? false, () => false)))
       .then((used) => { if (used.some(Boolean) && loadedFor.current === forFile) bump(true); });
   };
+  previewAfterRef.current = previewAfter;
 
   const layerIndex = dto ? Math.max(0, Math.min(route.layer ?? 0, dto.layers.length - 1)) : 0;
   const layer = dto?.layers[layerIndex];
@@ -208,7 +217,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     ...(scaleNode.qid !== undefined ? { layerQid: scaleNode.qid } : {}), ...(scaleNode.inFile ? { layerPath: scaleNode.path } : {}),
   } : undefined;
   const pane = () => {
-    if (mode === "styles") return <StylesView product={file} change={change} />;
+    if (mode === "styles") return <StylesView product={file} change={change} previewed={previewStyle} {...(slot.host ? { onPreview: setPreviewStyle } : {})} />;
     if (mode === "variants") return dto.text === undefined || !dto.hash ? <p className="note">The product file cannot be read.</p> : (
       <VariantsTable productFile={file} text={dto.text} hash={dto.hash} selected={layer?.index} notify={setNotice} onChanged={() => { void reload(); }}
         onSelect={(vi) => { const at = dto.layers.findIndex((l) => l.index === vi); if (at >= 0) go({ ...route, layer: at }); }} />
@@ -221,9 +230,10 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     );
   };
   const previewRoot = p.root === "wms" || p.root === "dali" ? p.root : undefined;
-  const preview = previewHost && createPortal(previewRoot
-    ? <PreviewPanel key={file} product={file} root={previewRoot} {...(dto.hasVariants && layer?.name ? { variant: layer.name } : {})} refresh={refresh} />
-    : <p className="note">Preview is available for wms and dali products.</p>, previewHost);
+  const preview = slot.host && createPortal(previewRoot
+    ? <PreviewPanel key={file} product={file} root={previewRoot} {...(dto.hasVariants && layer?.name ? { variant: layer.name } : {})} refresh={refresh}
+        paused={!slot.visible} {...(slot.server ? { server: slot.server } : {})} style={previewStyle} onStyle={setPreviewStyle} />
+    : <p className="note">Preview is available for wms and dali products.</p>, slot.host);
   return (
     <div className="product">
       {preview}

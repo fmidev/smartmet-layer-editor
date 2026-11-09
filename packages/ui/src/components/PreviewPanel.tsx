@@ -2,12 +2,17 @@
 // editor's proxy, refreshed after saves, with a before/after toggle and the server-side resolution
 // compared with the editor's ("As the server sees it").
 import { createContext, useEffect, useMemo, useRef, useState } from "react";
-import type { NoServerDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto } from "@smartmet-layer-editor/server/dto";
+import type { JsonValue } from "@smartmet-layer-editor/core";
+import type { NoServerDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, SmartmetStatusDto } from "@smartmet-layer-editor/server/dto";
 import { getBlob, getJson } from "../api";
 import { lineDiff, type DiffRow } from "../edit/session";
 
-/** The element the right-hand preview column renders into; null while the column is collapsed. */
-export const PreviewHost = createContext<HTMLElement | null>(null);
+/**
+ * The right-hand preview column: the element to render into, whether it is shown (a hidden panel stays
+ * mounted, keeping its before image, and sends no requests), and the SmartMet Server's status.
+ */
+export interface PreviewSlot { host: HTMLElement | null; visible: boolean; server?: SmartmetStatusDto }
+export const PreviewHost = createContext<PreviewSlot>({ host: null, visible: false });
 
 /** Bumped (seq) after a save of the product or of a file it uses; slow: CSS or Dali, ~12 s to reach the server. */
 export interface PreviewRefresh { seq: number; slow: boolean }
@@ -48,21 +53,53 @@ function hunks(rows: DiffRow[], context = 3): (DiffRow | null)[] {
 
 const pretty = (v: unknown) => JSON.stringify(v, null, 2) ?? "null";
 
-/** A blob: URL for an image; revoked when no longer shown (see PreviewPanel). */
-interface Shot { url: string; time?: string }
+const isObject = (v: JsonValue): v is { [k: string]: JsonValue } => typeof v === "object" && v !== null && !Array.isArray(v);
 
-export function PreviewPanel({ product, root, variant, refresh }: { product: string; root: "wms" | "dali"; variant?: string; refresh: PreviewRefresh }) {
+/**
+ * The server's side as the server compared it: xmargin and ymargin the WMS plugin adds from its default
+ * margin are left out when the editor's side has none (the server's note says so). Done here, on the
+ * returned value, rather than having the server return its compared copy.
+ */
+export function comparedServer(server: JsonValue, core: JsonValue): JsonValue {
+  if (!isObject(server) || !isObject(core)) return server;
+  const copy = { ...server };
+  for (const k of ["xmargin", "ymargin"]) if (k in copy && !(k in core)) delete copy[k];
+  return copy;
+}
+
+/** A blob: URL for an image and what it shows; revoked when no longer shown (see PreviewPanel). */
+interface Shot { url: string; time?: string; style: string; format: "png" | "svg" }
+
+const describe = (s: Shot) => `time ${s.time ?? "(server default)"}, style ${s.style || "(server default)"}, ${s.format.toUpperCase()}`;
+
+export interface PreviewPanelProps {
+  product: string;
+  root: "wms" | "dali";
+  variant?: string;
+  refresh: PreviewRefresh;
+  /** the SmartMet Server's status: a change (e.g. to ready) re-renders */
+  server?: SmartmetStatusDto;
+  /** hidden: no requests until shown again */
+  paused?: boolean;
+  /** the previewed style ("" the server's default), when the caller holds it (e.g. the Styles view selects it) */
+  style?: string;
+  onStyle?: (style: string) => void;
+}
+
+export function PreviewPanel({ product, root, variant, refresh, server, paused = false, style: styleProp, onStyle }: PreviewPanelProps) {
   const [options, setOptions] = useState<PreviewOptionsDto>();
   const [optionsProblem, setOptionsProblem] = useState<Problem>();
   const [noServer, setNoServer] = useState(false);
-  const [settled, setSettled] = useState(false); // options answered (or failed): the map may load
+  const [round, setRound] = useState(0); // bumped by each options answer: the map and legend (re)load after it
   const [time, setTime] = useState("");
   const [manual, setManual] = useState(""); // the manual time field's text, applied on Enter or blur
   const [elevation, setElevation] = useState("");
-  const [style, setStyle] = useState("");
+  const [ownStyle, setOwnStyle] = useState("");
+  const style = styleProp ?? ownStyle;
+  const setStyle = onStyle ?? setOwnStyle;
   const [format, setFormat] = useState<"png" | "svg">("png");
   const [size, setSize] = useState({ width: "", height: "" });
-  const [tick, setTick] = useState(0); // bumped to re-render after a save
+  const [tick, setTick] = useState(0); // bumped to re-render: Reload, a save, the server's state
   const [slowHint, setSlowHint] = useState(false);
   const [tab, setTab] = useState<"map" | "cnf">("map");
 
@@ -72,8 +109,10 @@ export function PreviewPanel({ product, root, variant, refresh }: { product: str
   const [mapProblem, setMapProblem] = useState<Problem>();
   const [loading, setLoading] = useState(false);
   const [legend, setLegend] = useState<string>();
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
 
-  // Blob URLs: every URL created is revoked once it is neither the current nor the before image.
+  // Blob URLs: every URL created is revoked once it is neither the current, the before nor the legend image.
   const shots = useRef<{ current?: string; before?: string; legend?: string }>({});
   const release = (url: string | undefined) => {
     const s = shots.current;
@@ -87,29 +126,49 @@ export function PreviewPanel({ product, root, variant, refresh }: { product: str
 
   // A new product or variant: a new edit session.
   useEffect(() => {
-    let live = true;
-    setOptions(undefined); setOptionsProblem(undefined); setNoServer(false); setSettled(false);
-    setTime(""); setManual(""); setElevation(""); setStyle(""); setShowBefore(false); setMapProblem(undefined);
+    setOptions(undefined); setOptionsProblem(undefined); setNoServer(false);
+    setTime(""); setManual(""); setElevation(""); setOwnStyle(""); setShowBefore(false); setMapProblem(undefined);
     const s = shots.current;
     const old = [s.current, s.before];
     shots.current = { ...(s.legend ? { legend: s.legend } : {}) };
     old.forEach(release);
     setCurrent(undefined); setBefore(undefined);
+  }, [product, variant]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The server's state changed (e.g. it became ready, or restarted): render again.
+  const serverKey = `${server?.mode}/${server?.state}/${server?.pid ?? ""}`;
+  const lastServer = useRef(serverKey);
+  useEffect(() => {
+    if (serverKey === lastServer.current) return;
+    lastServer.current = serverKey;
+    setTick((n) => n + 1);
+  }, [serverKey]);
+
+  // The options: on open, Reload, every refresh and server change (cheap: the server caches its capabilities
+  // 30 s), so a layer listed meanwhile replaces the manual time field. Nothing while hidden.
+  useEffect(() => {
+    if (paused) return;
+    let live = true;
+    const settle = () => setRound((n) => n + 1);
     getJson<PreviewOptionsDto>("/api/preview/options", { product, ...(variant ? { variant } : {}) }).then((r) => {
       if (!live) return;
       if (r.ok) {
-        setOptions(r.value);
-        const t = r.value.defaultTime ?? r.value.times?.[r.value.times.length - 1];
-        if (t) setTime(t);
-        if (r.value.elevations?.length) setElevation(String(r.value.elevations[0]));
+        const o = r.value;
+        setOptions(o); setOptionsProblem(undefined); setNoServer(false);
+        if (o.times?.length) {
+          const dflt = o.defaultTime ?? o.times[o.times.length - 1];
+          setTime((t) => (t && o.times!.includes(t) ? t : dflt));
+        }
+        if (o.elevations?.length) setElevation((e) => (e && o.elevations!.includes(Number(e)) ? e : String(o.elevations![0])));
+        else setElevation("");
       } else {
         setOptionsProblem(problemOf(r));
-        if (r.status === 503) setNoServer(true);
+        setNoServer(r.status === 503);
       }
-      setSettled(true);
-    }, (e: unknown) => { if (live) { setOptionsProblem({ text: e instanceof Error ? e.message : String(e) }); setSettled(true); } });
+      settle();
+    }, (e: unknown) => { if (live) { setOptionsProblem({ text: e instanceof Error ? e.message : String(e) }); settle(); } });
     return () => { live = false; };
-  }, [product, variant]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [product, variant, tick, paused]);
 
   const params = useMemo(() => {
     const p: Record<string, string> = { product, format };
@@ -124,18 +183,19 @@ export function PreviewPanel({ product, root, variant, refresh }: { product: str
     return p;
   }, [product, variant, style, time, elevation, format, size, options]);
 
-  // The map.
+  // The map: after each options answer, and when a control changes.
   useEffect(() => {
-    if (!settled || noServer) return;
+    if (round === 0 || noServer || pausedRef.current) return; // shown again: the options load, then this
     let live = true;
     setLoading(true);
+    const what = { ...(time ? { time } : {}), style, format };
     getBlob("/api/preview/map", params).then((r) => {
       if (!live) return;
       setLoading(false);
       if (!r.ok) { setMapProblem(problemOf(r)); return; }
       setMapProblem(undefined);
       const url = URL.createObjectURL(r.value);
-      const shot: Shot = { url, ...(time ? { time } : {}) };
+      const shot: Shot = { url, ...what };
       const s = shots.current;
       const old = s.current;
       s.current = url;
@@ -144,12 +204,12 @@ export function PreviewPanel({ product, root, variant, refresh }: { product: str
       setCurrent(shot);
     }, (e: unknown) => { if (live) { setLoading(false); setMapProblem({ text: e instanceof Error ? e.message : String(e) }); } });
     return () => { live = false; };
-  }, [params, settled, noServer, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [params, round, noServer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The legend (WMS only; a 404 means the layer has none).
   const isWms = root === "wms";
   useEffect(() => {
-    if (!settled || noServer || !isWms) return;
+    if (round === 0 || noServer || !isWms || pausedRef.current) return;
     let live = true;
     const q: Record<string, string> = { product, ...(variant ? { variant } : {}), ...(style ? { style } : {}) };
     getBlob("/api/preview/legend", q).then((r) => {
@@ -160,7 +220,7 @@ export function PreviewPanel({ product, root, variant, refresh }: { product: str
       setLegend(shots.current.legend);
     }, () => { /* the map shows the server's trouble */ });
     return () => { live = false; };
-  }, [product, variant, style, settled, noServer, isWms, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [product, variant, style, round, noServer, isWms]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Saves: one refresh 1 s after the last; CSS and Dali files also a second one at 12 s.
   const timers = useRef<{ debounce?: ReturnType<typeof setTimeout>; slow?: ReturnType<typeof setTimeout> }>({});
@@ -182,14 +242,17 @@ export function PreviewPanel({ product, root, variant, refresh }: { product: str
   const applyManual = () => setTime(manual.trim());
   const shown = showBefore && before ? before : current;
   const canCompare = before !== undefined && current !== undefined && before.url !== current.url;
+  const starting = noServer && server?.state === "starting";
+  const differs = canCompare && describe(before) !== describe(current);
 
   return (
     <div className="preview">
       <div className="preview-tabs" role="tablist">
         <button role="tab" aria-selected={tab === "map"} onClick={() => setTab("map")}>Map</button>
         <button role="tab" aria-selected={tab === "cnf"} onClick={() => setTab("cnf")}>As the server sees it</button>
+        <button className="preview-reload" onClick={() => setTick((n) => n + 1)}>Reload</button>
       </div>
-      {optionsProblem && <ProblemText problem={optionsProblem} />}
+      {starting ? <p className="note" role="status">SmartMet Server is starting…</p> : optionsProblem && <ProblemText problem={optionsProblem} />}
       {tab === "map" && !noServer && (
         <>
           <div className="preview-controls">
@@ -207,10 +270,11 @@ export function PreviewPanel({ product, root, variant, refresh }: { product: str
                 {options.elevations.map((v) => <option key={v} value={String(v)}>{v}</option>)}
               </select></label>
             ) : null}
-            {options?.styles?.length ? (
+            {options?.styles?.length || style ? (
               <label>Style <select aria-label="Style" value={style} onChange={(e) => setStyle(e.target.value)}>
                 <option value="">(server default)</option>
-                {options.styles.map((s) => <option key={s.name} value={s.name}>{s.title ? `${s.name}: ${s.title}` : s.name}</option>)}
+                {style && !options?.styles?.some((s) => s.name === style) && <option value={style}>{style}</option>}
+                {options?.styles?.map((s) => <option key={s.name} value={s.name}>{s.title ? `${s.name}: ${s.title}` : s.name}</option>)}
               </select></label>
             ) : null}
             <span className="toggle">
@@ -223,7 +287,6 @@ export function PreviewPanel({ product, root, variant, refresh }: { product: str
               <button aria-pressed={showBefore && canCompare} disabled={!canCompare} title="The first image of this preview session"
                 onClick={() => setShowBefore(true)}>Before</button>
             </span>
-            <button onClick={() => setTick((n) => n + 1)}>Reload</button>
           </div>
           {options?.note && <p className="note">{options.note}</p>}
           {slowHint && <p className="note" role="status">CSS and Dali files reach the server a little later: the map may still show the old version for ~10 s; it refreshes again automatically.</p>}
@@ -233,10 +296,15 @@ export function PreviewPanel({ product, root, variant, refresh }: { product: str
             {shown && <img className="preview-map" alt="Map preview" src={shown.url} />}
             {legend && <img className="preview-legend" alt="Legend" src={legend} />}
           </div>
-          {showBefore && canCompare && <p className="note">Before{before!.time ? ` (time ${before!.time})` : ""}</p>}
+          {canCompare && (
+            <p className="note preview-caption">
+              {showBefore ? "Before" : "After"}: {describe(showBefore ? before : current)}
+              {differs && <><br />Before and after were rendered with different settings (before: {describe(before)}).</>}
+            </p>
+          )}
         </>
       )}
-      {tab === "cnf" && !noServer && <CnfView product={product} variant={variant} stages={options?.stages} tick={tick} />}
+      {tab === "cnf" && !noServer && <CnfView product={product} variant={variant} stages={options?.stages} tick={tick} paused={paused} />}
     </div>
   );
 }
@@ -263,14 +331,14 @@ function SizeControls({ size, onSize }: { size: { width: string; height: string 
 const VARIANT_STAGES = "A layer of a product with variants compares only at stage 4: the server applies the variant at every stage, the editor only on the resolved layer.";
 const STAGE_TITLES: Record<Stage, string> = { 1: "parsed", 2: "query-string references", 3: "includes", 4: "ref: paths" };
 
-function CnfView({ product, variant, stages, tick }: { product: string; variant?: string; stages?: Stage[]; tick: number }) {
+function CnfView({ product, variant, stages, tick, paused }: { product: string; variant?: string; stages?: Stage[]; tick: number; paused: boolean }) {
   const allowed = stages ?? [1, 2, 3, 4];
   const [stage, setStage] = useState<Stage>(4);
-  const [reload, setReload] = useState(0);
   const [cnf, setCnf] = useState<PreviewCnfDto>();
   const [problem, setProblem] = useState<Problem>();
   const at: Stage = allowed.includes(stage) ? stage : 4;
   useEffect(() => {
+    if (paused) return;
     let live = true;
     setProblem(undefined);
     getJson<PreviewCnfDto>("/api/preview/cnf", { product, ...(variant ? { variant } : {}), stage: String(at) }).then((r) => {
@@ -278,8 +346,8 @@ function CnfView({ product, variant, stages, tick }: { product: string; variant?
       if (r.ok) setCnf(r.value); else { setCnf(undefined); setProblem(problemOf(r)); }
     }, (e: unknown) => { if (live) { setCnf(undefined); setProblem({ text: e instanceof Error ? e.message : String(e) }); } });
     return () => { live = false; };
-  }, [product, variant, at, tick, reload]);
-  const rows = useMemo(() => cnf && !cnf.equal ? hunks(lineDiff(pretty(cnf.server), pretty(cnf.core))) : undefined, [cnf]);
+  }, [product, variant, at, tick, paused]);
+  const rows = useMemo(() => cnf && !cnf.equal ? hunks(lineDiff(pretty(comparedServer(cnf.server, cnf.core)), pretty(cnf.core))) : undefined, [cnf]);
   return (
     <div className="cnf">
       <div className="preview-controls">
@@ -290,7 +358,6 @@ function CnfView({ product, variant, stages, tick }: { product: string; variant?
               onClick={() => setStage(s)}>{s}</button>
           ))}
         </span>
-        <button onClick={() => setReload((n) => n + 1)}>Reload</button>
       </div>
       {allowed.length < 4 && <p className="note">{VARIANT_STAGES}</p>}
       {problem && <ProblemText problem={problem} />}
