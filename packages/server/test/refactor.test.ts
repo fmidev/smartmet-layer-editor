@@ -196,6 +196,28 @@ describe("suggestions and report", () => {
     expect(c.events.filter((e) => e.type === "analysis")).toEqual([]);
   });
 
+  it("suggestions peek never starts an analysis", async () => {
+    const c = await setup();
+    await until(async () => (c.state.status().state === "ready" ? true : undefined));
+    const url = `/api/suggestions?product=${encodeURIComponent(A)}&peek=1`;
+    expect((await c.get(url)).body).toEqual({ suggestions: [], indexing: false, unanalysed: true });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(c.events.filter((e) => e.type === "analysis")).toEqual([]);
+    expect(c.state.report.latest()).toBeUndefined();
+    await analysed(c);
+    const fresh = (await c.get(url)).body as SuggestionsDto;
+    expect(fresh.suggestions.length).toBeGreaterThan(0);
+    expect(fresh.unanalysed).toBeUndefined();
+    // after a change: the previous suggestions, stale, and still no new analysis
+    fs.writeFileSync(path.join(c.fx.conf, C), pretty(product("C2", "gfs")));
+    c.state.noteWritten([C]);
+    c.events.length = 0;
+    expect((await c.get(url)).body).toMatchObject({ indexing: false, stale: true });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(c.events.filter((e) => e.type === "analysis")).toEqual([]);
+    expect(c.state.report.pending()).toBe(false);
+  });
+
   it("suggestions of a product carry their refactoring", async () => {
     const c = await setup();
     await analysed(c);

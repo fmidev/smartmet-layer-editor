@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { DuplicatesDto, GitStatusDto, RefactorPreviewDto, RefactorRequest, SuggestionsDto } from "@smartmet-layer-editor/server/dto";
+import type { DuplicatesDto, GitStatusDto, ProductDto, RefactorPreviewDto, RefactorRequest, SuggestionsDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatRoute, parseRoute } from "../src/route";
 
@@ -10,10 +10,11 @@ vi.mock("../src/api", async (orig) => ({
   api: (...a: unknown[]) => apiMock(...a),
   post: (...a: unknown[]) => postMock(...a),
 }));
-const { publishServerEvent } = await import("../src/api");
+const { ApiError, publishServerEvent } = await import("../src/api");
 const { Suggestions } = await import("../src/components/Suggestions");
 const { DuplicatesView } = await import("../src/components/DuplicatesView");
-const { RefactorDialog } = await import("../src/components/RefactorDialog");
+const { CHECK_TIMEOUT_MS, RefactorDialog, RefactorHost } = await import("../src/components/RefactorDialog");
+const { ProductView } = await import("../src/components/ProductView");
 const { GitPanel } = await import("../src/components/GitPanel");
 
 const P = "wms/customers/fmi/products/a.json";
@@ -50,7 +51,8 @@ describe("refactoring UI", () => {
     apiMock.mockResolvedValue(suggestions);
     const view = render(<Suggestions product={P} change={{ seq: 0 }} />);
     await act(async () => {});
-    expect(apiMock).toHaveBeenCalledWith("/api/suggestions", { product: P });
+    // Opening a product only peeks: it never starts an analysis.
+    expect(apiMock).toHaveBeenCalledWith("/api/suggestions", { product: P, peek: "1" });
     expect(screen.getByText(/This block equals inc\.json/)).toBeTruthy();
     expect(screen.getByText(/saves 12 lines/)).toBeTruthy();
     fireEvent.click(button("Dismiss"));
@@ -60,21 +62,100 @@ describe("refactoring UI", () => {
     render(<Suggestions product={P} change={{ seq: 0 }} />);
     await act(async () => {});
     expect(screen.queryByText(/This block equals inc\.json/)).toBeNull();
-    // An analysis event makes it fetch again (still dismissed).
+    // An analysis event makes it peek again (still dismissed).
     const calls = apiMock.mock.calls.length;
     await act(async () => { publishServerEvent({ type: "analysis", what: "report", state: "ready", generation: 2 }); });
     expect(apiMock.mock.calls.length).toBe(calls + 1);
+    expect(apiMock).toHaveBeenLastCalledWith("/api/suggestions", { product: P, peek: "1" });
+  });
+
+  it("a change marks suggestions out of date without fetching", async () => {
+    apiMock.mockResolvedValue(suggestions);
+    const view = render(<Suggestions product={P} change={{ seq: 0 }} />);
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "Check for suggestions" })).toBeNull();
+    const calls = apiMock.mock.calls.length;
+    view.rerender(<Suggestions product={P} change={{ seq: 1, files: [P] }} />);
+    await act(async () => {});
+    expect(apiMock.mock.calls.length).toBe(calls);
+    expect(screen.getAllByText(/may be out of date/).length).toBe(2);
+    // The button asks for an analysis (no peek); while it runs, a note.
+    apiMock.mockResolvedValueOnce({ ...suggestions, indexing: true, updating: true, stale: true });
+    await act(async () => { fireEvent.click(button("Check for suggestions")); });
+    expect(apiMock).toHaveBeenLastCalledWith("/api/suggestions", { product: P });
+    expect(screen.getByText(/Analysing the checkout for suggestions/)).toBeTruthy();
+    await act(async () => { publishServerEvent({ type: "analysis", what: "report", state: "ready", generation: 3 }); });
+    expect(screen.queryAllByText(/may be out of date/)).toEqual([]);
+    cleanup();
+    // Never analysed: the button is offered.
+    apiMock.mockResolvedValue({ suggestions: [], indexing: false, unanalysed: true });
+    render(<Suggestions product={P} change={{ seq: 0 }} />);
+    await act(async () => {});
+    expect(screen.getByText(/has not been analysed/)).toBeTruthy();
+    expect(button("Check for suggestions")).toBeTruthy();
   });
 
   it("suggestion opens the refactoring dialog", async () => {
     apiMock.mockResolvedValue({ ...suggestions, stale: true });
     postMock.mockResolvedValue({ status: 200, body: preview(true) });
-    render(<Suggestions product={P} change={{ seq: 0 }} />);
+    render(<RefactorHost><Suggestions product={P} change={{ seq: 0 }} /></RefactorHost>);
     await act(async () => {});
-    expect(screen.getByText(/may be out of date/)).toBeTruthy();
+    expect(screen.getAllByText(/may be out of date/).length).toBe(2);
     await act(async () => { fireEvent.click(button("Preview…")); });
     expect(postMock).toHaveBeenCalledWith("/api/refactor/preview", useInc);
     expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("dialog survives a merge that deletes the open product", async () => {
+    const N = "wms/customers/fmi/products/a-variants.json";
+    const text = '{\n  "title": "A"\n}';
+    const product: ProductDto = {
+      product: { file: P, name: "a", layerName: "a", root: "wms", customer: "fmi" }, text, hash: "h1",
+      raw: { text, sourceLines: [1, 2, 3] }, qids: [], ids: [], hasVariants: false, issues: [],
+      layers: [{ index: 0, name: "a", resolved: { text, spans: [] }, outline: [] }],
+    };
+    let gone = false;
+    apiMock.mockImplementation((path: string) => path === "/api/suggestions"
+      ? Promise.resolve({ indexing: false, suggestions: [{ kind: "variant-of", message: "a and b differ only in title", savingLines: 20, target: { product: P, group: [P, Q], differing: [["title"]] }, refactor: merge }] })
+      : gone ? Promise.reject(new ApiError("Request failed (404)", 404)) : Promise.resolve(product));
+    window.location.hash = formatRoute({ view: "product", file: P });
+    const view = render(<RefactorHost><ProductView route={{ view: "product", file: P, mode: "resolved" }} change={{ seq: 0 }} /></RefactorHost>);
+    await act(async () => {});
+    postMock.mockResolvedValueOnce({ status: 200, body: { ...preview(true), kind: "merge-variants", title: "Merge 2 products into variants of a-variants.json",
+      diff: [{ file: P, old: text }, { file: Q, old: text }, { file: N, new: "{}" }] } });
+    await act(async () => { fireEvent.click(button("Preview…")); });
+    postMock.mockResolvedValueOnce({ status: 200, body: { files: [{ file: P, hash: "" }, { file: Q, hash: "" }, { file: N, hash: "n" }], undoId: "u9", serverCheck: { status: "pending" } } });
+    await act(async () => { fireEvent.click(button("Apply")); });
+    // The open product was deleted: the view shows the merged product instead.
+    expect(window.location.hash).toBe(formatRoute({ view: "product", file: N }));
+    gone = true;
+    view.rerender(<RefactorHost><ProductView route={{ view: "product", file: P, mode: "resolved" }} change={{ seq: 1, files: [P, Q, N] }} /></RefactorHost>);
+    await act(async () => {});
+    expect(screen.getByText(`Product not found: ${P}`)).toBeTruthy();
+    // …and the dialog is still there, with the server check, Undo and Commit.
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("link", { name: N })).toBeTruthy();
+    await act(async () => {
+      publishServerEvent({ type: "refactor-check", planId: "plan1", ok: false, checked: 2, total: 3, truncated: false, waited: "changed", differences: [{ layer: "fmi:a", what: "title", detail: "A → B" }] });
+    });
+    expect(screen.getByText(/A → B/)).toBeTruthy();
+    expect(button("Undo")).toBeTruthy();
+    expect(button("Commit this refactoring")).toBeTruthy();
+  });
+
+  it("server check that never reports times out", async () => {
+    vi.useFakeTimers();
+    try {
+      postMock.mockResolvedValueOnce({ status: 200, body: preview(true) });
+      render(<RefactorDialog request={useInc} onClose={() => {}} />);
+      await act(async () => {});
+      postMock.mockResolvedValueOnce({ status: 200, body: { files: [{ file: P, hash: "h2" }], undoId: "u7", serverCheck: { status: "pending" } } });
+      await act(async () => { fireEvent.click(button("Apply")); });
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS); });
+      expect(screen.getByText(/server check did not report/)).toBeTruthy();
+      expect(button("Undo")).toBeTruthy();
+    } finally { vi.useRealTimers(); }
   });
 
   it("report sections ranked", async () => {
@@ -96,7 +177,7 @@ describe("refactoring UI", () => {
       ranked: [],
     };
     apiMock.mockResolvedValue(report);
-    render(<DuplicatesView />);
+    render(<RefactorHost><DuplicatesView /></RefactorHost>);
     await act(async () => {});
     const sections = screen.getAllByRole("region");
     expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Duplicate files", "Repeated blocks", "Variant groups"]);
@@ -130,6 +211,8 @@ describe("refactoring UI", () => {
     const calls = apiMock.mock.calls.length;
     await act(async () => { publishServerEvent({ type: "changed", files: [P] }); });
     expect(apiMock.mock.calls.length).toBe(calls + 1);
+    await act(async () => { publishServerEvent({ type: "reconnected" }); });
+    expect(apiMock.mock.calls.length).toBe(calls + 2);
   });
 
   it("dialog shows diff and proof, apply disabled on failure", async () => {

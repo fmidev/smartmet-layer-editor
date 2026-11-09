@@ -8,6 +8,7 @@ import { FileView } from "./components/FileView";
 import { GitBanner, GitPanel } from "./components/GitPanel";
 import { Home } from "./components/Home";
 import { ProblemsView } from "./components/ProblemsView";
+import { RefactorHost } from "./components/RefactorDialog";
 import { Search } from "./components/Search";
 import { StatusBar } from "./components/StatusBar";
 import { ProductView, type Change } from "./components/ProductView";
@@ -139,7 +140,6 @@ export function App() {
     loadHistory();
     loadGit();
     return events((e) => {
-      publishServerEvent(e);
       if (e.type === "index") {
         if (!hasStatus.current) loadStatus();
         else setStatus((s) => s && { ...s, index: { ...s.index, state: e.state, done: e.done, total: e.total, ...(e.builtAt !== undefined ? { builtAt: e.builtAt } : {}) } });
@@ -148,10 +148,11 @@ export function App() {
         setStatus((s) => s && { ...s, smartmet: e.status });
       } else if (e.type === "changed") { loadTree(); loadHistory(); setChange((c) => ({ seq: c.seq + 1, files: e.files })); }
       else if (e.type === "git") applyGit(e.status);
+      publishServerEvent(e); // after App's own handling
     }, (c) => {
       setConnection(c);
       if (c !== "open") wasDown.current = true;
-      else if (wasDown.current) { wasDown.current = false; loadStatus(); loadTree(); loadGit(); setChange((c) => ({ seq: c.seq + 1, reconnect: true })); } // events may have been missed
+      else if (wasDown.current) { wasDown.current = false; loadStatus(); loadTree(); loadGit(); setChange((c) => ({ seq: c.seq + 1, reconnect: true })); publishServerEvent({ type: "reconnected" }); } // events may have been missed
     });
   }, [loadTree, loadStatus, loadHistory, loadGit, applyGit]);
 
@@ -171,6 +172,7 @@ export function App() {
   const columns = previewOpen ? `${width}px 5px 1fr 5px ${previewWidth}px` : `${width}px 5px 1fr 28px`;
 
   return (
+    <RefactorHost>
     <div className="app">
       <div className="panes" style={{ gridTemplateColumns: columns }}>
         <nav className="left">
@@ -207,5 +209,6 @@ export function App() {
         </ConfirmDialog>
       )}
     </div>
+    </RefactorHost>
   );
 }

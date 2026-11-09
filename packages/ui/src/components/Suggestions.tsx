@@ -1,10 +1,12 @@
 // The §8.2 suggestions for one product, as dismissible notes. They are never applied automatically:
 // "Preview…" opens the refactoring dialog. A dismissal lasts for the browser session.
+// Opening a product only peeks at the latest analysis (never starts one); after a change the notes are
+// marked out of date and "Check for suggestions" asks for a new analysis.
 import { useEffect, useRef, useState } from "react";
 import type { SuggestionDto, SuggestionsDto } from "@smartmet-layer-editor/server/dto";
 import { api, onServerEvent } from "../api";
 import type { Change } from "./ProductView";
-import { RefactorDialog } from "./RefactorDialog";
+import { useRefactor } from "./RefactorDialog";
 
 const DISMISSED_KEY = "smartmet-layer-editor.dismissed-suggestions";
 let memoryDismissed: string[] = [];
@@ -29,30 +31,38 @@ const keyOf = (product: string, s: SuggestionDto): string => `${product}\0${JSON
 
 export function Suggestions({ product, change }: { product: string; change: Change }) {
   const [dto, setDto] = useState<SuggestionsDto>();
+  const [changed, setChanged] = useState(false); // a change since the last answer
   const [dismissed, setDismissed] = useState<Set<string>>(readDismissed);
-  const [open, setOpen] = useState<SuggestionDto>();
+  const openRefactor = useRefactor();
   const seq = useRef(0);
 
-  const load = () => {
+  /** peek: the latest analysis as it is; otherwise asks for the current one (the server analyses). */
+  const load = (peek: boolean) => {
     const n = ++seq.current;
-    api<SuggestionsDto>("/api/suggestions", { product }).then((d) => {
-      if (n === seq.current) setDto(d && Array.isArray(d.suggestions) ? d : undefined);
+    api<SuggestionsDto>("/api/suggestions", { product, ...(peek ? { peek: "1" } : {}) }).then((d) => {
+      if (n !== seq.current) return;
+      setDto(d && Array.isArray(d.suggestions) ? d : undefined);
+      setChanged(false);
     }, () => { if (n === seq.current) setDto(undefined); }); // suggestions are optional: no error shown
   };
   const loadRef = useRef(load);
   loadRef.current = load;
 
-  useEffect(() => { setDto(undefined); load(); return () => { seq.current++; }; }, [product]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setDto(undefined); setChanged(false); load(true); return () => { seq.current++; }; }, [product]); // eslint-disable-line react-hooks/exhaustive-deps
   const lastSeq = useRef(change.seq);
   useEffect(() => {
     if (change.seq === lastSeq.current) return;
     lastSeq.current = change.seq;
-    load();
-  }, [change]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => onServerEvent((e) => { if (e.type === "analysis" && e.what === "report") loadRef.current(); }), []);
+    setChanged(true);
+  }, [change]);
+  // A finished analysis (asked for here, by the duplication report or by anyone): peek again.
+  useEffect(() => onServerEvent((e) => { if (e.type === "analysis" && e.what === "report") loadRef.current(true); }), []);
 
   const shown = (dto?.suggestions ?? []).filter((s) => !dismissed.has(keyOf(product, s)));
-  if (shown.length === 0 && !open) return null;
+  const analysing = dto?.indexing === true;
+  const outdated = changed || dto?.stale === true;
+  const offerCheck = dto !== undefined && !analysing && (outdated || dto.unanalysed === true || dto.failed === true);
+  if (shown.length === 0 && !offerCheck && !analysing) return null;
   const dismiss = (s: SuggestionDto) => {
     const next = new Set(readDismissed());
     next.add(keyOf(product, s));
@@ -66,12 +76,18 @@ export function Suggestions({ product, change }: { product: string; change: Chan
         <div key={keyOf(product, s)} className="banner suggestion" role="note">
           <span>{s.message}</span>{" "}
           <span className="note saving">saves {s.savingLines} lines</span>
-          {dto?.stale && <span className="note"> (may be out of date: the checkout is being analysed again)</span>}
-          <button onClick={() => setOpen(s)}>Preview…</button>
+          {outdated && <span className="note"> (may be out of date)</span>}
+          {openRefactor && <button onClick={() => openRefactor({ request: s.refactor })}>Preview…</button>}
           <button onClick={() => dismiss(s)}>Dismiss</button>
         </div>
       ))}
-      {open && <RefactorDialog request={open.refactor} onClose={() => setOpen(undefined)} />}
+      {analysing ? <p className="note suggestions-check" role="status">Analysing the checkout for suggestions…</p>
+        : offerCheck && (
+          <p className="note suggestions-check">
+            {dto.failed ? "The last analysis failed." : dto.unanalysed ? "The checkout has not been analysed for suggestions." : "Suggestions may be out of date."}{" "}
+            <button onClick={() => load(false)}>Check for suggestions</button>
+          </p>
+        )}
     </div>
   );
 }

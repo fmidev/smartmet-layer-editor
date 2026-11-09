@@ -214,17 +214,20 @@ export function registerRefactorApi(
   /**
    * The latest report (asking for the current one in the background) and its flags: indexing while
    * a newer one is being made, updating when an older one is served meanwhile, stale when the one
-   * served is of an earlier state of the checkout, failed when making it failed.
+   * served is of an earlier state of the checkout, failed when making it failed. peek: serve what there
+   * is without asking for a new one (unanalysed when none was ever made).
    */
-  const latestReport = () => {
-    state.report.request();
+  const latestReport = (peek = false) => {
+    if (!peek) state.report.request();
     const latest = state.report.latest();
-    const indexing = state.report.pending() || (latest?.stale !== false && state.status().state === "building");
+    // A peek asks for nothing: only a report already asked for is coming.
+    const indexing = state.report.pending() || (!peek && latest?.stale !== false && state.status().state === "building");
     const flags = {
       indexing,
       ...(indexing && latest !== undefined ? { updating: true as const } : {}),
       ...(latest?.stale === true ? { stale: true as const } : {}),
       ...(state.report.failed() ? { failed: true as const } : {}),
+      ...(latest === undefined && !indexing ? { unanalysed: true as const } : {}),
     };
     return { report: latest?.value, flags };
   };
@@ -244,12 +247,13 @@ export function registerRefactorApi(
   });
 
   app.get("/api/suggestions", async (request, reply): Promise<SuggestionsDto | FastifyReply> => {
-    const { product } = request.query as { product?: unknown };
+    const { product, peek } = request.query as { product?: unknown; peek?: unknown };
     const abs = typeof product === "string" ? toAbs(co, product) : undefined;
     if (typeof product !== "string" || abs === undefined) return reply.code(400).send({ error: "Bad product parameter" });
     if (productRefOf(co, abs) === undefined || !co.fs.isFile(abs)) return reply.code(404).send({ error: "Not found" });
     // Cheap: the latest report's suggestions (stale: true after a change), never waiting for a new one.
-    const { report, flags } = latestReport();
+    // peek=1: never starts an analysis (opening a product is not a reason to analyse the checkout).
+    const { report, flags } = latestReport(peek === "1");
     const suggestions: SuggestionDto[] = [];
     for (const s of report === undefined ? [] : suggestionsFor(report, abs)) {
       if (s.kind === "use-include") {

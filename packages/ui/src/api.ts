@@ -99,12 +99,18 @@ export const getJson = <T>(path: string, params?: Record<string, string>): Promi
 export const getBlob = (path: string, params?: Record<string, string>): Promise<Fetched<Blob>> =>
   getRaw(path, params, (r) => r.blob());
 
-// Server events for components below App: App owns the EventSource and republishes each event here.
-const eventListeners = new Set<(e: EventDto) => void>();
+// Server events for components below App: App owns the EventSource and republishes each event here,
+// and "reconnected" after the stream came back (events may have been missed).
+export type ServerEvent = EventDto | { type: "reconnected" };
+const eventListeners = new Set<(e: ServerEvent) => void>();
 /** Listens to the server events App receives; returns the unsubscribe function. */
-export function onServerEvent(fn: (e: EventDto) => void): () => void {
+export function onServerEvent(fn: (e: ServerEvent) => void): () => void {
   eventListeners.add(fn);
   return () => { eventListeners.delete(fn); };
 }
-/** Called by App for every server event. */
-export const publishServerEvent = (e: EventDto): void => { eventListeners.forEach((fn) => fn(e)); };
+/** Called by App for every server event; a failing listener does not stop the others. */
+export const publishServerEvent = (e: ServerEvent): void => {
+  for (const fn of [...eventListeners]) {
+    try { fn(e); } catch (err) { console.error(err); }
+  }
+};

@@ -1,16 +1,19 @@
 // The refactoring dialog (spec §8.3, §8.4): the full diff and the equivalence proof before anything is
 // written; Apply only when the proof holds; afterwards the SmartMet Server check, Undo when it differs,
 // and a handoff to the git panel to commit this refactoring on its own.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   ConflictDto, ProofDto, RefactorApplyResponse, RefactorCheckEvent, RefactorPreviewDto, RefactorRequest, WriteFailedDto,
 } from "@smartmet-layer-editor/server/dto";
 import { onServerEvent, post } from "../api";
 import { notifyWritten, undoRedo } from "../edit/session";
-import { formatRoute } from "../route";
+import { formatRoute, parseRoute } from "../route";
 import { DiffTable, fileDiffRows, hunks } from "./DiffView";
 
 type Answer = { status: number; body: unknown };
+
+/** The client's limit for the server check's event (the server reports within about 90 s plus reads). */
+export const CHECK_TIMEOUT_MS = 150_000;
 
 /** Retry delays after a 503 "analysis-updating": about a minute in all. */
 const RETRY_DELAYS = [1000, 2000, 4000, 8000, 15000, 15000, 15000];
@@ -57,8 +60,9 @@ function FileDiff({ file, old, now }: { file: string; old?: string; now?: string
   );
 }
 
-function ServerCheck({ response, check }: { response: RefactorApplyResponse; check?: RefactorCheckEvent }) {
+function ServerCheck({ response, check, timedOut }: { response: RefactorApplyResponse; check?: RefactorCheckEvent; timedOut: boolean }) {
   if (response.serverCheck.status === "skipped") return <p className="note">Server check skipped: {response.serverCheck.reason}.</p>;
+  if (!check && timedOut) return <p className="error" role="alert">The server check did not report within {CHECK_TIMEOUT_MS / 1000} s: compare the preview yourself, or undo.</p>;
   if (!check) return <p className="note" role="status">Checking against the SmartMet Server… (this can take up to 90 s)</p>;
   const extra = <>
     {check.truncated && <p className="note">The stage-4 output of {check.checked} of {check.total} affected layers was compared.</p>}
@@ -87,6 +91,8 @@ export function RefactorDialog({ request, note, onClose }: {
   const [problem, setProblem] = useState<string>();
   const [apply, setApply] = useState<ApplyState>({ s: "idle" });
   const [checks, setChecks] = useState<Record<string, RefactorCheckEvent>>({});
+  const [timedOut, setTimedOut] = useState(false);
+  const [moved, setMoved] = useState<{ from: string; to?: string }>();
   const live = useRef(true);
   const seq = useRef(0);
 
@@ -137,6 +143,7 @@ export function RefactorDialog({ request, note, onClose }: {
         const response = r.body as RefactorApplyResponse;
         notifyWritten(response);
         setApply({ s: "applied", response });
+        followOpenProduct(preview);
       } else if (r.status === 409 && b?.error === "conflict") {
         setApply({ s: "failed", message: `${(r.body as ConflictDto).file} changed since the preview; nothing was written.`, again: true });
       } else if (r.status === 409) {
@@ -157,6 +164,16 @@ export function RefactorDialog({ request, note, onClose }: {
     }
   };
 
+  /** The open product deleted by the refactoring (a merge): show the product it went into. */
+  const followOpenProduct = (p: RefactorPreviewDto) => {
+    const r = parseRoute(window.location.hash);
+    if (r.view !== "product" || !p.diff.some((d) => d.file === r.file && d.new === undefined)) return;
+    const created = p.diff.filter((d) => d.old === undefined && d.new !== undefined).map((d) => d.file);
+    const to = created.find((f) => /\/products\//.test(f));
+    setMoved({ from: r.file, ...(to !== undefined ? { to } : {}) });
+    if (to !== undefined) window.location.hash = formatRoute({ view: "product", file: to });
+  };
+
   const doUndo = async (response: RefactorApplyResponse) => {
     setApply({ s: "applied", response, undo: { busy: true } });
     const r = await undoRedo("undo", response.undoId);
@@ -172,7 +189,13 @@ export function RefactorDialog({ request, note, onClose }: {
 
   const applied = apply.s === "applied" ? apply : undefined;
   const check = applied && applied.response.serverCheck.status === "pending" && preview ? checks[preview.planId] : undefined;
-  const offerUndo = applied && !applied.undo?.done && applied.response.undoId !== "" && check !== undefined && !check.ok;
+  const waiting = applied !== undefined && applied.response.serverCheck.status === "pending" && check === undefined;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => setTimedOut(true), CHECK_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [waiting]);
+  const offerUndo = applied && !applied.undo?.done && applied.response.undoId !== "" && ((check !== undefined && !check.ok) || (waiting && timedOut));
   const canApply = preview?.proof.ok === true && apply.s === "idle";
 
   return (
@@ -191,7 +214,9 @@ export function RefactorDialog({ request, note, onClose }: {
           {apply.s === "failed" && <p className="error" role="alert">{apply.message}</p>}
           {applied && <>
             <p role="status">Applied as one undoable change.</p>
-            <ServerCheck response={applied.response} check={check} />
+            {moved && <p className="note">This refactoring deleted the open product <code>{moved.from}</code>{moved.to !== undefined
+              ? <>; it is now a variant of <a href={formatRoute({ view: "product", file: moved.to })}>{moved.to}</a>, shown instead.</> : "."}</p>}
+            <ServerCheck response={applied.response} check={check} timedOut={timedOut} />
             {applied.undo?.done && <p className="note" role="status">Undone: the files are as before the refactoring.</p>}
             {applied.undo?.error && <p className="error" role="alert">{applied.undo.error}</p>}
           </>}
@@ -206,5 +231,27 @@ export function RefactorDialog({ request, note, onClose }: {
         </div>
       </div>
     </div>
+  );
+}
+
+/** What a suggestion or a report item opens: the dialog hosted by RefactorHost. */
+export interface RefactorOpen { request: RefactorRequest; note?: string }
+const RefactorContext = createContext<((r: RefactorOpen) => void) | undefined>(undefined);
+/** Opens the refactoring dialog of the nearest RefactorHost (undefined outside one). */
+export const useRefactor = (): ((r: RefactorOpen) => void) | undefined => useContext(RefactorContext);
+
+/**
+ * Hosts the refactoring dialog above the views (App level), so it outlives the view it was opened from:
+ * an applied merge may delete the open product, and the server check, Undo and Commit must stay.
+ */
+export function RefactorHost({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState<RefactorOpen & { n: number }>();
+  const n = useRef(0);
+  const show = useCallback((r: RefactorOpen) => setOpen({ ...r, n: ++n.current }), []);
+  return (
+    <RefactorContext.Provider value={show}>
+      {children}
+      {open && <RefactorDialog key={open.n} request={open.request} {...(open.note !== undefined ? { note: open.note } : {})} onClose={() => setOpen(undefined)} />}
+    </RefactorContext.Provider>
   );
 }

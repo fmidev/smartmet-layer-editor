@@ -5,7 +5,7 @@ import type { JsonPath } from "@smartmet-layer-editor/core";
 import type { DuplicatesDto, RefactorRequest } from "@smartmet-layer-editor/server/dto";
 import { api, onServerEvent } from "../api";
 import { formatRoute } from "../route";
-import { RefactorDialog } from "./RefactorDialog";
+import { useRefactor } from "./RefactorDialog";
 
 type Block = DuplicatesDto["blocks"][number];
 
@@ -66,7 +66,7 @@ function BlockItem({ block, onRefactor }: { block: Block; onRefactor: (r: Refact
 export function DuplicatesView() {
   const [dto, setDto] = useState<DuplicatesDto>();
   const [problem, setProblem] = useState<string>();
-  const [open, setOpen] = useState<{ request: RefactorRequest; note?: string }>();
+  const openRefactor = useRefactor();
   const seq = useRef(0);
 
   const load = () => {
@@ -79,14 +79,14 @@ export function DuplicatesView() {
   useEffect(() => { load(); return () => { seq.current++; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // A change makes the report stale: asking again starts the new analysis, whose event fetches it again.
   useEffect(() => onServerEvent((e) => {
-    if ((e.type === "analysis" && e.what === "report") || e.type === "changed") loadRef.current();
+    if ((e.type === "analysis" && e.what === "report") || e.type === "changed" || e.type === "reconnected") loadRef.current();
   }), []);
 
   if (problem) return <p className="error" role="alert">{problem}</p>;
   if (!dto) return <p className="note">Loading the duplication report…</p>;
 
   const files = bySaving(dto.files), blocks = bySaving(dto.blocks), variants = bySaving(dto.variants);
-  const refactor = (request: RefactorRequest, note?: string) => setOpen({ request, ...(note ? { note } : {}) });
+  const refactor = (request: RefactorRequest, note?: string) => openRefactor?.({ request, ...(note ? { note } : {}) });
   const state = dto.failed ? "The last analysis failed; see the server log."
     : dto.indexing ? (dto.updating || dto.stale ? "Updating: the results below are from before the latest change." : "Analysing the checkout…")
     : dto.stale ? "The results may be out of date." : undefined;
@@ -144,8 +144,6 @@ export function DuplicatesView() {
         )}
       </section>
 
-      {open && <RefactorDialog key={JSON.stringify(open.request)} request={open.request} {...(open.note ? { note: open.note } : {})}
-        onClose={() => { setOpen(undefined); }} />}
     </div>
   );
 }

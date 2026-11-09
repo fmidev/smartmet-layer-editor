@@ -308,13 +308,17 @@ export type RefactorKind = RefactorRequest["kind"];
 export type SuggestionDto =
   | { kind: "use-include"; message: string; savingLines: number; target: { path: JsonPath; include: RelPath; name: string }; refactor: RefactorRequest }
   | { kind: "variant-of"; message: string; savingLines: number; target: { product: RelPath; group: RelPath[]; differing: JsonPath[] }; refactor: RefactorRequest };
-/** GET /api/suggestions?product=<rel>: the §8.2 suggestions for one product, largest saving first. */
+/**
+ * GET /api/suggestions?product=<rel>[&peek=1]: the §8.2 suggestions for one product, largest saving first.
+ * peek=1 serves the latest report's suggestions without asking for a new analysis; unanalysed: no report
+ * has been made yet (none is being made).
+ */
 /**
  * Never waits for the analysis: after a change the previous report's suggestions come with `stale: true`
  * (and `indexing` while a new one is made, asked for by this request); an `analysis` event (what "report")
  * says when to fetch again.
  */
-export interface SuggestionsDto { suggestions: SuggestionDto[]; indexing: boolean; updating?: true; stale?: true; failed?: true }
+export interface SuggestionsDto { suggestions: SuggestionDto[]; indexing: boolean; updating?: true; stale?: true; failed?: true; unanalysed?: true }
 
 /**
  * GET /api/duplicates: the ranked duplication report (§8.1). Each list is sorted by savingLines; `ranked`
@@ -324,7 +328,7 @@ export interface SuggestionsDto { suggestions: SuggestionDto[]; indexing: boolea
  * with `existingInclude`, use-include at each occurrence.
  */
 export interface DuplicatesDto {
-  indexing: boolean; updating?: true; stale?: true; failed?: true;
+  indexing: boolean; updating?: true; stale?: true; failed?: true; unanalysed?: true;
   files: { files: RelPath[]; bytes: number; keep: RelPath; reason: string; savingLines: number; savingBytes: number; refactor: RefactorRequest }[];
   blocks: { hash: string; text: string; lines: number; occurrences: { file: RelPath; path: JsonPath }[]; existingInclude?: RelPath; savingLines: number; savingBytes: number }[];
   variants: { products: RelPath[]; differing: { path: JsonPath; values: Record<RelPath, JsonValue> }[]; addsQids: number; blockers: string[]; savingLines: number; savingBytes: number; refactor?: RefactorRequest }[];
