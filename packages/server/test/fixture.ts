@@ -34,7 +34,7 @@ const FILES: Record<string, string | Uint8Array> = {
 
 /** Writes the fixture checkout below a new temp directory; returns the (real) temp dir and checkout path. */
 export function writeFixture(): { tmp: string; conf: string; write(rel: string, text: string | Uint8Array): void; cleanup(): void } {
-  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tessera-api-")));
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-api-")));
   const conf = path.join(tmp, "conf");
   const write = (rel: string, text: string | Uint8Array) => {
     const abs = path.join(conf, rel);

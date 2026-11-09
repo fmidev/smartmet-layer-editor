@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { FileDto } from "@tessera/server/dto";
+import type { FileDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/api";
 import { formatRoute } from "../src/route";

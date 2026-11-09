@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { openCheckout } from "@tessera/core";
+import { openCheckout } from "@smartmet-layer-editor/core";
 import { createApp } from "../src/app.js";
 import { confinedFs } from "../src/confine.js";
 import type { EventDto, TreeDto } from "../src/dto.js";

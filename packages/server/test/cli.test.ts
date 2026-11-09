@@ -37,9 +37,9 @@ function start(args: string[]): { child: ChildProcess; lines: Promise<string>; o
   return { child, lines, output: () => out };
 }
 
-describe("tessera CLI", () => {
+describe("smartmet-layer-editor CLI", () => {
   it("rejects a missing conf", () => {
-    const r = spawnSync("node", [cli, "--conf", path.join(os.tmpdir(), "tessera-no-such-dir")], { encoding: "utf8" });
+    const r = spawnSync("node", [cli, "--conf", path.join(os.tmpdir(), "smartmet-layer-editor-no-such-dir")], { encoding: "utf8" });
     expect(r.status).toBe(2);
     expect(r.stderr.trim().split("\n")).toHaveLength(1);
     const r2 = spawnSync("node", [cli], { encoding: "utf8" });
@@ -60,7 +60,7 @@ describe("tessera CLI", () => {
   });
 
   it("rejects a conf without roots", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tessera-empty-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-empty-"));
     try {
       const r = spawnSync("node", [cli, "--conf", dir], { encoding: "utf8" });
       expect(r.status).toBe(2);
@@ -76,7 +76,7 @@ describe("tessera CLI", () => {
       const { child, lines } = start(["--conf", fx.conf, "--port", "0", "--no-watch", "--smartmet", "http://x"]);
       const out = await lines;
       expect(out).toMatch(/Preview arrives in a later version; --smartmet is ignored for now/);
-      const m = /Tessera: (http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+))/.exec(out);
+      const m = /Slayer: (http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+))/.exec(out);
       expect(m).not.toBeNull();
       const [, , port, token] = m!;
       expect(Number(port)).toBeGreaterThan(0);

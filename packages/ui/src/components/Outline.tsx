@@ -1,4 +1,4 @@
-import type { OutlineDto } from "@tessera/server/dto";
+import type { OutlineDto } from "@smartmet-layer-editor/server/dto";
 import { formatRoute } from "../route";
 
 /** A click that should open the link elsewhere (new tab or window), not be handled in place. */

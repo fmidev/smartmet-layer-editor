@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ProductEntry, TreeDto } from "@tessera/server/dto";
+import type { ProductEntry, TreeDto } from "@smartmet-layer-editor/server/dto";
 import { formatRoute, type Route } from "../route";
 
 interface Node {

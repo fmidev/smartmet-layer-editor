@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { SearchDto, StatusDto } from "@tessera/server/dto";
+import type { SearchDto, StatusDto } from "@smartmet-layer-editor/server/dto";
 import { api } from "../api";
 import { formatRoute } from "../route";
 

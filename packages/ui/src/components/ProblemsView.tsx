@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ProblemsDto } from "@tessera/server/dto";
+import type { ProblemsDto } from "@smartmet-layer-editor/server/dto";
 import { api } from "../api";
 import { formatRoute } from "../route";
 import type { Change } from "./ProductView";

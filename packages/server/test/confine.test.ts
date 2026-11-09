@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { listProducts, openCheckout, validateProduct, type Fs } from "@tessera/core";
-import { nodeFs } from "@tessera/core/node";
+import { listProducts, openCheckout, validateProduct, type Fs } from "@smartmet-layer-editor/core";
+import { nodeFs } from "@smartmet-layer-editor/core/node";
 import { confinedFs } from "../src/confine.js";
 
 let tmp: string;
@@ -15,7 +15,7 @@ const write = (abs: string, text: string) => {
 };
 
 beforeAll(() => {
-  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tessera-confine-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-confine-")));
   root = path.join(tmp, "conf");
   write(`${root}/wms/customers/x/layers/in.json`, '{ "a": 1 }\n');
   write(`${tmp}/outside.json`, '{ "secret": 1 }\n');

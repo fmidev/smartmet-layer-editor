@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  // No "source" condition: the build compiles against @tessera/core's emitted dist (build core first).
+  // No "source" condition: the build compiles against @smartmet-layer-editor/core's emitted dist (build core first).
   "compilerOptions": { "noEmit": false, "rootDir": "src", "outDir": "dist", "customConditions": [] },
   "include": ["src"]
 }

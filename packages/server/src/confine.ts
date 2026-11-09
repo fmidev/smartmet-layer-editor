@@ -2,8 +2,8 @@
 // following symlinks) is not the checkout root or inside it reads as missing.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Fs } from "@tessera/core";
-import { nodeFs } from "@tessera/core/node";
+import type { Fs } from "@smartmet-layer-editor/core";
+import { nodeFs } from "@smartmet-layer-editor/core/node";
 
 /**
  * Fs over `base` confined to `rootReal` (an already resolved real path). Each operation resolves

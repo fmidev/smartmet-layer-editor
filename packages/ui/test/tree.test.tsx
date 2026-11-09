@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { TreeDto } from "@tessera/server/dto";
+import type { TreeDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Tree } from "../src/components/Tree";
 import { formatRoute, parseRoute } from "../src/route";

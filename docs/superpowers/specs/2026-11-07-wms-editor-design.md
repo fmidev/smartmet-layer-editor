@@ -1,4 +1,4 @@
-# Tessera — WMS/WMTS/OGC Tiles Configuration Editor — Design
+# Slayer (SmartMet Layer Editor) — WMS/WMTS/OGC Tiles Configuration — Design
 
 Date: 2026-11-07
 Status: draft, awaiting review
@@ -52,13 +52,13 @@ None of its code is carried over. Its feature list is input to this design.
 | Stack | TypeScript throughout: `core` library, Node (Fastify) server, React + Vite UI. |
 | JSON on disk | Untouched text is preserved byte-for-byte. Edited or new values are written in the repository's conventional style (2-space indent, one setting per line). The editor never reformats a file on its own. |
 | JSON on screen | Shown in a compact *display* format (§4.4). Display only — never written to disk. |
-| Name | Tessera (renamed from wms-editor on 2026-11-07): the editor covers WMS, WMTS and OGC Tiles configuration. |
+| Name | `smartmet-layer-editor` for the repository, packages and command; "Slayer" (SmartMet layer editor) as the display name in the UI. Renamed from wms-editor to Tessera on 2026-11-07 and to this on 2026-11-09: "layer" is common to WMS, WMTS and OGC Tiles, and the prefix follows the fmidev `smartmet-*` repositories. |
 | v1 scope | Phases 1–5 (§10): colour scale editing, product/layer editing, WMS styles, variants, live preview, git + linters. Suggestions and refactoring (phase 6) follow v1. |
 | Future | A VS Code extension reusing `core` is to be evaluated once v1 works. `core` must not depend on the server or UI. |
 
 ## 3. Architecture
 
-One repository (`~/wms-editor`), three packages (npm workspaces):
+One repository (`~/smartmet-layer-editor`, https://github.com/fmidev/smartmet-layer-editor), three packages (npm workspaces):
 
 ```
 packages/
@@ -376,7 +376,7 @@ Each phase ends with something usable.
 6. **Suggestions and refactoring**: inline suggestions, duplication report, refactoring
    actions with equivalence proof.
 
-**Packaging**: `tessera --conf ~/wms-conf [--smartmet http://localhost:8080]` (after `npm link` in the repo; `npm start -- --conf …` also works).
+**Packaging**: `smartmet-layer-editor --conf ~/wms-conf [--smartmet http://localhost:8080]` (after `npm link` in the repo; `npm start -- --conf …` also works).
 Requires Node (already required by `wms-conf` for its linters).
 
 ## 11. Out of scope for v1

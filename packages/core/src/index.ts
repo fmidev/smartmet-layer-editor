@@ -1,4 +1,4 @@
-// @tessera/core: the public API. Browser-safe: nothing reachable from this file imports a
+// @smartmet-layer-editor/core: the public API. Browser-safe: nothing reachable from this file imports a
 // Node.js module (checked by test/entry.test.ts); the node:fs Fs is in the "./node" entry
 // (src/node.ts). Helpers not listed here are internal and imported by module path in tests.
 // Consumed as TypeScript source for now; a build step (JS + .d.ts) is a phase-2 concern.

@@ -4,7 +4,7 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { openCheckout } from "@tessera/core";
+import { openCheckout } from "@smartmet-layer-editor/core";
 import { registerApi } from "./api.js";
 import { confinedFs } from "./confine.js";
 import { securityHook } from "./security.js";

@@ -1,6 +1,6 @@
-# Tessera
+# Slayer
 
-Tessera is a local editor for SmartMet Server WMS and Dali configuration (a checkout such as
+Slayer (SmartMet Layer Editor, `smartmet-layer-editor`) is a local editor for SmartMet Server WMS and Dali configuration (a checkout such as
 `~/wms-conf`). This version is a read-only browser: it resolves products the way the server does
 (includes, references, substitutions, WMS layer variants) and shows where every value comes from.
 It never writes to the checkout.
@@ -16,11 +16,11 @@ npm ci && npm run build
 npm start -- --conf ~/wms-conf
 ```
 
-or, to have a `tessera` command:
+or, to have a `smartmet-layer-editor` command:
 
 ```sh
 npm link
-tessera --conf ~/wms-conf
+smartmet-layer-editor --conf ~/wms-conf
 ```
 
 Open the URL it prints (`http://127.0.0.1:8765/?token=…`). The server listens on 127.0.0.1 only and
@@ -51,9 +51,9 @@ WMS_CONF=~/wms-conf npm run test:checkout       # opt-in: checks against a real 
 ```
 
 UI with hot reload: start the server on its default port 8765 (`npm start -- --conf ~/wms-conf`),
-then run `npm run dev -w @tessera/ui` and open `http://localhost:5173/?token=<token printed by the
+then run `npm run dev -w @smartmet-layer-editor/ui` and open `http://localhost:5173/?token=<token printed by the
 server>`. The dev server proxies `/api` to 127.0.0.1:8765 (with the server's own Host header, which
 the server requires).
 
 Packages: `packages/core` (configuration resolution, browser-safe), `packages/server` (the
-`tessera` command and its read-only API), `packages/ui` (React UI).
+`smartmet-layer-editor` command and its read-only API), `packages/ui` (React UI).

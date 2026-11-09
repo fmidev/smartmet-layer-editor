@@ -1,5 +1,5 @@
 import { act, cleanup, render } from "@testing-library/react";
-import type { ProductDto } from "@tessera/server/dto";
+import type { ProductDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CodeViewProps } from "../src/components/CodeView";
 import { formatRoute } from "../src/route";

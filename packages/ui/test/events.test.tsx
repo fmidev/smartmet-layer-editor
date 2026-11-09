@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
-import type { StatusDto, TreeDto } from "@tessera/server/dto";
+import type { StatusDto, TreeDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/api";
 
@@ -13,7 +13,7 @@ class FakeES {
   close() { this.closed = true; }
 }
 
-beforeEach(() => { vi.stubGlobal("EventSource", FakeES); sessionStorage.setItem("tessera.token", "t k"); });
+beforeEach(() => { vi.stubGlobal("EventSource", FakeES); sessionStorage.setItem("smartmet-layer-editor.token", "t k"); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); vi.resetModules(); });
 
 describe("events", () => {

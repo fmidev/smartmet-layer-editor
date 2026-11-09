@@ -1,6 +1,6 @@
-import type { EventDto } from "@tessera/server/dto";
+import type { EventDto } from "@smartmet-layer-editor/server/dto";
 
-const TOKEN_KEY = "tessera.token";
+const TOKEN_KEY = "smartmet-layer-editor.token";
 let memoryToken = "";
 
 export class ApiError extends Error {
@@ -33,7 +33,7 @@ const token = (): string => {
 export async function api<T>(path: string, params?: Record<string, string>): Promise<T> {
   const qs = params ? `?${new URLSearchParams(params)}` : "";
   const res = await fetch(path + qs, { headers: { Authorization: `Bearer ${token()}` } });
-  if (res.status === 401) throw new ApiError("Session expired or link incomplete: open the URL printed by tessera", 401);
+  if (res.status === 401) throw new ApiError("Session expired or link incomplete: open the URL printed by smartmet-layer-editor", 401);
   if (!res.ok) throw new ApiError(`Request failed (${res.status})`, res.status);
   return (await res.json()) as T;
 }

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import * as path from "node:path";
-import { listProducts, openCheckout, validateProduct, type RootKind } from "@tessera/core";
+import { listProducts, openCheckout, validateProduct, type RootKind } from "@smartmet-layer-editor/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.js";
 import { confinedFs } from "../../src/confine.js";

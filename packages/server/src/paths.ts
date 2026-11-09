@@ -1,7 +1,7 @@
 // Mapping between API paths (checkout-relative POSIX, e.g. "wms/customers/fmi/products/a.json")
 // and absolute paths. Absolute paths never leave the server.
 import * as path from "node:path";
-import type { Checkout } from "@tessera/core";
+import type { Checkout } from "@smartmet-layer-editor/core";
 
 /**
  * The absolute path for a checkout-relative path, or undefined when the path is not acceptable:

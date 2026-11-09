@@ -1,7 +1,7 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-// "source" resolves @tessera packages to their TypeScript source. Vite 8 needs both lists, with
+// "source" resolves @smartmet-layer-editor packages to their TypeScript source. Vite 8 needs both lists, with
 // its defaults spelled out (setting conditions replaces them); tests run in the ssr environment.
 export default defineConfig({
   plugins: [react()],

@@ -29,7 +29,7 @@ import {
   type ProductRef,
   type RNode,
   type RootKind,
-} from "@tessera/core";
+} from "@smartmet-layer-editor/core";
 import type {
   EventDto,
   FileDto,

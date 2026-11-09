@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { StatusDto, TreeDto } from "@tessera/server/dto";
+import type { StatusDto, TreeDto } from "@smartmet-layer-editor/server/dto";
 import { api, events, type Connection } from "./api";
 import { FileView } from "./components/FileView";
 import { Home } from "./components/Home";

@@ -1,4 +1,4 @@
-import type { StatusDto, TreeDto } from "@tessera/server/dto";
+import type { StatusDto, TreeDto } from "@smartmet-layer-editor/server/dto";
 import { formatRoute } from "../route";
 
 export function Home({ status, tree }: { status?: StatusDto; tree?: TreeDto }) {
@@ -7,7 +7,7 @@ export function Home({ status, tree }: { status?: StatusDto; tree?: TreeDto }) {
   const index = status?.index;
   return (
     <div className="home">
-      <h2>Tessera</h2>
+      <h2>Slayer</h2>
       <dl>
         <dt>Checkout</dt><dd className="checkout">{tree?.checkout ?? status?.checkout ?? "…"}</dd>
         <dt>Roots</dt><dd>{roots.length}</dd>

@@ -1,17 +1,17 @@
 {
-  "name": "tessera",
+  "name": "smartmet-layer-editor",
   "private": true,
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @tessera/core && npm run build -w @tessera/server && npm run build -w @tessera/ui",
+    "build": "npm run build -w @smartmet-layer-editor/core && npm run build -w @smartmet-layer-editor/server && npm run build -w @smartmet-layer-editor/ui",
     "start": "node packages/server/dist/cli.js",
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test:checkout": "npm run test:checkout -w @tessera/core && npm run test:checkout -w @tessera/server"
+    "test:checkout": "npm run test:checkout -w @smartmet-layer-editor/core && npm run test:checkout -w @smartmet-layer-editor/server"
   },
   "bin": {
-    "tessera": "packages/server/dist/cli.js"
+    "smartmet-layer-editor": "packages/server/dist/cli.js"
   }
 }

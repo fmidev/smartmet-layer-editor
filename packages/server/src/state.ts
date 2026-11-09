@@ -1,7 +1,7 @@
 // The server's view of the checkout over time: the checkout index (built in the background,
 // rebuilt after changes) and a file watcher that reports changes to subscribers.
 import * as fs from "node:fs";
-import { buildCheckoutIndex, rootDir, type Checkout, type CheckoutIndex, type RootKind } from "@tessera/core";
+import { buildCheckoutIndex, rootDir, type Checkout, type CheckoutIndex, type RootKind } from "@smartmet-layer-editor/core";
 import type { EventDto, RelPath, StatusDto } from "./dto.js";
 
 export interface CheckoutStateOptions {

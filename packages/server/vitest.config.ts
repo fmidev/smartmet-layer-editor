@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
 
 // Unit tests by default; `vitest run --mode checkout` (npm run test:checkout) runs only the
-// whole-checkout suite in test/checkout, which needs WMS_CONF. "source" resolves @tessera/core to
+// whole-checkout suite in test/checkout, which needs WMS_CONF. "source" resolves @smartmet-layer-editor/core to
 // its TypeScript source (see the package's exports). Tests run in Vite's server (ssr) environment,
 // which takes its conditions from ssr.resolve; the rest are Vite's defaults, which setting
 // conditions replaces.

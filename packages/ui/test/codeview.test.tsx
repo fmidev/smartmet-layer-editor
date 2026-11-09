@@ -1,5 +1,5 @@
 import { cleanup, render } from "@testing-library/react";
-import type { IssueDto } from "@tessera/server/dto";
+import type { IssueDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, describe, expect, it } from "vitest";
 import { CodeView } from "../src/components/CodeView";
 

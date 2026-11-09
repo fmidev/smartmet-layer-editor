@@ -307,7 +307,7 @@ describe("api", () => {
   it("serves the UI from uiDir", async () => {
     const ui = `${fx.tmp}/ui`;
     fs.mkdirSync(ui);
-    fs.writeFileSync(`${ui}/index.html`, "<!doctype html><title>Tessera</title>\n");
+    fs.writeFileSync(`${ui}/index.html`, "<!doctype html><title>Slayer</title>\n");
     let p3 = 0;
     const { app: a3 } = await createApp({ conf: fx.conf, token, port: () => p3, watch: false, uiDir: ui, log: () => {} });
     try {
@@ -315,7 +315,7 @@ describe("api", () => {
       p3 = (a3.server.address() as AddressInfo).port;
       const r = await fetch(`http://127.0.0.1:${p3}/`);
       expect(r.status).toBe(200);
-      expect(await r.text()).toContain("<title>Tessera</title>");
+      expect(await r.text()).toContain("<title>Slayer</title>");
       expect((await fetch(`http://127.0.0.1:${p3}/api/status`)).status).toBe(401);
     } finally {
       await a3.close();

@@ -1,4 +1,4 @@
-import type { StatusDto } from "@tessera/server/dto";
+import type { StatusDto } from "@smartmet-layer-editor/server/dto";
 import type { Connection } from "../api";
 
 export function StatusBar({ status, connection }: { status: StatusDto | undefined; connection: Connection }) {

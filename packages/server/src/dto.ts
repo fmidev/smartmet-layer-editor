@@ -1,7 +1,7 @@
-// The API's data transfer objects (the UI imports them as types from @tessera/server/dto).
+// The API's data transfer objects (the UI imports them as types from @smartmet-layer-editor/server/dto).
 // Every file reference is checkout-relative POSIX (RelPath); absolute paths never leave the server,
 // except the checkout's own path in StatusDto.checkout and TreeDto.checkout (shown in the UI).
-import type { IssueCode, JsonPath, JsonValue, RootKind, SearchHit, Severity } from "@tessera/core";
+import type { IssueCode, JsonPath, JsonValue, RootKind, SearchHit, Severity } from "@smartmet-layer-editor/core";
 
 export type RelPath = string;
 export interface IssueDto { severity: Severity; code: IssueCode; message: string; file?: RelPath; path?: JsonPath; line?: number }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { IssueDto, OutlineDto, ProductDto } from "@tessera/server/dto";
+import type { IssueDto, OutlineDto, ProductDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
 import { formatRoute, type Route } from "../route";
 import { CodeView, type Mark } from "./CodeView";

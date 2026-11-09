@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The `tessera` command: serves the editor for one WMS/Dali checkout on 127.0.0.1.
+// The `smartmet-layer-editor` command: serves the editor for one WMS/Dali checkout on 127.0.0.1.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,7 @@ import { createApp } from "./app.js";
 import type { EventDto } from "./dto.js";
 import { newToken } from "./security.js";
 
-const USAGE = "Usage: tessera --conf <dir> [--port <n>] [--no-watch] [--smartmet <url>]";
+const USAGE = "Usage: smartmet-layer-editor --conf <dir> [--port <n>] [--no-watch] [--smartmet <url>]";
 
 function fail(code: number, message: string): never {
   console.error(message);
@@ -82,7 +82,7 @@ try {
 const addr = app.server.address();
 if (addr !== null && typeof addr === "object") listening = addr.port;
 
-console.log(`Tessera: http://127.0.0.1:${listening}/?token=${token}`);
+console.log(`Slayer: http://127.0.0.1:${listening}/?token=${token}`);
 if (values.smartmet !== undefined) console.log("Preview arrives in a later version; --smartmet is ignored for now");
 if (!hasUi) console.log("UI not built; run npm run build");
 

@@ -1,4 +1,4 @@
-import type { IssueDto } from "@tessera/server/dto";
+import type { IssueDto } from "@smartmet-layer-editor/server/dto";
 import { formatRoute } from "../route";
 
 const RANK = { error: 0, warning: 1, info: 2 } as const;

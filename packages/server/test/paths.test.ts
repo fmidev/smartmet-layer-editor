@@ -2,15 +2,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { openCheckout, type Checkout } from "@tessera/core";
-import { nodeFs } from "@tessera/core/node";
+import { openCheckout, type Checkout } from "@smartmet-layer-editor/core";
+import { nodeFs } from "@smartmet-layer-editor/core/node";
 import { toAbs, toRel } from "../src/paths.js";
 
 let tmp: string;
 let co: Checkout;
 
 beforeAll(() => {
-  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tessera-paths-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-paths-")));
   fs.mkdirSync(`${tmp}/wms/customers/fmi/products`, { recursive: true });
   fs.mkdirSync(`${tmp}/dali`);
   fs.mkdirSync(`${tmp}/.git`);

@@ -1,4 +1,4 @@
-// @tessera/core/node: the Node.js-only part of core (it imports node:fs). The main entry
+// @smartmet-layer-editor/core/node: the Node.js-only part of core (it imports node:fs). The main entry
 // (src/index.ts) is browser-safe and never imports this file.
 import * as nodeFsApi from "node:fs";
 import { byName, decodeUtf8, type Fs } from "./fs.js";

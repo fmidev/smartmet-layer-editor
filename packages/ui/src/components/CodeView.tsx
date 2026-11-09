@@ -2,7 +2,7 @@ import { json } from "@codemirror/lang-json";
 import { Compartment, EditorState, RangeSet, StateEffect, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, gutter, hoverTooltip, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "react";
-import type { IssueDto } from "@tessera/server/dto";
+import type { IssueDto } from "@smartmet-layer-editor/server/dto";
 
 export interface Mark { from: number; to: number; className: string; title?: string }
 export interface CodeViewProps {
