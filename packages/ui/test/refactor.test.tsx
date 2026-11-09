@@ -194,6 +194,27 @@ describe("refactoring UI", () => {
     expect((req.args as { occurrences: unknown[] }).occurrences.length).toBe(11);
   });
 
+  it("show more refetches with a larger limit when the sent entries run out", async () => {
+    const mk = (n: number): DuplicatesDto => ({
+      indexing: false, limit: n, totals: { files: 0, blocks: 130, variants: 0 }, files: [], variants: [],
+      blocks: Array.from({ length: n }, (_, i) => ({ hash: `h${String(i).padStart(10, "0")}`, text: "{}", lines: 3, occurrences: [{ file: "wms/customers/fmi/products/a.json", path: ["layers", i] }], savingLines: 1000 - i, savingBytes: 1 })),
+    });
+    apiMock.mockImplementation(async (url: string) => mk(url.includes("limit=200") ? 130 : 100));
+    render(<RefactorHost><DuplicatesView /></RefactorHost>);
+    await act(async () => {});
+    expect(apiMock).toHaveBeenLastCalledWith("/api/duplicates?limit=100");
+    const sec = () => screen.getAllByRole("region")[1] as HTMLElement;
+    for (let k = 0; k < 3; k++) await act(async () => { fireEvent.click(within(sec()).getByRole("button", { name: /Show \d+ more/ })); });
+    expect(sec().textContent).toContain("100 of 130");
+    expect(apiMock).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.click(within(sec()).getByRole("button", { name: "Show 25 more" })); });
+    expect(apiMock).toHaveBeenLastCalledWith("/api/duplicates?limit=200");
+    expect(sec().textContent).toContain("125 of 130");
+    await act(async () => { fireEvent.click(within(sec()).getByRole("button", { name: "Show 5 more" })); });
+    expect(sec().textContent).toContain("130 of 130");
+    expect(within(sec()).queryByRole("button", { name: /Show/ })).toBeNull();
+  });
+
   it("report sections ranked", async () => {
     const report: DuplicatesDto = {
       indexing: false,

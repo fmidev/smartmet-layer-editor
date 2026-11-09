@@ -30,15 +30,26 @@ function Peek<T>({ items, hidden = 0, render }: { items: T[]; hidden?: number; r
   );
 }
 
-/** One section's list: PAGE entries at first, more on request; `total` is the server's count before it trimmed. */
-function Pager<T>({ items, total, render }: { items: T[]; total: number; render: (x: T) => React.ReactNode }) {
+const STEP = 100;
+const MAX_LIMIT = 2000;
+
+/**
+ * One section's list: PAGE entries at first, more on request; `total` is the server's count before it trimmed.
+ * When the entries sent run out but `total` says there are more, `fetchMore` asks the server for a larger limit.
+ */
+function Pager<T>({ items, total, render, canFetch, fetchMore }: { items: T[]; total: number; render: (x: T) => React.ReactNode; canFetch: boolean; fetchMore: () => void }) {
   const [n, setN] = useState(PAGE);
   const shown = items.slice(0, n);
+  const more = shown.length < items.length || (items.length < total && canFetch);
+  const click = () => {
+    if (n + PAGE > items.length && items.length < total && canFetch) fetchMore();
+    setN(n + PAGE);
+  };
   return (
     <>
       <ol>{shown.map(render)}</ol>
-      <p className="note dup-count">{shown.length} of {total}{items.length < total && shown.length === items.length ? " (the server sent the first " + items.length + ")" : ""}
-        {shown.length < items.length && <> <button onClick={() => setN(n + PAGE)}>Show {Math.min(PAGE, items.length - shown.length)} more</button></>}
+      <p className="note dup-count">{Math.min(shown.length, total)} of {total}
+        {more && <> <button onClick={click}>Show {Math.min(PAGE, total - shown.length)} more</button></>}
       </p>
     </>
   );
@@ -97,12 +108,15 @@ export function DuplicatesView() {
   const [problem, setProblem] = useState<string>();
   const openRefactor = useRefactor();
   const seq = useRef(0);
+  const limit = useRef(STEP);
 
   const load = () => {
     const n = ++seq.current;
-    api<DuplicatesDto>("/api/duplicates").then((d) => { if (n === seq.current) { setProblem(undefined); setDto(d); } },
+    api<DuplicatesDto>(`/api/duplicates?limit=${limit.current}`).then((d) => { if (n === seq.current) { setProblem(undefined); setDto(d); } },
       (e: unknown) => { if (n === seq.current) setProblem(e instanceof Error ? e.message : String(e)); });
   };
+  const fetchMore = () => { limit.current = Math.min(MAX_LIMIT, limit.current + STEP); load(); };
+  const canFetch = limit.current < MAX_LIMIT;
   const loadRef = useRef(load);
   loadRef.current = load;
   useEffect(() => { load(); return () => { seq.current++; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -135,7 +149,7 @@ export function DuplicatesView() {
       <section className="dup-section" aria-label="Duplicate files">
         <h3>Duplicate files ({files.length})</h3>
         {total.files === 0 ? <p className="note">None.</p> : (
-          <Pager items={files} total={total.files} render={(g) => (
+          <Pager canFetch={canFetch} fetchMore={fetchMore} items={files} total={total.files} render={(g) => (
               <li key={g.files.join("\0")} className="dup-item">
                 <div><strong>{g.files.length + (g.more ?? 0)} identical files</strong> of {g.bytes} bytes <Saving lines={g.savingLines} bytes={g.savingBytes} /></div>
                 <Peek items={g.files} hidden={g.more ?? 0} render={(f) => <li key={f}><FileLink file={f} />{f === g.keep && <span className="note"> (kept: {g.reason})</span>}</li>} />
@@ -148,14 +162,14 @@ export function DuplicatesView() {
       <section className="dup-section" aria-label="Repeated blocks">
         <h3>Repeated blocks ({blocks.length})</h3>
         {total.blocks === 0 ? <p className="note">None.</p> : (
-          <Pager items={blocks} total={total.blocks} render={(b) => <BlockItem key={b.hash} block={b} onRefactor={enabled ? (r) => refactor(r) : undefined} />} />
+          <Pager canFetch={canFetch} fetchMore={fetchMore} items={blocks} total={total.blocks} render={(b) => <BlockItem key={b.hash} block={b} onRefactor={enabled ? (r) => refactor(r) : undefined} />} />
         )}
       </section>
 
       <section className="dup-section" aria-label="Variant groups">
         <h3>Variant groups ({variants.length})</h3>
         {total.variants === 0 ? <p className="note">None.</p> : (
-          <Pager items={variants} total={total.variants} render={(g) => {
+          <Pager canFetch={canFetch} fetchMore={fetchMore} items={variants} total={total.variants} render={(g) => {
               const qidNote = g.addsQids > 0 ? `This merge adds ${g.addsQids} qid${g.addsQids === 1 ? "" : "s"} to layers so that variants can override them; the proof will likely fail.` : undefined;
               return (
                 <li key={g.products.join("\0")} className="dup-item">
