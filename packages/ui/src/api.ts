@@ -38,6 +38,22 @@ export async function api<T>(path: string, params?: Record<string, string>): Pro
   return (await res.json()) as T;
 }
 
+/**
+ * POST with a JSON body. Resolves with the status and parsed body for any HTTP answer (the callers
+ * tell 409/422 apart); throws ApiError on 401 and on a non-JSON error answer.
+ */
+export async function post<T>(path: string, body: unknown): Promise<{ status: number; body: T }> {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) throw new ApiError("Session expired or link incomplete: open the URL printed by smartmet-layer-editor", 401);
+  let parsed: unknown;
+  try { parsed = await res.json(); } catch { throw new ApiError(`Request failed (${res.status})`, res.status); }
+  return { status: res.status, body: parsed as T };
+}
+
 /** Subscribes to server events; returns the unsubscribe function. */
 export type Connection = "open" | "reconnecting" | "closed";
 

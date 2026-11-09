@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IssueDto, OutlineDto, ProductDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
 import { formatRoute, type Route } from "../route";
+import { useEdit, type EditTarget } from "../edit/useEdit";
 import { CodeView, type Mark } from "./CodeView";
 import { IssueList } from "./IssueList";
 import { Outline } from "./Outline";
@@ -58,6 +59,10 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     });
   };
 
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const reload = useCallback(() => loadRef.current(), []);
+
   useEffect(() => { // new file: start clean
     loadedFor.current = file;
     setDto(undefined); setProblem(undefined); setScrollTo(undefined);
@@ -70,6 +75,10 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   useEffect(() => {
     if (change.seq === lastSeq.current) return;
     lastSeq.current = change.seq;
+    if (edit.isDirty()) { // keep the edited text; only tell whether the product file changed on disk
+      if (!change.files || change.files.includes(file)) edit.checkDisk();
+      return;
+    }
     if (!change.files || change.files.some((f) => shown.current.has(f))) load();
   }, [change]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -80,6 +89,10 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const resolved = layer?.resolved;
   const mode = resolved ? wanted : "raw"; // nothing to resolve (e.g. unparseable): show the raw text
   useEffect(() => { setScrollTo(undefined); }, [mode, layerIndex]); // positions differ per text
+  // The Raw tab edits the product file through its compact text; Resolved stays read-only.
+  const target = useMemo<EditTarget | undefined>(() => mode !== "raw" || !dto || dto.text === undefined || !dto.hash ? undefined
+    : { file, kind: "json", fileText: dto.text, hash: dto.hash, shownText: dto.raw.text }, [mode, dto, file]);
+  const edit = useEdit(target, reload);
   const resolvedStarts = useMemo(() => lineStarts(resolved?.text ?? ""), [resolved]);
 
   const marks = useMemo<Mark[] | undefined>(() => mode !== "resolved" || !resolved ? undefined : resolved.spans
@@ -138,7 +151,9 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
           <button aria-pressed={mode === "resolved"} onClick={() => go({ ...route, mode: "resolved" })}>Resolved</button>
           <button aria-pressed={mode === "raw"} onClick={() => go({ ...route, mode: "raw" })}>Raw</button>
         </span>
+        {edit.bar}
       </header>
+      {edit.overlays}
       {dto.hasVariants && (
         <p className="note">This file publishes only its variants ({dto.layers.length} layers){" "}
           <select value={layerIndex} onChange={(e) => go({ ...route, layer: Number(e.target.value) })}>
@@ -151,7 +166,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
         <div className="code-pane">
           {text === undefined ? <p className="note">No resolved text for this layer.</p> : (
             <CodeView text={text} lineNumbers={mode === "raw" ? dto.raw.sourceLines : undefined} marks={marks}
-              issueLines={issueLines} tooltip={tooltip} scrollTo={scrollTo} onScrolled={onScrolled} />
+              issueLines={issueLines} tooltip={tooltip} scrollTo={scrollTo} onScrolled={onScrolled} {...(target ? edit.editorProps : {})} />
           )}
         </div>
       </div>

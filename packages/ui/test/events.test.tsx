@@ -84,7 +84,8 @@ describe("App resync", () => {
   it("an older tree response never overwrites a newer one", async () => {
     vi.resetModules();
     const resolvers: ((t: TreeDto) => void)[] = [];
-    const api = vi.fn((path: string) => path === "/api/status" ? Promise.resolve(status("ready")) : new Promise<TreeDto>((r) => resolvers.push(r)));
+    const api = vi.fn((path: string) => path === "/api/status" ? Promise.resolve(status("ready"))
+      : path === "/api/history" ? Promise.resolve({ undo: [], redo: [] }) : new Promise<TreeDto>((r) => resolvers.push(r)));
     vi.doMock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()), api }));
     const { App } = await import("../src/App");
     render(<App />);

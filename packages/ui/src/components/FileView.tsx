@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FileDto, IssueDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
 import { formatRoute, type Route } from "../route";
+import { useEdit, type EditTarget } from "../edit/useEdit";
 import { CodeView } from "./CodeView";
 import { IssueList } from "./IssueList";
 import { displayLineFor, type Change } from "./ProductView";
 
 type FileRoute = Extract<Route, { view: "file" }>;
 
-export function FileView({ route, change, onScrolled }: { route: FileRoute; change: Change; onScrolled?: (pos: number) => void }) {
+/** fromProduct: the product view the user came from (offers a private copy of a shared include). */
+export function FileView({ route, change, onScrolled, fromProduct }: { route: FileRoute; change: Change; onScrolled?: (pos: number) => void; fromProduct?: string }) {
   const { file, line } = route;
   const [dto, setDto] = useState<FileDto>();
   const [problem, setProblem] = useState<string>();
@@ -28,6 +30,10 @@ export function FileView({ route, change, onScrolled }: { route: FileRoute; chan
     });
   };
 
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const reload = useCallback(() => loadRef.current(), []);
+
   useEffect(() => {
     setDto(undefined); setProblem(undefined); setAsFile(false);
     load();
@@ -38,18 +44,32 @@ export function FileView({ route, change, onScrolled }: { route: FileRoute; chan
   useEffect(() => {
     if (change.seq === lastSeq.current) return;
     lastSeq.current = change.seq;
+    if (edit.isDirty()) { // keep the edited text; only tell whether the file changed on disk
+      if (!change.files || change.files.includes(file)) edit.checkDisk();
+      return;
+    }
     load(); // usedBy/duplicates depend on other files, so any change may matter
   }, [change]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const compact = dto?.kind === "json" && dto.compact && !asFile ? dto.compact : undefined;
   const text = compact ? compact.text : dto?.text;
 
+  // Editable: the compact view of a JSON file, and CSS files as they are.
+  const target = useMemo<EditTarget | undefined>(() => {
+    if (!dto || dto.file !== file || dto.text === undefined || !dto.hash) return undefined;
+    const base = { file, fileText: dto.text, hash: dto.hash, usedBy: dto.usedBy, product: fromProduct };
+    if (dto.kind === "css") return { ...base, kind: "css", shownText: dto.text };
+    if (compact) return { ...base, kind: "json", shownText: compact.text };
+    return undefined;
+  }, [dto, file, compact, fromProduct]);
+  const edit = useEdit(target, reload);
+
   // Tied to the shown text, not the dto, so a refetch with equal content does not scroll again.
-  const target = useMemo(() => {
+  const lineTarget = useMemo(() => {
     if (text === undefined || line === undefined) return undefined;
     return compact ? displayLineFor(compact.sourceLines, line) : line;
   }, [text, line, compact !== undefined]); // eslint-disable-line react-hooks/exhaustive-deps
-  const scrollTo = useMemo(() => target === undefined ? undefined : { line: target }, [target]);
+  const scrollTo = useMemo(() => lineTarget === undefined ? undefined : { line: lineTarget }, [lineTarget]);
 
   const issueLines = useMemo(() => {
     const m = new Map<number, IssueDto[]>();
@@ -71,15 +91,18 @@ export function FileView({ route, change, onScrolled }: { route: FileRoute; chan
         <h2>{file}</h2>
         {dto.kind === "json" && dto.compact && (
           <span className="toggle">
-            <button aria-pressed={!asFile} onClick={() => setAsFile(false)}>Compact</button>
-            <button aria-pressed={asFile} onClick={() => setAsFile(true)}>As in file</button>
+            <button aria-pressed={!asFile} disabled={edit.dirty} onClick={() => setAsFile(false)}>Compact</button>
+            <button aria-pressed={asFile} disabled={edit.dirty} onClick={() => setAsFile(true)}>As in file</button>
           </span>
         )}
+        {edit.bar}
       </header>
+      {edit.overlays}
       <div className="pbody">
         <div className="code-pane">
           {text === undefined ? <p className="note">{dto.tooLarge ? "File too large to display" : "No text available"}</p> : (
-            <CodeView text={text} highlightLine={target} lineNumbers={compact?.sourceLines} issueLines={issueLines} scrollTo={scrollTo} onScrolled={onScrolled} />
+            <CodeView text={text} highlightLine={lineTarget} lineNumbers={compact?.sourceLines} issueLines={issueLines} scrollTo={scrollTo} onScrolled={onScrolled}
+              {...(target ? edit.editorProps : {})} />
           )}
         </div>
         <aside className="links-pane">

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { StatusDto, TreeDto } from "@smartmet-layer-editor/server/dto";
+import type { HistoryDto, StatusDto, TreeDto } from "@smartmet-layer-editor/server/dto";
 import { api, events, type Connection } from "./api";
+import { ConfirmDialog } from "./components/ConfirmDialog";
+import { fetchHistory, hasUnsavedEdits, onHistoryChanged, undoRedo } from "./edit/session";
 import { FileView } from "./components/FileView";
 import { Home } from "./components/Home";
 import { ProblemsView } from "./components/ProblemsView";
@@ -10,15 +12,24 @@ import { ProductView, type Change } from "./components/ProductView";
 import { Tree } from "./components/Tree";
 import { parseRoute, type Route } from "./route";
 
-function View({ route, tree, status, change }: { route: Route; tree?: TreeDto; status?: StatusDto; change: Change }) {
+function View({ route, tree, status, change, origin }: { route: Route; tree?: TreeDto; status?: StatusDto; change: Change; origin?: string }) {
   if (route.view === "home") return <Home status={status} tree={tree} />;
   if (route.view === "problems") return <ProblemsView change={change} />;
   if (route.view === "product") return <ProductView route={route} change={change} />;
-  return <FileView route={route} change={change} />;
+  return <FileView route={route} change={change} fromProduct={origin} />;
 }
 
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
+  // The product a file view was opened from (offers a private copy of a shared include).
+  const [origin, setOrigin] = useState<string>();
+  const routeRef = useRef(route);
+  const shownHash = useRef(window.location.hash);
+  const [leaving, setLeaving] = useState<string>(); // a navigation waiting for "discard unsaved edits?"
+  const [history, setHistory] = useState<HistoryDto>();
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyMessage, setHistoryMessage] = useState<string>();
+  const historySeq = useRef(0);
   const [status, setStatus] = useState<StatusDto>();
   const [tree, setTree] = useState<TreeDto>();
   // Load errors by source; a later successful load of the same source clears its error.
@@ -48,27 +59,63 @@ export function App() {
       (e: unknown) => { if (n === statusSeq.current) fail("status")(e); });
   }, []);
 
+  const loadHistory = useCallback(() => {
+    const n = ++historySeq.current;
+    fetchHistory().then((h) => { if (n === historySeq.current) setHistory(h); }, () => { /* buttons stay as they were */ });
+  }, []);
+
+  useEffect(() => onHistoryChanged(loadHistory), [loadHistory]);
+
+  const show = useCallback((hash: string) => {
+    const next = parseRoute(hash);
+    const prev = routeRef.current;
+    shownHash.current = hash;
+    routeRef.current = next;
+    setOrigin((o) => next.view !== "file" ? undefined : prev.view === "product" ? prev.file : prev.view === "file" && prev.file === next.file ? o : undefined);
+    setRoute(next);
+  }, []);
+
+  // Navigation with unsaved edits asks first: the address is put back until the user decides.
   useEffect(() => {
-    const onHash = () => setRoute(parseRoute(window.location.hash));
+    const onHash = () => {
+      const h = window.location.hash;
+      if (h === shownHash.current) return;
+      if (hasUnsavedEdits()) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search + shownHash.current);
+        setLeaving(h);
+        return;
+      }
+      show(h);
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  }, [show]);
+
+  const runHistory = (which: "undo" | "redo") => {
+    const id = which === "undo" ? history?.undo?.[0]?.id : history?.redo?.[0]?.id;
+    setHistoryBusy(true); setHistoryMessage(undefined);
+    void undoRedo(which, id).then((r) => {
+      setHistoryBusy(false);
+      if (!r.ok) { setHistoryMessage(r.message); loadHistory(); } // after success, onHistoryChanged reloads it
+    });
+  };
 
   useEffect(() => {
     loadStatus();
     loadTree();
+    loadHistory();
     return events((e) => {
       if (e.type === "index") {
         if (!hasStatus.current) loadStatus();
         else setStatus((s) => s && { ...s, index: { ...s.index, state: e.state, done: e.done, total: e.total, ...(e.builtAt !== undefined ? { builtAt: e.builtAt } : {}) } });
         if (e.state !== "building") { loadTree(); setChange((c) => ({ seq: c.seq + 1 })); }
-      } else { loadTree(); setChange((c) => ({ seq: c.seq + 1, files: e.files })); }
+      } else { loadTree(); loadHistory(); setChange((c) => ({ seq: c.seq + 1, files: e.files })); }
     }, (c) => {
       setConnection(c);
       if (c !== "open") wasDown.current = true;
       else if (wasDown.current) { wasDown.current = false; loadStatus(); loadTree(); setChange((c) => ({ seq: c.seq + 1 })); } // events may have been missed
     });
-  }, [loadTree, loadStatus]);
+  }, [loadTree, loadStatus, loadHistory]);
 
   const startDrag = (e: React.PointerEvent) => {
     dragging.current = true;
@@ -86,10 +133,18 @@ export function App() {
         <div className="splitter" role="separator" onPointerDown={startDrag} onPointerMove={onDrag}
           onPointerUp={() => { dragging.current = false; }} />
         <main className="centre">
-          {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} status={status} change={change} />}
+          {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} status={status} change={change} origin={origin} />}
         </main>
       </div>
-      <StatusBar status={status} connection={connection} />
+      <StatusBar status={status} connection={connection}
+        undo={{ history, busy: historyBusy, message: historyMessage, onUndo: () => runHistory("undo"), onRedo: () => runHistory("redo") }} />
+      {leaving !== undefined && (
+        <ConfirmDialog title="Unsaved edits" confirm="Discard and leave" cancel="Stay"
+          onConfirm={() => { const h = leaving; setLeaving(undefined); show(h); window.location.hash = h; }}
+          onCancel={() => setLeaving(undefined)}>
+          This view has edits that are not saved. Leaving discards them.
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

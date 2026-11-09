@@ -1,6 +1,7 @@
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { json } from "@codemirror/lang-json";
-import { Compartment, EditorState, RangeSet, StateEffect, type Extension } from "@codemirror/state";
-import { Decoration, EditorView, GutterMarker, gutter, hoverTooltip, lineNumbers } from "@codemirror/view";
+import { Annotation, Compartment, EditorState, RangeSet, StateEffect, StateField, type Extension } from "@codemirror/state";
+import { Decoration, EditorView, GutterMarker, gutter, hoverTooltip, keymap, lineNumbers, type DecorationSet } from "@codemirror/view";
 import { useEffect, useRef } from "react";
 import type { IssueDto } from "@smartmet-layer-editor/server/dto";
 
@@ -18,7 +19,18 @@ export interface CodeViewProps {
   scrollTo?: { line?: number; pos?: number };
   /** Called with the document position that was scrolled to. */
   onScrolled?: (pos: number) => void;
+  /** Editable, with an undo history local to the editor (cleared when the text is reset). */
+  editable?: boolean;
+  /** Called with the editor's text after each user change. */
+  onChange?: (text: string) => void;
+  /** Ctrl/Cmd-S. */
+  onSave?: () => void;
+  /** Changing it resets the editor to `text` even when `text` is unchanged (discarding edits). */
+  resetKey?: number;
 }
+
+/** Marks a programmatic document replacement (not a user change). */
+const reset = Annotation.define<boolean>();
 
 const RANK = { error: 0, warning: 1, info: 2 } as const;
 
@@ -34,42 +46,59 @@ class IssueMarker extends GutterMarker {
   }
 }
 
+// Gutter markers and decorations live in fields that map through edits, so they follow the text while
+// the user types (and never point past the end of a shortened document).
 function issueGutter(doc: EditorState["doc"], issueLines: Map<number, IssueDto[]>): Extension {
   const ranges = [...issueLines].filter(([line]) => line >= 1 && line <= doc.lines).sort((a, b) => a[0] - b[0]).map(([line, issues]) => {
     const worst = issues.reduce((w, i) => (RANK[i.severity] < RANK[w] ? i.severity : w), issues[0].severity);
     return new IssueMarker(worst, issues.map((i) => `${i.severity} ${i.code}: ${i.message}`).join("\n")).range(doc.line(line).from);
   });
-  const set = RangeSet.of(ranges);
-  return gutter({ class: "cm-issues", markers: () => set });
+  const field = StateField.define<RangeSet<GutterMarker>>({ create: () => RangeSet.of(ranges), update: (set, tr) => set.map(tr.changes) });
+  return [field, gutter({ class: "cm-issues", markers: (v) => v.state.field(field) })];
 }
+
+const mappedDecorations = (set: DecorationSet): Extension => StateField.define<DecorationSet>({
+  create: () => set, update: (d, tr) => d.map(tr.changes), provide: (f) => EditorView.decorations.from(f) });
 
 const scrollEffect = (pos: number) => EditorView.scrollIntoView(pos, { y: "center" });
 
-const buildMarks = (doc: EditorState["doc"], marks?: Mark[]): Extension => !marks?.length ? [] : EditorView.decorations.of(Decoration.set(
+const buildMarks = (doc: EditorState["doc"], marks?: Mark[]): Extension => !marks?.length ? [] : mappedDecorations(Decoration.set(
   marks.filter((m) => m.from < m.to && m.to <= doc.length)
     .map((m) => Decoration.mark({ class: m.className, attributes: m.title ? { title: m.title } : undefined }).range(m.from, m.to)),
   true,
 ));
 
+const editing = (editable: boolean, save: () => void): Extension => !editable ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [
+  history(),
+  keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { save(); return true; } }, ...historyKeymap, ...defaultKeymap]),
+];
+
 export function CodeView(props: CodeViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
-  const comps = useRef({ nums: new Compartment(), marks: new Compartment(), issues: new Compartment(), hl: new Compartment() });
+  const comps = useRef({ nums: new Compartment(), marks: new Compartment(), issues: new Compartment(), hl: new Compartment(), edit: new Compartment() });
   const tooltipRef = useRef(props.tooltip);
   tooltipRef.current = props.tooltip;
   const scrolled = useRef(props.onScrolled);
   scrolled.current = props.onScrolled;
+  const changed = useRef(props.onChange);
+  changed.current = props.onChange;
+  const saveRef = useRef(props.onSave);
+  saveRef.current = props.onSave;
+  const save = useRef(() => saveRef.current?.()).current;
 
-  const { text, lineNumbers: nums, marks, issueLines } = props;
+  const { text, lineNumbers: nums, marks, issueLines, editable = false, resetKey } = props;
 
   // One view for the component's lifetime, so a refetch with equal text keeps selection and scroll.
   useEffect(() => {
     const c = comps.current;
     const state = EditorState.create({ doc: text, extensions: [
       json(),
-      EditorState.readOnly.of(true),
-      EditorView.editable.of(false),
+      c.edit.of(editing(editable, save)),
       c.nums.of([]), c.marks.of([]), c.issues.of([]), c.hl.of([]),
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged && !u.transactions.some((t) => t.annotation(reset))) changed.current?.(u.state.doc.toString());
+      }),
       hoverTooltip((_v, pos) => {
         const t = tooltipRef.current?.(pos);
         if (!t) return null;
@@ -94,8 +123,27 @@ export function CodeView(props: CodeViewProps) {
 
   useEffect(() => {
     const v = view.current;
-    if (v && v.state.doc.toString() !== text) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
-  }, [text]);
+    if (v) v.dispatch({ effects: comps.current.edit.reconfigure(editing(editable, save)) });
+  }, [editable, save]);
+
+  // A new text (or reset) replaces the document, keeping the cursor's line. The editor's local undo
+  // history is dropped whenever the text prop changes (it described the old text), also when the
+  // document already equals the new text (after a save).
+  const last = useRef({ text, resetKey });
+  useEffect(() => {
+    const v = view.current;
+    const prev = last.current;
+    last.current = { text, resetKey };
+    if (!v || (prev.text === text && prev.resetKey === resetKey)) return;
+    const c = comps.current;
+    v.dispatch({ effects: c.edit.reconfigure([]) });
+    if (v.state.doc.toString() !== text) {
+      const line = v.state.doc.lineAt(v.state.selection.main.head).number;
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, annotations: reset.of(true) });
+      v.dispatch({ selection: { anchor: v.state.doc.line(Math.min(line, v.state.doc.lines)).from } });
+    }
+    v.dispatch({ effects: c.edit.reconfigure(editing(editable, save)) });
+  }, [text, resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const v = view.current;
@@ -113,7 +161,7 @@ export function CodeView(props: CodeViewProps) {
     const v = view.current;
     if (!v) return;
     const doc = v.state.doc;
-    const ext = highlightLine === undefined ? [] : EditorView.decorations.of(
+    const ext = highlightLine === undefined ? [] : mappedDecorations(
       Decoration.set([Decoration.line({ class: "cm-hl-line" }).range(doc.line(Math.max(1, Math.min(highlightLine, doc.lines))).from)]));
     v.dispatch({ effects: comps.current.hl.reconfigure(ext) });
   }, [text, highlightLine]);
