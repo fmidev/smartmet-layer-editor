@@ -1,6 +1,6 @@
 import { createScanner, SyntaxKind } from "jsonc-parser";
 import type { JsonPath, JsonValue } from "../types.js";
-import type { JsonEdit } from "./edit.js";
+import { applyJsonEdits, type JsonEdit } from "./edit.js";
 import { parseJsonDoc } from "./parse.js";
 
 function deepEqual(a: JsonValue, b: JsonValue): boolean {
@@ -47,13 +47,58 @@ export function diffJson(before: JsonValue, after: JsonValue, path: JsonPath = [
   }
   if (Array.isArray(before) && Array.isArray(after)) {
     if (before.length === after.length) return before.flatMap((v, i) => diffJson(v, after[i]!, [...path, i]));
-    const pairs = lcs(before, after);
-    const keptB = new Set(pairs.map((p) => p[0]));
-    const keptA = new Set(pairs.map((p) => p[1]));
+    const anchors = lcs(before, after);
+    const keptB = new Set(anchors.map((p) => p[0]));
+    const keptA = new Set(anchors.map((p) => p[1]));
+    // Within each gap between anchors, pair the k-th unmatched before/after elements when both
+    // are objects or both arrays, so a modified element is edited in place (keeping its comments).
+    const paired: Array<[number, number]> = [];
+    const bounds: Array<[number, number]> = [[-1, -1], ...anchors, [before.length, after.length]];
+    for (let g = 0; g + 1 < bounds.length; g++) {
+      const [b0, a0] = bounds[g]!;
+      const [b1, a1] = bounds[g + 1]!;
+      // Pass 1: monotonic matching by shared key/value pairs (finds a modified element even when
+      // an element was also inserted or removed in the gap).
+      const found: Array<[number, number]> = [];
+      let lastJ = a0;
+      for (let i = b0 + 1; i < b1; i++) {
+        const x = before[i]!;
+        if (!isObj(x)) continue;
+        let best = 0;
+        let bestJ = -1;
+        for (let j = lastJ + 1; j < a1; j++) {
+          const y = after[j]!;
+          if (!isObj(y)) continue;
+          const score = Object.keys(x).filter((k) => Object.hasOwn(y, k) && deepEqual(x[k]!, y[k]!)).length;
+          if (score > best) {
+            best = score;
+            bestJ = j;
+          }
+        }
+        if (bestJ >= 0) {
+          found.push([i, bestJ]);
+          lastJ = bestJ;
+        }
+      }
+      if (found.length > 0) {
+        paired.push(...found);
+        continue;
+      }
+      // Pass 2: positional k-th pairing of unmatched elements of the same container kind.
+      const n = Math.min(b1 - b0, a1 - a0) - 1;
+      for (let k = 1; k <= n; k++) {
+        const x = before[b0 + k]!;
+        const y = after[a0 + k]!;
+        if (Array.isArray(x) ? Array.isArray(y) : isObj(x) && isObj(y)) paired.push([b0 + k, a0 + k]);
+      }
+    }
+    const pairB = new Set(paired.map((p) => p[0]));
+    const pairA = new Set(paired.map((p) => p[1]));
     const edits: JsonEdit[] = [];
-    for (let i = before.length - 1; i >= 0; i--) if (!keptB.has(i)) edits.push({ op: "remove", path: [...path, i] });
-    for (let j = 0; j < after.length; j++) if (!keptA.has(j)) edits.push({ op: "insert", path, index: j, value: after[j]! });
-    return edits; // kept elements are deep-equal, so there is nothing to recurse into
+    for (let i = before.length - 1; i >= 0; i--) if (!keptB.has(i) && !pairB.has(i)) edits.push({ op: "remove", path: [...path, i] });
+    for (let j = 0; j < after.length; j++) if (!keptA.has(j) && !pairA.has(j)) edits.push({ op: "insert", path, index: j, value: after[j]! });
+    for (const [i, j] of paired) edits.push(...diffJson(before[i]!, after[j]!, [...path, j]));
+    return edits;
   }
   return [{ op: "set", path, value: after }];
 }
@@ -79,5 +124,11 @@ export function editsFromCompact(
   const a = comments(fileText);
   const b = comments(editedCompact);
   if (a.length !== b.length || a.some((c, i) => c !== b[i])) return { ok: false, reason: "Comments can only be changed in the file itself" };
-  return { ok: true, edits: diffJson(orig.value, edited.value) };
+  const edits = diffJson(orig.value, edited.value);
+  const applied = applyJsonEdits(fileText, edits);
+  if (!applied.ok) return { ok: false, reason: applied.reason };
+  const c = comments(applied.text);
+  if (c.length !== a.length || c.some((x, i) => x !== a[i]))
+    return { ok: false, reason: "This change would remove comments inside an edited element; make it in the file itself" };
+  return { ok: true, edits };
 }

@@ -69,6 +69,7 @@ describe("editsFromCompact round trip", () => {
         if (!out.ok) return;
         expect(parseJsonDoc(out.text).value).toEqual(want);
         if (k === 0) expect(out.text).toBe(text.replace('"T"', '"U"'));
+        expect(out.text.endsWith(text.endsWith("\r\n") ? "}\r\n" : "}\n")).toBe(true);
         // untouched head and tail bytes survive
         expect(out.text.startsWith(text.slice(0, text.indexOf('"title"')))).toBe(true);
       }),
@@ -81,5 +82,35 @@ describe("editsFromCompact round trip", () => {
     const r = editsFromCompact(file, '{\n"a": 1,\n"b": }');
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toMatch(/line 3/);
+  });
+});
+
+describe("editsFromCompact comments inside edited elements", () => {
+  const f = '{\n  "layers": [\n    { "qid": "a", /* keep */ "n": 1 },\n    { "qid": "b", "n": 2 }\n  ],\n  "tail": 1\n}\n';
+  it("modified element + insert at 0 keeps the inner comment", () => {
+    const text = '{ "layers": [ {"qid":"new"}, { "qid": "a", /* keep */ "n": 5 }, { "qid": "b", "n": 2 } ], "tail": 1 }';
+    const r = editsFromCompact(f, text);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const out = applyJsonEdits(f, r.edits);
+    expect(out.ok && out.text).toContain('{ "qid": "a", /* keep */ "n": 5 }');
+    expect(out.ok && out.text.endsWith('    { "qid": "b", "n": 2 }\n  ],\n  "tail": 1\n}\n')).toBe(true);
+    expect(out.ok && parseJsonDoc(out.text).value).toEqual(parseJsonDoc(text).value);
+  });
+  it("backstop refuses a replacement that drops a comment", () => {
+    const text = '{ /* keep */ "layers": [ 7, { "qid": "b", "n": 2 } ], "tail": 1 }';
+    const g = '{\n  /* keep */ "layers": [ { "qid": "a" }, { "qid": "b", "n": 2 } ],\n  "tail": 1\n}\n';
+    const h = g.replace('{ "qid": "a" }', '{ "qid": "a", /* in */ "x": 1 }');
+    const r = editsFromCompact(h, text.replace("7", '/* in */ 7'));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/remove comments inside an edited element/);
+  });
+  it("edited text from formatCompact with an inline comment", () => {
+    const edited = formatCompact(f).replace('"n": 1', '"n": 9');
+    const r = editsFromCompact(f, edited);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const out = applyJsonEdits(f, r.edits);
+    expect(out.ok && out.text).toBe(f.replace('"n": 1', '"n": 9'));
   });
 });
