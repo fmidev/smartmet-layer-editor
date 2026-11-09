@@ -90,7 +90,7 @@ describe("editing a JSON file", () => {
     fireEvent.click(saveButton());
     await flush();
     expect(postMock).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toMatch(/\S/);
+    expect(screen.getByRole("alert").textContent).toBe("JSON syntax error at line 1: PropertyNameExpected");
     // a server refusal (422) shows its reason too
     cleanup();
     await showFile(fileDto());
@@ -215,6 +215,136 @@ describe("editing a JSON file", () => {
   });
 });
 
+describe("no silent loss of edits", () => {
+  const deferred = <T,>() => { let resolve!: (v: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; };
+
+  it("the editor stays read-only after a save until the reload is applied", async () => {
+    const after = jsonText.replace("2]", "3]");
+    serve({ "/api/file": fileDto() });
+    await showFile(fileDto());
+    type("2", "3");
+    const reloadDto = deferred<FileDto>();
+    apiMock.mockImplementation(() => reloadDto.promise);
+    postMock.mockResolvedValue(ok([{ file: F, hash: "h2" }]));
+    fireEvent.click(saveButton());
+    await flush();
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(editor().state.readOnly).toBe(true); // saved, reload pending: typing is blocked
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
+    await act(async () => { reloadDto.resolve(fileDto({ text: after, hash: "h2" })); });
+    expect(editor().state.readOnly).toBe(false);
+    expect(editorText()).toBe(formatCompactMapped(after).text);
+  });
+
+  it("a refetch with a new hash while dirty keeps the text and shows the banner (file and product)", async () => {
+    serve({ "/api/file": fileDto() });
+    const { rerender } = await showFile(fileDto());
+    type("2", "3");
+    const next = deferred<FileDto>();
+    apiMock.mockImplementation(() => next.promise);
+    rerender(<FileView route={{ view: "file", file: F }} change={{ seq: 1, files: [F] }} />);
+    await act(async () => { next.resolve(fileDto({ text: jsonText.replace('"a": 1', '"a": 5'), hash: "h2" })); });
+    expect(editorText()).toContain("[ 1, 3 ]");
+    expect(screen.getByText("● modified")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("Changed on disk");
+    cleanup();
+
+    const pdto = (text: string, hash: string): ProductDto => ({ product: { file: P, name: "foo", root: "wms", customer: "fmi" }, raw: formatCompactMapped(text), text, hash,
+      hasVariants: false, layers: [{ index: 0, outline: [], resolved: { text: "{}", spans: [] } }], issues: [] });
+    serve({ "/api/product": pdto(productText, "hp") });
+    const pv = render(<ProductView route={{ view: "product", file: P, mode: "raw" }} change={{ seq: 0 }} />);
+    await flush();
+    type('"x"', '"y"');
+    const pnext = deferred<ProductDto>();
+    apiMock.mockImplementation(() => pnext.promise);
+    pv.rerender(<ProductView route={{ view: "product", file: P, mode: "raw" }} change={{ seq: 1, files: [P] }} />);
+    await act(async () => { pnext.resolve(pdto(productText.replace('"x"', '"z"'), "hp2")); });
+    expect(editorText()).toContain('"y"');
+    expect(screen.getByRole("alert").textContent).toContain("Changed on disk");
+  });
+
+  it("our own write is not reported as a change on disk", async () => {
+    const after = jsonText.replace("2]", "3]");
+    let current = fileDto();
+    serve({ "/api/file": () => current });
+    const { rerender } = await showFile(current);
+    type("2", "3");
+    // the server answers the save, but the reload still sees the old file (e.g. a slow index)
+    postMock.mockResolvedValue(ok([{ file: F, hash: "h2" }]));
+    fireEvent.click(saveButton());
+    await flush();
+    type("1,", "7,"); // dirty again on the old base
+    current = fileDto({ text: after, hash: "h2" }); // the changed event's refetch sees our own write
+    rerender(<FileView route={{ view: "file", file: F }} change={{ seq: 1, files: [F] }} />);
+    await flush();
+    expect(screen.queryByText(/Changed on disk/)).toBeNull();
+    expect(editorText()).toContain("7,");
+  });
+
+  it("a second Ctrl-S while saving sends one POST", async () => {
+    serve({ "/api/file": fileDto() });
+    await showFile(fileDto());
+    type("2", "3");
+    const answer = deferred<unknown>();
+    postMock.mockImplementation(() => answer.promise);
+    act(() => {
+      fireEvent.keyDown(editor().contentDOM, { key: "s", ctrlKey: true });
+      fireEvent.keyDown(editor().contentDOM, { key: "s", ctrlKey: true });
+    });
+    await act(async () => { answer.resolve(ok([{ file: F, hash: "h2" }])); });
+    expect(postMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("Ctrl-Z works after a refused save", async () => {
+    serve({ "/api/file": fileDto() });
+    await showFile(fileDto());
+    type("2", "3");
+    postMock.mockResolvedValue({ status: 422, body: { error: "refused", file: F, reason: "no" } });
+    fireEvent.click(saveButton());
+    await flush();
+    expect(screen.getByRole("alert").textContent).toBe("no");
+    expect(editor().state.readOnly).toBe(false);
+    act(() => { fireEvent.keyDown(editor().contentDOM, { key: "z", ctrlKey: true }); });
+    expect(editorText()).toBe(formatCompactMapped(jsonText).text);
+    expect(screen.queryByText("● modified")).toBeNull();
+  });
+
+  it("a copy target that exists asks for another name", async () => {
+    const users = [{ file: P, name: "foo" }, { file: P2, name: "bar" }];
+    serve({ [`/api/file?${F}`]: fileDto({ usedBy: users }), [`/api/file?${P}`]: { file: P, kind: "json", text: productText, hash: "hp", issues: [] },
+      "/api/tree": { checkout: "/co", roots: [] } });
+    await showFile(fileDto({ usedBy: users }), P);
+    type("2", "3");
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Make a private copy for this product" }));
+    postMock.mockResolvedValue({ status: 409, body: { error: "conflict", file: COPY, currentHash: "hx", currentText: "{}" } });
+    fireEvent.click(saveButton());
+    await flush();
+    expect(screen.getByRole("dialog").textContent).toContain("is used by 2 products");
+    expect((screen.getByLabelText("Copy name") as HTMLInputElement).value).toBe(COPY);
+    expect([...screen.getAllByRole("alert")].map((a) => a.textContent)).toContain(`${COPY} already exists; choose another name`);
+    expect((screen.getByRole("button", { name: "Make a private copy for this product" }) as HTMLButtonElement).disabled).toBe(true);
+    const other = COPY.replace("temp-foo", "temp-foo2");
+    fireEvent.change(screen.getByLabelText("Copy name"), { target: { value: other } });
+    fireEvent.click(screen.getByRole("button", { name: "Make a private copy for this product" }));
+    expect(screen.getByText(`Saves to a private copy ${other}`)).toBeTruthy();
+  });
+
+  it("private copy: shadowed json: names and bad copy names are refused", () => {
+    // "isobands/temp.json" from the product's customer finds layers/isobands/temp.json first; a name
+    // whose earlier candidate exists elsewhere does not load F
+    const shadow = "wms/temp.json"; // the root candidate for "/temp.json"... and for "temp.json" after layers
+    const known = new Set([F, "wms/customers/fmi/layers/temp.json", shadow]);
+    const ref = '{ "layers": [ "json:temp.json" ] }';
+    expect(repointEdit(P, ref, "wms/resources/layers/temp.json", "wms/resources/layers/temp-foo.json", known)).toMatchObject({ ok: false });
+    expect(repointEdit(P, ref, "wms/customers/fmi/layers/temp.json", "wms/customers/fmi/layers/temp-foo.json", known)).toEqual({
+      ok: true, edits: [{ op: "set", path: ["layers", 0], value: "json:temp-foo.json" }] });
+    expect(repointEdit(P, productText, F, "wms/customers/fmi/layers/../x.json", known)).toMatchObject({ ok: false, reason: expect.stringContaining('"./" or ".."') });
+    expect(repointEdit(P, productText, F, "wms/customers/fmi/layers/./x.json", known)).toMatchObject({ ok: false });
+    expect(repointEdit(P, productText, F, shadow, known)).toMatchObject({ ok: false, reason: `${shadow} already exists; choose another name` });
+  });
+});
+
 describe("editing CSS", () => {
   it("css value edit saves setDecl", async () => {
     serve({ "/api/file": cssDto() });
@@ -325,6 +455,9 @@ describe("App", () => {
     expect(screen.getByRole("alertdialog").textContent).toContain("not saved");
     expect(location.hash).toBe(formatRoute({ view: "file", file: F }));
     fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+    // a line change on the same file keeps the editor without asking
+    act(() => { location.hash = formatRoute({ view: "file", file: F, line: 2 }); window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(editorText()).toContain("[ 1, 3 ]");
     act(() => { location.hash = "#/problems"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
     serve({ "/api/status": status, "/api/tree": tree, "/api/history": { undo: [], redo: [] }, "/api/problems": { products: [], indexing: false } });

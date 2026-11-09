@@ -45,15 +45,17 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const shown = useRef<Set<string>>(new Set());
   const loadedFor = useRef<string | undefined>(undefined);
 
-  const load = () => {
+  const load = (): Promise<void> => {
     const n = ++seq.current;
-    api<ProductDto>("/api/product", { file }).then((d) => {
+    return api<ProductDto>("/api/product", { file }).then((d) => {
       if (n !== seq.current) return;
+      if (!edit.acceptLoad(d.hash)) return; // unsaved edits: never replaced by a newer file
       shown.current = sourceFiles(d);
       setProblem(undefined);
       setDto(d);
     }, (e: unknown) => {
       if (n !== seq.current) return;
+      if (!edit.acceptLoad(undefined)) return;
       setDto(undefined);
       setProblem(e instanceof ApiError && e.status === 404 ? `Product not found: ${file}` : e instanceof Error ? e.message : String(e));
     });
@@ -75,10 +77,6 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   useEffect(() => {
     if (change.seq === lastSeq.current) return;
     lastSeq.current = change.seq;
-    if (edit.isDirty()) { // keep the edited text; only tell whether the product file changed on disk
-      if (!change.files || change.files.includes(file)) edit.checkDisk();
-      return;
-    }
     if (!change.files || change.files.some((f) => shown.current.has(f))) load();
   }, [change]); // eslint-disable-line react-hooks/exhaustive-deps
 

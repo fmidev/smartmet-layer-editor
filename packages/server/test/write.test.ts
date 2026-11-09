@@ -413,6 +413,26 @@ describe("write api", () => {
     expect(fs.existsSync(abs(PRIVATE))).toBe(false);
   });
 
+  it("UI private-copy batch: copy, my edit on the copy, product repoint", async () => {
+    const productBefore = read(PRODUCT);
+    const r = await post("/api/edit", {
+      label: `Private copy ${PRIVATE} for ${PRODUCT}`,
+      copies: [{ from: T, to: PRIVATE }],
+      edits: [
+        { file: PRIVATE, baseHash: sha(ISOBANDS), json: [{ op: "set", path: ["parameter"], value: "P" }] },
+        { file: PRODUCT, baseHash: sha(productBefore), json: [{ op: "set", path: ["views", 0, "layers", 0], value: "json:isobands/t-temperature.json" }] },
+      ],
+    });
+    expect(r.status).toBe(200);
+    expect(read(PRIVATE)).toBe(ISOBANDS.replace('"Temperature"', '"P"'));
+    expect(read(T)).toBe(ISOBANDS);
+    expect(read(PRODUCT)).toBe(productBefore.replace("json:isobands/t.json", "json:isobands/t-temperature.json"));
+    expect(r.body.files).toEqual([{ file: PRIVATE, hash: hashOf(PRIVATE) }, { file: PRODUCT, hash: hashOf(PRODUCT) }]);
+    expect((await post("/api/undo")).status).toBe(200);
+    expect(fs.existsSync(abs(PRIVATE))).toBe(false);
+    expect(read(PRODUCT)).toBe(productBefore);
+  });
+
   it("undo/redo round trip byte-identical", async () => {
     const e1 = await post("/api/edit", { label: "one", edits: [{ file: T, baseHash: sha(ISOBANDS), json: [{ op: "set", path: ["parameter"], value: "P" }] }] });
     const after1 = read(T);

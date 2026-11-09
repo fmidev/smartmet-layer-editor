@@ -12,6 +12,16 @@ import { ProductView, type Change } from "./components/ProductView";
 import { Tree } from "./components/Tree";
 import { parseRoute, type Route } from "./route";
 
+/**
+ * Whether a navigation leaves the editable view: another file, or a product's Raw/Resolved switch.
+ * A line or layer change on the same file keeps the editor and its unsaved text.
+ */
+function leavesEditor(from: Route, to: Route): boolean {
+  const file = (r: Route) => (r.view === "product" || r.view === "file" ? `${r.view}:${r.file}` : r.view);
+  if (file(from) !== file(to)) return true;
+  return from.view === "product" && to.view === "product" && (from.mode ?? "resolved") !== (to.mode ?? "resolved");
+}
+
 function View({ route, tree, status, change, origin }: { route: Route; tree?: TreeDto; status?: StatusDto; change: Change; origin?: string }) {
   if (route.view === "home") return <Home status={status} tree={tree} />;
   if (route.view === "problems") return <ProblemsView change={change} />;
@@ -80,7 +90,7 @@ export function App() {
     const onHash = () => {
       const h = window.location.hash;
       if (h === shownHash.current) return;
-      if (hasUnsavedEdits()) {
+      if (hasUnsavedEdits() && leavesEditor(routeRef.current, parseRoute(h))) {
         window.history.replaceState(null, "", window.location.pathname + window.location.search + shownHash.current);
         setLeaving(h);
         return;

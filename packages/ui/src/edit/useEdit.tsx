@@ -2,7 +2,7 @@
 // the "changed on disk" banner. The view renders `bar` above and `overlays` around its CodeView.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { CssEdit, JsonEdit } from "@smartmet-layer-editor/core";
-import type { BatchEditRequest, ConflictDto, FileDto, ProductEntry } from "@smartmet-layer-editor/server/dto";
+import type { BatchEditRequest, ConflictDto, FileDto, ProductEntry, TreeDto } from "@smartmet-layer-editor/server/dto";
 import { api } from "../api";
 import { ConflictDialog } from "../components/ConflictDialog";
 import { UsageDialog, type PrivateCopyOffer } from "../components/UsageDialog";
@@ -34,11 +34,26 @@ export interface EditSession {
   overlays: ReactNode;
   /** True while there are unsaved edits (synchronous). */
   isDirty: () => boolean;
-  /** A change event named the target file: check its hash on disk while dirty. */
-  checkDisk: () => void;
+  /**
+   * Called by the view before it applies a (re)loaded file, with the file's hash (undefined: the load
+   * failed). While dirty, a different hash is not applied (it would replace the user's text): the
+   * "Changed on disk" banner is shown instead and false is returned.
+   */
+  acceptLoad: (hash: string | undefined) => boolean;
 }
 
-export function useEdit(target: EditTarget | undefined, reload: () => void): EditSession {
+/** Every file the tree lists (layers, resources, products), for json: lookup shadowing checks. */
+function treeFiles(t: TreeDto): Set<string> {
+  const s = new Set<string>();
+  for (const r of t.roots) {
+    r.resources.forEach((f) => s.add(f));
+    for (const c of r.customers) { c.layerFiles.forEach((f) => s.add(f)); c.products.forEach((p) => s.add(p.file)); }
+  }
+  return s;
+}
+
+/** reload resolves once the reloaded file is applied (or the load failed). */
+export function useEdit(target: EditTarget | undefined, reload: () => Promise<void>): EditSession {
   const [dirty, setDirtyState] = useState(false);
   const dirtyRef = useRef(false);
   const setDirty = (d: boolean) => { dirtyRef.current = d; setDirtyState(d); };
@@ -46,6 +61,10 @@ export function useEdit(target: EditTarget | undefined, reload: () => void): Edi
   const [resetKey, setResetKey] = useState(0);
   const [message, setMessage] = useState<Message>();
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false); // synchronous: a second Ctrl-S while saving sends nothing
+  const lastSaved = useRef<{ file: string; hash: string }>(undefined);
+  const [known, setKnown] = useState<Set<string>>();
+  const [copyName, setCopyName] = useState<string>(); // the name to offer again after "already exists"
   const [conflict, setConflict] = useState<{ conflict: ConflictDto; mine?: string }>();
   const [banner, setBanner] = useState(false);
   const [usage, setUsage] = useState(false);
@@ -62,7 +81,7 @@ export function useEdit(target: EditTarget | undefined, reload: () => void): Edi
     textRef.current = shown ?? "";
     setDirty(false); setMessage(undefined); setConflict(undefined); setBanner(false);
   }, [file, hash, shown]);
-  useEffect(() => { setAcked(false); setCopy(undefined); setUsage(false); setProductFile(undefined); }, [file]);
+  useEffect(() => { setAcked(false); setCopy(undefined); setUsage(false); setProductFile(undefined); setCopyName(undefined); }, [file]);
 
   useEffect(() => registerDirty(() => dirtyRef.current), []);
   useEffect(() => {
@@ -80,7 +99,7 @@ export function useEdit(target: EditTarget | undefined, reload: () => void): Edi
     setDirty(false); setMessage(undefined); setConflict(undefined); setBanner(false); setUsage(false); setCopy(undefined); setAcked(false);
     setResetKey((k) => k + 1);
   }, []);
-  const reloadDiscarding = useCallback(() => { discard(); reload(); }, [discard, reload]);
+  const reloadDiscarding = useCallback(() => { discard(); void reload(); }, [discard, reload]);
 
   const onChange = useCallback((t: string) => {
     const tg = targetRef.current;
@@ -94,25 +113,29 @@ export function useEdit(target: EditTarget | undefined, reload: () => void): Edi
   const ackedRef = useRef(acked);
   ackedRef.current = acked;
 
-  // The product file, for the private copy's repoint edit.
+  // The product file (for the private copy's repoint edit) and the checkout's file list (for json:
+  // lookup shadowing and existing copy names).
   useEffect(() => {
-    if (!usage || !offerCopy || productFile) return;
+    if (!usage || !offerCopy || (productFile && known)) return;
     let live = true;
-    api<FileDto>("/api/file", { file: target.product! }).then((d) => { if (live) setProductFile(d); },
+    if (!productFile) api<FileDto>("/api/file", { file: target.product! }).then((d) => { if (live) setProductFile(d); },
       () => { if (live) setProductFile({ file: target.product!, kind: "json", issues: [] }); });
+    if (!known) api<TreeDto>("/api/tree").then((t) => { if (live) setKnown(treeFiles(t)); }, () => { if (live) setKnown(new Set()); });
     return () => { live = false; };
-  }, [usage, offerCopy, productFile, target?.product]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [usage, offerCopy, productFile, known, target?.product]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const repoint = (name: string) => productFile?.text === undefined || !productFile.hash || !known ? undefined
+    : repointEdit(target!.product!, productFile.text, target!.file, name.trim(), known);
   const copyCheck = (name: string): string | undefined => {
-    if (!target?.product || !productFile) return undefined;
+    if (!target?.product || !productFile || !known) return undefined;
     if (productFile.text === undefined || !productFile.hash) return `${target.product} cannot be read`;
-    const r = repointEdit(target.product, productFile.text, target.file, name.trim());
+    const r = repoint(name)!;
     return r.ok ? undefined : r.reason;
   };
 
   const save = useCallback(async () => {
     const tg = targetRef.current;
-    if (!tg || saving || !dirtyRef.current) return;
+    if (!tg || savingRef.current || !dirtyRef.current) return;
     const text = textRef.current;
     const c = tg.kind === "css" ? cssEdits(tg.fileText, text) : jsonEdits(tg.fileText, text);
     if (!c.ok) { setMessage({ kind: "error", text: c.reason }); return; }
@@ -122,28 +145,41 @@ export function useEdit(target: EditTarget | undefined, reload: () => void): Edi
       ? { copies: [{ from: tg.file, to: copy.name }], label: `Private copy ${copy.name} for ${tg.product}`,
           edits: [{ file: copy.name, baseHash: tg.hash, ...body }, { file: tg.product, baseHash: copy.productHash, json: copy.repoint }] }
       : { edits: [{ file: tg.file, baseHash: tg.hash, ...body }], label: `Edit ${tg.file}` };
-    setSaving(true);
-    const out = await saveBatch(req);
-    setSaving(false);
-    if (targetRef.current?.file !== tg.file) return; // navigated away meanwhile
-    if (out.kind === "saved") {
-      setDirty(false); setMessage(undefined);
-      if (copy && tg.product) window.location.hash = formatRoute({ view: "file", file: copy.name });
-      else reload();
-    } else if (out.kind === "conflict") setConflict({ conflict: out.conflict, mine: appliedText(tg.fileText, body) });
-    else setMessage({ kind: "error", text: out.kind === "refused" ? out.reason : out.message });
-  }, [saving, copy, reload]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The editor stays read-only from here until the reloaded text is in place, so no keystroke is
+    // typed into a text that the reload then replaces.
+    savingRef.current = true; setSaving(true);
+    try {
+      const out = await saveBatch(req);
+      if (targetRef.current?.file !== tg.file) return; // navigated away meanwhile
+      if (out.kind === "saved") {
+        const own = out.response.files.find((f) => f.file === (copy ? copy.name : tg.file));
+        lastSaved.current = own && { file: own.file, hash: own.hash };
+        setDirty(false); setMessage(undefined);
+        if (copy && tg.product) window.location.hash = formatRoute({ view: "file", file: copy.name });
+        else await reload();
+      } else if (out.kind === "conflict" && copy && out.conflict.file === copy.name) {
+        // the copy target exists: ask for another name
+        setKnown((k) => new Set(k).add(copy.name));
+        setMessage({ kind: "error", text: `${copy.name} already exists; choose another name` });
+        setCopyName(copy.name); setCopy(undefined); setAcked(false); setUsage(true);
+      } else if (out.kind === "conflict") setConflict({ conflict: out.conflict, mine: appliedText(tg.fileText, body) });
+      else setMessage({ kind: "error", text: out.kind === "refused" ? out.reason : out.message });
+    } finally {
+      savingRef.current = false; setSaving(false);
+    }
+  }, [copy, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const checkDisk = useCallback(() => {
+  const acceptLoad = useCallback((h: string | undefined): boolean => {
     const tg = targetRef.current;
-    if (!tg || !dirtyRef.current) return;
-    api<FileDto>("/api/file", { file: tg.file }).then((d) => {
-      if (targetRef.current?.file === tg.file && dirtyRef.current && d.hash !== targetRef.current.hash) setBanner(true);
-    }, () => { /* the next save reports it */ });
+    if (!tg || !dirtyRef.current || h === tg.hash) return true;
+    const own = lastSaved.current;
+    if (!(own && own.file === tg.file && own.hash === h)) setBanner(true); // our own write is not "changed on disk"
+    return false;
   }, []);
 
   const offer: PrivateCopyOffer | undefined = offerCopy && target ? {
-    product: target.product!, defaultName: privateCopyName(target.file, target.product!), check: productFile ? copyCheck : undefined,
+    product: target.product!, defaultName: copyName ?? privateCopyName(target.file, target.product!),
+    check: productFile && known ? copyCheck : undefined,
   } : undefined;
 
   const bar = target && (
@@ -169,11 +205,10 @@ export function useEdit(target: EditTarget | undefined, reload: () => void): Edi
           onEditShared={() => { setAcked(true); setUsage(false); }}
           onCancel={discard}
           onPrivateCopy={(name) => {
-            const n = name.trim();
-            const r = productFile?.text !== undefined ? repointEdit(target.product!, productFile.text, target.file, n) : undefined;
+            const r = repoint(name);
             if (!r?.ok || !productFile?.hash) return;
-            setCopy({ name: n, productHash: productFile.hash, repoint: r.edits });
-            setAcked(true); setUsage(false);
+            setCopy({ name: name.trim(), productHash: productFile.hash, repoint: r.edits });
+            setAcked(true); setUsage(false); setMessage(undefined);
           }} />
       )}
     </>
@@ -181,5 +216,5 @@ export function useEdit(target: EditTarget | undefined, reload: () => void): Edi
 
   // Read-only while saving: the reload that follows replaces the text.
   return { editorProps: { editable: !!target && !saving, onChange, onSave: () => { void save(); }, resetKey }, dirty, bar, overlays,
-    isDirty: () => dirtyRef.current, checkDisk };
+    isDirty: () => dirtyRef.current, acceptLoad };
 }

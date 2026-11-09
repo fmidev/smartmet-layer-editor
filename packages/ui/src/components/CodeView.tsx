@@ -68,15 +68,15 @@ const buildMarks = (doc: EditorState["doc"], marks?: Mark[]): Extension => !mark
   true,
 ));
 
-const editing = (editable: boolean, save: () => void): Extension => !editable ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [
-  history(),
-  keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { save(); return true; } }, ...historyKeymap, ...defaultKeymap]),
-];
+// Toggling read-only keeps the history (its own compartment): undo still works after e.g. a refused
+// save. Undo/redo commands do nothing while the state is read-only.
+const writable = (editable: boolean): Extension => [EditorState.readOnly.of(!editable), EditorView.editable.of(editable)];
+const keys = (save: () => boolean): Extension => keymap.of([{ key: "Mod-s", preventDefault: true, run: save }, ...historyKeymap, ...defaultKeymap]);
 
 export function CodeView(props: CodeViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
-  const comps = useRef({ nums: new Compartment(), marks: new Compartment(), issues: new Compartment(), hl: new Compartment(), edit: new Compartment() });
+  const comps = useRef({ nums: new Compartment(), marks: new Compartment(), issues: new Compartment(), hl: new Compartment(), edit: new Compartment(), hist: new Compartment() });
   const tooltipRef = useRef(props.tooltip);
   tooltipRef.current = props.tooltip;
   const scrolled = useRef(props.onScrolled);
@@ -85,7 +85,8 @@ export function CodeView(props: CodeViewProps) {
   changed.current = props.onChange;
   const saveRef = useRef(props.onSave);
   saveRef.current = props.onSave;
-  const save = useRef(() => saveRef.current?.()).current;
+  // Ctrl/Cmd-S is ours only where there is something to save (the browser's otherwise).
+  const save = useRef(() => { if (!saveRef.current) return false; saveRef.current(); return true; }).current;
 
   const { text, lineNumbers: nums, marks, issueLines, editable = false, resetKey } = props;
 
@@ -94,7 +95,7 @@ export function CodeView(props: CodeViewProps) {
     const c = comps.current;
     const state = EditorState.create({ doc: text, extensions: [
       json(),
-      c.edit.of(editing(editable, save)),
+      c.edit.of(writable(editable)), c.hist.of(history()), keys(save),
       c.nums.of([]), c.marks.of([]), c.issues.of([]), c.hl.of([]),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && !u.transactions.some((t) => t.annotation(reset))) changed.current?.(u.state.doc.toString());
@@ -123,8 +124,8 @@ export function CodeView(props: CodeViewProps) {
 
   useEffect(() => {
     const v = view.current;
-    if (v) v.dispatch({ effects: comps.current.edit.reconfigure(editing(editable, save)) });
-  }, [editable, save]);
+    if (v) v.dispatch({ effects: comps.current.edit.reconfigure(writable(editable)) });
+  }, [editable]);
 
   // A new text (or reset) replaces the document, keeping the cursor's line. The editor's local undo
   // history is dropped whenever the text prop changes (it described the old text), also when the
@@ -136,13 +137,13 @@ export function CodeView(props: CodeViewProps) {
     last.current = { text, resetKey };
     if (!v || (prev.text === text && prev.resetKey === resetKey)) return;
     const c = comps.current;
-    v.dispatch({ effects: c.edit.reconfigure([]) });
+    v.dispatch({ effects: c.hist.reconfigure([]) });
     if (v.state.doc.toString() !== text) {
       const line = v.state.doc.lineAt(v.state.selection.main.head).number;
       v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, annotations: reset.of(true) });
       v.dispatch({ selection: { anchor: v.state.doc.line(Math.min(line, v.state.doc.lines)).from } });
     }
-    v.dispatch({ effects: c.edit.reconfigure(editing(editable, save)) });
+    v.dispatch({ effects: c.hist.reconfigure(history()) });
   }, [text, resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

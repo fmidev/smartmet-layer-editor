@@ -17,14 +17,16 @@ export function FileView({ route, change, onScrolled, fromProduct }: { route: Fi
   const [asFile, setAsFile] = useState(false);
   const seq = useRef(0);
 
-  const load = () => {
+  const load = (): Promise<void> => {
     const n = ++seq.current;
-    api<FileDto>("/api/file", { file }).then((d) => {
+    return api<FileDto>("/api/file", { file }).then((d) => {
       if (n !== seq.current) return;
+      if (!edit.acceptLoad(d.hash)) return; // unsaved edits: never replaced by a newer file
       setProblem(undefined);
       setDto(d);
     }, (e: unknown) => {
       if (n !== seq.current) return;
+      if (!edit.acceptLoad(undefined)) return;
       setDto(undefined);
       setProblem(e instanceof ApiError && e.status === 404 ? `File not found: ${file}` : e instanceof Error ? e.message : String(e));
     });
@@ -44,10 +46,6 @@ export function FileView({ route, change, onScrolled, fromProduct }: { route: Fi
   useEffect(() => {
     if (change.seq === lastSeq.current) return;
     lastSeq.current = change.seq;
-    if (edit.isDirty()) { // keep the edited text; only tell whether the file changed on disk
-      if (!change.files || change.files.includes(file)) edit.checkDisk();
-      return;
-    }
     load(); // usedBy/duplicates depend on other files, so any change may matter
   }, [change]); // eslint-disable-line react-hooks/exhaustive-deps
 

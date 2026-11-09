@@ -105,14 +105,15 @@ function productDirs(product: string): { root: string; layers: string } | undefi
   return m ? { root: m[1], layers: `${m[1]}/customers/${m[2]}/layers` } : undefined;
 }
 
-const onlyFile = (file: string): Fs => {
+/** An Fs that knows only which files exist: `known` plus `file`. */
+const filesFs = (known: Set<string>, file: string): Fs => {
   const norm = (f: string) => f.replace(/\/+/g, "/");
-  return { isFile: (f) => norm(f) === file, isDir: () => false, readText: () => undefined, list: () => [] };
+  return { isFile: (f) => { const n = norm(f); return n === file || known.has(n); }, isDir: () => false, readText: () => undefined, list: () => [] };
 };
 
-/** Where the server's json: lookup for `name` would land if only `file` existed. */
-const resolvesTo = (dirs: { root: string; layers: string }, name: string, file: string): boolean =>
-  resolveJsonInclude(onlyFile(file), dirs.root, dirs.layers, name).file === file;
+/** The server's json: lookup for `name` lands on `file` (an earlier existing candidate wins). */
+const resolvesTo = (dirs: { root: string; layers: string }, name: string, file: string, known: Set<string>): boolean =>
+  resolveJsonInclude(filesFs(known, file), dirs.root, dirs.layers, name).file === file;
 
 /** Every "json:..." string value in the document with its path. */
 function jsonRefs(v: JsonValue | undefined, path: JsonPath = [], out: { path: JsonPath; name: string }[] = []) {
@@ -123,14 +124,14 @@ function jsonRefs(v: JsonValue | undefined, path: JsonPath = [], out: { path: Js
 }
 
 /** The json: name that makes the server load `copy`; keeps the original's directory form when it can. */
-function refFor(dirs: { root: string; layers: string }, oldName: string, copy: string): string | undefined {
+function refFor(dirs: { root: string; layers: string }, oldName: string, copy: string, known: Set<string>): string | undefined {
   const base = copy.slice(copy.lastIndexOf("/") + 1);
   const sameForm = oldName.slice(0, oldName.lastIndexOf("/") + 1) + base;
-  if (resolvesTo(dirs, sameForm, copy)) return sameForm;
+  if (resolvesTo(dirs, sameForm, copy, known)) return sameForm;
   for (const prefix of [`${dirs.layers}/`, `${dirs.root}/`]) {
     if (!copy.startsWith(prefix)) continue;
     const name = (prefix === `${dirs.root}/` ? "/" : "") + copy.slice(prefix.length);
-    if (resolvesTo(dirs, name, copy)) return name;
+    if (resolvesTo(dirs, name, copy, known)) return name;
   }
   return undefined;
 }
@@ -138,16 +139,21 @@ function refFor(dirs: { root: string; layers: string }, oldName: string, copy: s
 /**
  * The repoint edit for a private copy: the product's single json: value that loads `include` is set to
  * load `copy` instead. Refused when there is not exactly one such value in the product file.
+ * `known` lists the checkout's existing files: a json: name whose lookup reaches an existing file
+ * before `include` does not load `include`, and the copy must not exist yet.
  */
-export function repointEdit(productFile: string, productText: string, include: string, copy: string): Computed<JsonEdit> {
+export function repointEdit(productFile: string, productText: string, include: string, copy: string, known: Set<string> = new Set()): Computed<JsonEdit> {
   const dirs = productDirs(productFile);
   if (!dirs) return { ok: false, reason: `${productFile} is not a product file` };
+  if (copy.includes("./") || copy.includes("..") || copy.includes("//") || !copy.startsWith(`${dirs.root}/`))
+    return { ok: false, reason: `The copy must be a path below ${dirs.root}/ without "./" or ".."` };
   if (!copy.endsWith(".json") || copy === include) return { ok: false, reason: "The copy must be a new .json file" };
+  if (known.has(copy)) return { ok: false, reason: `${copy} already exists; choose another name` };
   const doc = parseJsonDoc(productText);
-  const hits = jsonRefs(doc.value).filter((r) => resolvesTo(dirs, r.name, include));
+  const hits = jsonRefs(doc.value).filter((r) => resolvesTo(dirs, r.name, include, known));
   if (hits.length === 0) return { ok: false, reason: `${productFile} does not name ${include} itself (it is included through another file); edit the shared file or the including file` };
   if (hits.length > 1) return { ok: false, reason: `${productFile} names ${include} ${hits.length} times; a private copy is offered only for a single reference` };
-  const name = refFor(dirs, hits[0].name, copy);
+  const name = refFor(dirs, hits[0].name, copy, known);
   if (name === undefined) return { ok: false, reason: `${copy} cannot be named with json: from ${productFile}` };
   return { ok: true, edits: [{ op: "set", path: hits[0].path, value: `json:${name}` }] };
 }
