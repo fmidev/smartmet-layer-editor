@@ -365,6 +365,11 @@ describe("/api/smartmet routes", () => {
       await sawReady;
       ctl.abort();
       expect(text).toContain('"type":"smartmet"');
+      for (const l of text.split("\n").filter((l) => l.includes('"type":"smartmet"'))) {
+        const e = JSON.parse(l.slice("data: ".length));
+        expect(e.status.log).toBeUndefined();
+        expect(e.status.errors).toBeUndefined();
+      }
       expect(m.status().state).toBe("ready");
       expect(m.status().pid).not.toBe(first);
       expect(alive(first!)).toBe(false);
@@ -446,7 +451,7 @@ describe("fix round 1", () => {
     const s = m.status();
     expect(s.exitCode).toBe(4);
     expect(s.log!.filter((l) => l.startsWith("xxx")).map((l) => l.length)).toEqual([8192, 8192, 20000 - 2 * 8192]);
-    expect(s.reason).toBe(`Error: after a long line in <checkout>/dali/x ${fx.conf}-sibling`);
+    expect(s.reason).toBe(`Error: after a long line in <checkout>/dali/x ${fx.conf}-sibling ${fx.conf}.d in <checkout>.`);
   });
 
   it("managed status carries the all-interfaces note", async () => {
@@ -529,5 +534,47 @@ describe("fix round 1", () => {
     expect(pids).toHaveLength(1);
     expect(alive(first)).toBe(false);
     expect(alive(pids[0])).toBe(true);
+  });
+
+  it("fix round 2: a crash after ready is explained by later lines, not startup warnings", async () => {
+    const fx = fixture();
+    const m = managed(fx.conf, "crashlater");
+    await m.start();
+    expect(m.status().state).toBe("ready");
+    expect(m.status().note).toMatch(/all network interfaces/);
+    for (let i = 0; i < 100 && m.status().state !== "exited"; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(m.status()).toMatchObject({ state: "exited", exitCode: 5, reason: "Error: late crash" });
+    expect(m.status().note).toBeUndefined();
+    const m2 = managed(fx.conf, "silentcrash");
+    await m2.start();
+    for (let i = 0; i < 100 && m2.status().state !== "exited"; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(m2.status()).toMatchObject({ state: "exited", exitCode: 6, reason: "exited with code 6" });
+  });
+
+  it("fix round 2: the first database line is kept beyond the cap and is the reason", async () => {
+    const fx = fixture();
+    const m = managed(fx.conf, "manyerrors");
+    await m.start();
+    const s = m.status();
+    expect(s.errors).toHaveLength(21);
+    expect(s.errors![20]).toBe('could not translate host name "smartmet-test" to address');
+    expect(s.reason).toBe(`could not translate host name "smartmet-test" to address. ${DB_HINT}`);
+  });
+
+  it("fix round 2: the inside-checkout check uses real paths", async () => {
+    const fx = fixture();
+    fs.mkdirSync(path.join(fx.conf, "tmp"));
+    const link = path.join(fx.tmp, "tmp-link");
+    fs.symlinkSync(path.join(fx.conf, "tmp"), link);
+    const saved = process.env.TMPDIR;
+    process.env.TMPDIR = link;
+    try {
+      const m = managed(fx.conf, "ready");
+      await m.start();
+      expect(m.status().reason).toMatch(/inside the checkout/);
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+    }
   });
 });

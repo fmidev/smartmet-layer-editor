@@ -170,6 +170,10 @@ describe("smartmet-layer-editor CLI", () => {
         ["--smartmet", "file:///etc"],
         ["--smartmet", "http://user:secret@x:8080"],
         ["--smartmet", "http://user@x"],
+        ["--smartmet", "http://user:secret@host:99999"],
+        ["--smartmet", "http://user:secret@[bad"],
+        ["--smartmet", "https://u:secret@h/p?q=1"],
+        ["--smartmet", "user:secret@host"],
         ["--smartmet", "not a url"],
         ["--smartmet", "http://x", "--no-smartmet"],
         ["--smartmet", "http://x", "--smartmetd", "/bin/true"],
@@ -178,12 +182,12 @@ describe("smartmet-layer-editor CLI", () => {
         const r = spawnSync("node", [cli, "--conf", fx.conf, "--no-watch", ...bad], { encoding: "utf8" });
         expect(r.status, bad.join(" ")).toBe(2);
         expect(r.stderr).not.toContain("secret");
-        if (bad[1]?.includes("@")) expect(r.stderr).toContain("a user name or password in the URL is not supported");
+        if (bad[1]?.includes("//") && bad[1].includes("@")) expect(r.stderr).toContain("a user name or password in the URL is not supported");
       }
     } finally {
       fx.cleanup();
     }
-  });
+  }, 30_000);
   it("CLI prints the exit reason with the database hint", async () => {
     const fx = writeFixture();
     const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-fake-"));

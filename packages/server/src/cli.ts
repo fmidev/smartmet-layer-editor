@@ -74,10 +74,11 @@ if (values["no-smartmet"] || (values.smartmet as unknown) === false) {
   } catch {
     url = undefined;
   }
-  if (url !== undefined && (url.username !== "" || url.password !== ""))
+  // The argument is never echoed: it may hold a password even when it does not parse.
+  if ((url !== undefined && (url.username !== "" || url.password !== "")) || /\/\/[^/?#]*@/.test(smartmetUrl))
     fail(2, "Invalid --smartmet: a user name or password in the URL is not supported (it would be shown and logged)");
   if (url === undefined || !["http:", "https:"].includes(url.protocol) || url.search !== "" || url.hash !== "")
-    fail(2, `Invalid --smartmet ${smartmetUrl}; expected an http(s) base URL such as http://host:8080`);
+    fail(2, "Invalid --smartmet URL; expected an http(s) base URL without a query, such as http://host:8080");
   smartmetCfg = { mode: "external", url: url.href.replace(/\/+$/, "") };
 } else {
   let engines: string | undefined;

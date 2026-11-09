@@ -43,7 +43,8 @@ export type EventDto = { type: "changed"; files: RelPath[] } | { type: "index"; 
  * verified, health-checked every 10 s); off: no preview (`reason` says why). `log`: the last 40 lines of
  * the managed child's output, absolute checkout paths written `<checkout>`; `reason` of an exit: the first
  * error line (a database one first), with a hint when it is about the database. POST /api/smartmet/restart
- * restarts a managed server (409 otherwise).
+ * restarts a managed server (409 otherwise). The SSE `smartmet` event carries the status without `log` and
+ * `errors`; fetch GET /api/smartmet for them.
  */
 export interface SmartmetStatusDto {
   mode: "managed" | "external" | "off";

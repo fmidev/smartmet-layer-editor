@@ -22,8 +22,20 @@ if (mode === "dberror") {
 }
 if (mode === "longline") {
   process.stdout.write("x".repeat(20000));
-  process.stdout.write("\\nError: after a long line in " + roots[0] + "/x " + require("node:path").dirname(roots[0]) + "-sibling\\n");
+  process.stdout.write("\\nError: after a long line in " + roots[0] + "/x " + require("node:path").dirname(roots[0]) + "-sibling " + require("node:path").dirname(roots[0]) + ".d in " + require("node:path").dirname(roots[0]) + ".\\n");
   process.exit(4);
+}
+if (mode === "manyerrors") {
+  for (let i = 0; i < 25; i++) console.log("Error: warning " + i);
+  console.log("could not translate host name \\"smartmet-test\\" to address");
+  process.exit(1);
+}
+if (mode === "crashlater" || mode === "silentcrash") {
+  console.log("Error: harmless startup warning");
+  setTimeout(() => {
+    if (mode === "crashlater") console.log("Error: late crash");
+    process.exit(mode === "crashlater" ? 5 : 6);
+  }, 400);
 }
 if (mode === "exit") {
   console.error("Error: cannot read " + roots[0] + "/customers");

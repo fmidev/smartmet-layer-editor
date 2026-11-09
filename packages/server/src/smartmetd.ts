@@ -47,13 +47,17 @@ const ERROR_LINE = /EXCEPTION|Failed|Error|error:|could not/;
 const DB_ERROR = /could not translate host name|connection refused|Connection error|PostgreSQL connection|smartmet-test|:5444\b/i;
 export const DB_HINT =
   "The generated engine configs use the FMI test database (smartmet-test:5444); give your own engine configs with --smartmet-engines <dir> or use --smartmet <url>.";
+/** Set while the managed server is starting or ready. */
 export const allInterfacesNote = (port: number) =>
   `smartmetd listens on all network interfaces (port ${port}); it has no option to bind 127.0.0.1 only. Use --no-smartmet or --smartmet <url> if that is a problem.`;
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** Replaces `abs` (as a whole path: followed by "/" or a non-path character) with `name`. */
+/**
+ * Replaces `abs` as a whole path with `name`: followed by "/", the end, punctuation, or a "." that ends a
+ * sentence; not when the name continues (a sibling such as `<abs>-old` or `<abs>.d`).
+ */
 const redact = (abs: string, name: string) => {
-  const re = new RegExp(`${escapeRegExp(abs)}(?=/|$|[^\\w.~+-])`, "g");
+  const re = new RegExp(`${escapeRegExp(abs)}(?=/|$|[^\\w.~+-]|\\.(?:$|[^\\w~+-]))`, "g");
   return (line: string) => line.replace(re, name);
 };
 /** smartmetd expands $(...) in configuration strings; such a path would change meaning. */
@@ -178,6 +182,8 @@ export class SmartmetManager {
   private dir: string | undefined;
   private log: string[] = [];
   private errors: string[] = [];
+  /** error lines seen after the server was ready (the reason of a later crash) */
+  private lateErrors: string[] = [];
   private partial = { out: "", err: "" };
   /** bumped by stop(): a run's late events are ignored */
   private run = 0;
@@ -352,7 +358,14 @@ export class SmartmetManager {
     for (const p of [cfg.conf, cfg.engines, templates, tmp]) {
       if (p?.includes(SHELLISH)) return this.set({ mode: "off", state: "off", reason: `path ${p} contains '$(' which smartmetd would expand` });
     }
-    const inside = path.relative(cfg.conf, path.resolve(tmp));
+    const real = (p: string) => {
+      try {
+        return fs.realpathSync.native(p);
+      } catch {
+        return path.resolve(p);
+      }
+    };
+    const inside = path.relative(real(cfg.conf), real(tmp));
     if (!inside.startsWith("..") && !path.isAbsolute(inside)) {
       return this.set({ mode: "off", state: "off", reason: `the temporary directory ${tmp} is inside the checkout; set TMPDIR elsewhere` });
     }
@@ -381,6 +394,8 @@ export class SmartmetManager {
     const env = childEnv(this.opts.env ?? process.env, this.opts.preload === undefined ? DEFAULT_PRELOAD : this.opts.preload);
     this.log = [];
     this.errors = [];
+    this.lateErrors = [];
+    let ready = false;
     this.partial = { out: "", err: "" };
     const child = spawn(nice ? "nice" : binary, nice ? ["-n", "10", binary, ...args] : args, {
       cwd: cfg.engines ?? dir,
@@ -395,7 +410,10 @@ export class SmartmetManager {
       const line = sanitize(raw);
       this.log.push(line);
       if (this.log.length > LOG_LINES) this.log.splice(0, this.log.length - LOG_LINES);
-      if (this.errors.length < ERROR_LINES && ERROR_LINE.test(line) && !this.errors.includes(line.trim())) this.errors.push(line.trim());
+      if (ERROR_LINE.test(line)) {
+        pin(this.errors, line.trim());
+        if (ready) pin(this.lateErrors, line.trim());
+      }
     };
     const take = (key: "out" | "err", chunk: Buffer, end = false) => {
       const text = this.partial[key] + chunk.toString("utf8");
@@ -422,9 +440,9 @@ export class SmartmetManager {
       child.once("close", () => resolve());
     });
     this.exited = exited;
-    const base = { mode: "managed" as const, url, roots, note: allInterfacesNote(port), ...(child.pid !== undefined ? { pid: child.pid } : {}) };
-    let ready = false;
-    this.set({ ...base, state: "starting" });
+    const base = { mode: "managed" as const, url, roots, ...(child.pid !== undefined ? { pid: child.pid } : {}) };
+    const note = allInterfacesNote(port);
+    this.set({ ...base, state: "starting", note });
 
     // Exit: reported whenever it happens (during startup or later), unless stop() asked for it.
     void exited.then(() => {
@@ -435,13 +453,10 @@ export class SmartmetManager {
         spawnError !== undefined
           ? sanitize(spawnError.message)
           : (this.current.reason ??
-              this.errors.find((l) => DB_ERROR.test(l)) ??
-              this.errors[0] ??
+              firstError(ready ? this.lateErrors : this.errors) ??
               (child.signalCode !== null
                 ? `killed by ${child.signalCode}`
-                : ready
-                  ? undefined
-                  : `exited with code ${child.exitCode} before it was ready`)),
+                : `exited with code ${child.exitCode}${ready ? "" : " before it was ready"}`)),
       );
       this.set({ ...base, state: "exited", exitCode: child.exitCode, ...(reason !== undefined ? { reason } : {}) });
     });
@@ -458,7 +473,7 @@ export class SmartmetManager {
         if (r.status === 200 || !roots.includes("wms")) {
           if (run === this.run && !gone) {
             ready = true;
-            this.set({ ...base, state: "ready" });
+            this.set({ ...base, state: "ready", note });
           }
           return;
         }
@@ -482,4 +497,15 @@ export class SmartmetManager {
 /** The reason with the database hint when it is about the database. */
 function withHint(reason: string | undefined): string | undefined {
   return reason !== undefined && DB_ERROR.test(reason) ? `${reason}. ${DB_HINT}` : reason;
+}
+
+/** Adds an error line: the first ERROR_LINES distinct ones, and always the first database one. */
+function pin(list: string[], line: string): void {
+  if (list.includes(line)) return;
+  if (list.length < ERROR_LINES || (DB_ERROR.test(line) && !list.some((l) => DB_ERROR.test(l)))) list.push(line);
+}
+
+/** The line that explains a failure best: a database one, else the first. */
+function firstError(list: string[]): string | undefined {
+  return list.find((l) => DB_ERROR.test(l)) ?? list[0];
 }

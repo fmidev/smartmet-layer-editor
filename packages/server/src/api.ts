@@ -463,7 +463,8 @@ export function registerApi(app: FastifyInstance, co: Checkout, state: CheckoutS
     const stream = new Readable({ read() {} });
     const send = (e: EventDto) => void stream.push(`data: ${JSON.stringify(e)}\n\n`);
     const unsubscribeIndex = state.subscribe(send);
-    const unsubscribeSmartmet = smartmet.onChange((status) => send({ type: "smartmet", status }));
+    // Without log and errors (GET /api/smartmet has them): a state change stays a small event.
+    const unsubscribeSmartmet = smartmet.onChange(({ log: _log, errors: _errors, ...status }) => send({ type: "smartmet", status }));
     const unsubscribe = () => {
       unsubscribeIndex();
       unsubscribeSmartmet();
