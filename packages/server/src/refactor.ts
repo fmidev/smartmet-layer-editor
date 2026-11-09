@@ -41,6 +41,7 @@ import {
   type RNode,
 } from "@smartmet-layer-editor/core";
 import type {
+  AnalysisFailedDto,
   AnalysisUpdatingDto,
   DuplicatesDto,
   EditResponse,
@@ -222,18 +223,36 @@ export function registerRefactorApi(
     const latest = state.report.latest();
     // A peek asks for nothing: only a report already asked for is coming.
     const indexing = state.report.pending() || (!peek && latest?.stale !== false && state.status().state === "building");
+    const refactorDisabled = disabledBy(latest?.value.symlinks);
     const flags = {
       indexing,
       ...(indexing && latest !== undefined ? { updating: true as const } : {}),
       ...(latest?.stale === true ? { stale: true as const } : {}),
       ...(state.report.failed() ? { failed: true as const } : {}),
       ...(latest === undefined && !indexing ? { unanalysed: true as const } : {}),
+      ...(refactorDisabled !== undefined ? { refactorDisabled } : {}),
     };
     return { report: latest?.value, flags };
   };
   const analysisWaitMs = opts.analysisWaitMs ?? 25_000;
-  const updating = (reply: FastifyReply) =>
-    reply.code(503).send({ error: "analysis-updating", reason: "The checkout is being analysed after a change; retry in a moment" } satisfies AnalysisUpdatingDto);
+  /** No probe index of the current state: 500 when making it failed (the next request tries again), else 503. */
+  const updating = (reply: FastifyReply) => {
+    const failure = state.probes.failureReason();
+    if (failure !== undefined)
+      return reply.code(500).send({ error: "analysis-failed", reason: `Analysing the checkout failed: ${message(failure)} (see the server log)` } satisfies AnalysisFailedDto);
+    return reply.code(503).send({ error: "analysis-updating", reason: "The checkout is being analysed after a change; retry in a moment" } satisfies AnalysisUpdatingDto);
+  };
+
+  /**
+   * Why no refactoring may be applied, or undefined. The proof keys files by path and cannot tell
+   * that two paths are one file, so a checkout with symbolic links below the roots is refused.
+   */
+  const disabledBy = (symlinks: readonly string[] | undefined): string | undefined => {
+    if (symlinks === undefined || symlinks.length === 0) return undefined;
+    const shown = symlinks.slice(0, 3).map((f) => rel(f) ?? f);
+    const more = symlinks.length > shown.length ? ` and ${symlinks.length - shown.length} more` : "";
+    return `Refactoring is disabled: the checkout contains symlinks (${shown.join(", ")}${more}), which the equivalence proof does not model.`;
+  };
 
   const proofDto = (r: ProofResult): ProofDto => ({
     ok: r.ok,
@@ -373,8 +392,12 @@ export function registerRefactorApi(
     try {
       const req = parseRefactorRequest(co, request.body);
       // The proof needs the probe index of the current state: wait for it (never prove without).
+      // Without a watcher only one made after this request started counts.
+      state.refreshUnwatched();
       const pr = await state.probes.fresh(analysisWaitMs);
       if (pr === undefined || state.probes.current() !== pr) return updating(reply);
+      const disabled = disabledBy(pr.symlinks);
+      if (disabled !== undefined) return reply.code(422).send({ error: "refused", reason: disabled });
       const r = planRefactor(co, req, pr);
       if (!r.ok) return reply.code(422).send({ error: "refused", reason: message(r.reason) });
       const files = filesOf(r.plan);
@@ -410,7 +433,12 @@ export function registerRefactorApi(
       return reply.code(404).send({ error: "unknown-plan" });
     }
     // The re-proof needs the probe index of the current state (checked again inside the queue).
-    if ((await state.probes.fresh(analysisWaitMs)) === undefined) return updating(reply);
+    // Without a watcher only one made after this request started counts.
+    state.refreshUnwatched();
+    const ready = await state.probes.fresh(analysisWaitMs);
+    if (ready === undefined) return updating(reply);
+    const disabled = disabledBy(ready.symlinks);
+    if (disabled !== undefined) return reply.code(422).send({ error: "refused", reason: disabled });
 
     /** The first file not as at the preview. */
     const changedFile = (): RelPath | undefined =>
@@ -442,6 +470,8 @@ export function registerRefactorApi(
       const pr = state.probes.current();
       // The checkout changed while waiting (e.g. the server snapshot): the index is being made again.
       if (pr === undefined) return stop(503, { error: "analysis-updating", reason: "The checkout changed; retry in a moment" });
+      const off = disabledBy(pr.symlinks);
+      if (off !== undefined) return stop(422, { error: "refused", reason: off });
       const again = planRefactor(co, stored.req, pr);
       if (!again.ok) return stop(409, { error: "stale", reason: message(again.reason) });
       if (signature(again.plan) !== stored.signature) return stop(409, { error: "stale", reason: "The refactoring would now make different changes; preview it again" });

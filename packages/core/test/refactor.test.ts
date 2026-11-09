@@ -5,9 +5,10 @@ import { describe, expect, it } from "vitest";
 import { fixture } from "./fixtures.js";
 import { memFs } from "../src/fs.js";
 import { nodeFs } from "../src/node.js";
-import { openCheckout, type Checkout } from "../src/tree/tree.js";
+import { openCheckout, symlinksUnder, type Checkout } from "../src/tree/tree.js";
 import { buildUsageIndex } from "../src/usage/usage.js";
-import { findDuplicateFiles } from "../src/refactor/duplicates.js";
+import { analyseDuplication, findDuplicateFiles } from "../src/refactor/duplicates.js";
+import { buildCheckoutIndex } from "../src/index/checkout-index.js";
 import {
   planConsolidate,
   planExtractInclude,
@@ -511,5 +512,52 @@ describe("proveEquivalent", () => {
     expect(proveEquivalent(co, ok, { probes })).toMatchObject({ ok: true, checked: 2 });
     // without the index every product of the root is resolved
     expect(proveEquivalent(co, ok)).toMatchObject({ ok: true, checked: 4 });
+  });
+});
+
+describe("symbolic links below the roots (the proof keys paths lexically)", () => {
+  it("are recorded by the probe index and the duplication report", async () => {
+    const dir = nodeFsApi.realpathSync(nodeFsApi.mkdtempSync(path.join(os.tmpdir(), "slayer-refactor-")));
+    try {
+      const product = (inc: string) =>
+        JSON.stringify({ title: "T", abstract: "A", projection: { crs: "EPSG:3067", xsize: 10, ysize: 10, bbox: [0, 0, 1, 1] }, views: [{ layers: [{ layer_type: "map", map: `json:${inc}` }] }] });
+      for (const [rel, text] of Object.entries({
+        "wms/customers/a/products/p.json": product("m1.json"),
+        "wms/customers/a/layers/m1.json": '{"lines":true}',
+        "wms/customers/a/layers/m2.json": '{"lines":true}',
+        "wms/customers/b/products/q.json": product("m1.json"),
+        "dali/customers/c/products/r.json": "{}",
+      })) {
+        nodeFsApi.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        nodeFsApi.writeFileSync(path.join(dir, rel), text);
+      }
+      // The final review's repro: customer b's layers are customer a's.
+      nodeFsApi.symlinkSync("../a/layers", path.join(dir, "wms/customers/b/layers"));
+      nodeFsApi.symlinkSync("r.json", path.join(dir, "dali/customers/c/products/s.json"));
+      nodeFsApi.symlinkSync("missing.json", path.join(dir, "dali/customers/c/products/dangling.json"));
+      const co = openCheckout(nodeFs, dir);
+      const expected = [
+        `${dir}/dali/customers/c/products/dangling.json`,
+        `${dir}/dali/customers/c/products/s.json`,
+        `${dir}/wms/customers/b/layers`,
+      ];
+      expect(await symlinksUnder(co)).toEqual(expected);
+      const probes = await probeIndex(co);
+      expect(probes.symlinks).toEqual(expected);
+      const report = await analyseDuplication(co, (await buildCheckoutIndex(co)).usage);
+      expect(report.symlinks).toEqual(expected);
+      // Why they must refuse refactoring: the proof alone would pass a plan that breaks q.json.
+      const A = `${dir}/wms/customers/a/layers`;
+      const r = planConsolidate(co, { files: [`${A}/m1.json`, `${A}/m2.json`], keep: `${A}/m2.json` }, { probes });
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(proveEquivalent(co, r.plan, { probes }).ok).toBe(true);
+    } finally {
+      nodeFsApi.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("none in an ordinary checkout", async () => {
+    const co = openCheckout(memFs({ [`${C}/wms/customers/a/products/p.json`]: "{}" }), C);
+    expect((await probeIndex(co)).symlinks).toEqual([]);
   });
 });

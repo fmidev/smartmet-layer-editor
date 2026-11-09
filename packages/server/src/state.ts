@@ -62,6 +62,8 @@ export class CheckoutState {
   private own = new Map<RelPath, { sig: string; at: number }>();
   /** Counts changes of the checkout seen (own writes, watcher reports): see generation(). */
   private changes = 0;
+  /** Without a watcher: how often the probe index was declared out of date for a request (refreshUnwatched). */
+  private unwatchedRefreshes = 0;
   private lastChange = 0;
   /** the generation the current index was built at (its build started then and succeeded) */
   private indexGeneration = -1;
@@ -78,8 +80,8 @@ export class CheckoutState {
     this.pause = opts.pause ?? yieldToEventLoop;
     this.log = opts.log ?? ((err) => console.error(err));
     const debounce = opts.analysisDebounceMs ?? 10_000;
-    const host = (what: "report" | "probes", ready: (urgent: boolean) => boolean): LazyHost => ({
-      generation: () => this.changes,
+    const host = (what: "report" | "probes", ready: (urgent: boolean) => boolean, generation = () => this.changes): LazyHost => ({
+      generation,
       lastChangeAt: () => this.lastChange,
       ready,
       closed: () => this.closed,
@@ -94,10 +96,32 @@ export class CheckoutState {
     );
     // In the background not while the index builds (they would only compete for the CPU); for a
     // waiting preview or apply at once, since it reads only the files.
-    this.probes = new Lazy((pause) => probeIndex(this.co, { pause }), host("probes", (urgent) => urgent || !this.building), debounce);
+    // Its generation also moves on refreshUnwatched (equal to generation() while there is a watcher).
+    this.probes = new Lazy(
+      (pause) => probeIndex(this.co, { pause }),
+      host("probes", (urgent) => urgent || !this.building, () => this.changes + this.unwatchedRefreshes),
+      debounce,
+    );
   }
 
-  /** A change of the checkout was seen. */
+  /**
+   * Without a watcher (--no-watch) a change made outside the API is never seen, so nothing derived
+   * from the files could be trusted to be current. The probe index, which a refactoring's proof relies
+   * on, is then declared out of date for every preview and apply: they wait for one made after the
+   * request started. With a watcher this does nothing.
+   */
+  refreshUnwatched(): void {
+    if (this.opts.watch || this.closed) return;
+    this.unwatchedRefreshes++;
+    this.probes.changed();
+  }
+
+  /**
+   * A change of the checkout was seen. (A watcher report arrives a few milliseconds after the write
+   * itself; within that window a derived analysis still counts as current. Applying a refactoring
+   * re-checks its own files' hashes inside the writer queue, so only an unrelated external write in
+   * those milliseconds could slip through.)
+   */
   private bump(): void {
     this.changes++;
     this.lastChange = Date.now();

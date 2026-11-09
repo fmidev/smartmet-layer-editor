@@ -12,6 +12,7 @@
 // no askpass program, and a timeout (60 s for the network and a commit's hooks, 15 s otherwise); they
 // keep the user's configuration and credential helpers. This module writes no file itself: an
 // untracked file is discarded through the writer, so it can be undone.
+import * as fs from "node:fs";
 import * as path from "node:path";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Checkout } from "@smartmet-layer-editor/core";
@@ -19,7 +20,7 @@ import type { GitChangeStatus, GitDiffDto, GitStatusDto, LintResultDto, RelPath 
 import { toAbs } from "./paths.js";
 import { runProcess, type RunResult } from "./run.js";
 import { redact } from "./smartmetd.js";
-import { Serial, sha256, type Editor, type Outcome } from "./write.js";
+import { MAX_PLANNED_FILES, Serial, sha256, type Editor, type Outcome } from "./write.js";
 
 export type LintHook = (files: RelPath[]) => Promise<LintResultDto>;
 
@@ -30,6 +31,8 @@ export interface GitOptions {
   gh?: string;
   /** files changed by git (a branch switch, a restore): reported like the writer's own writes */
   written: (files: RelPath[]) => void;
+  /** the undo history was cleared because the branch changed (the reason, for the user) */
+  historyCleared?: (reason: string) => void;
   log: (err: unknown) => void;
 }
 
@@ -38,7 +41,8 @@ const FEATURE = /^feature\/([A-Z][A-Z0-9]{1,15}-\d{1,7})$/;
 /** A branch name read from git (origin's HEAD) that is safe to put in an argument and a URL. */
 const SAFE_BRANCH = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,200}$/;
 const MAX_MESSAGE = 5000;
-const MAX_FILES = 1000;
+/** As many files as one refactoring may write, so its commit handoff is accepted. */
+const MAX_FILES = MAX_PLANNED_FILES;
 const MAX_TITLE = 256;
 const MAX_BODY = 65_536;
 const MAX_ERROR_TEXT = 4000;
@@ -159,6 +163,8 @@ const NOT_A_REPO: GitStatusDto = { isRepo: false, onDefault: false, changed: [],
 export class GitService {
   private readonly listeners = new Set<(s: GitStatusDto) => void>();
   private last: string | undefined;
+  /** the branch of the last status read (noteBranch) */
+  private seenBranch: string | undefined;
   private timer: NodeJS.Timeout | undefined;
   private closed = false;
   private readonly hide: (text: string) => string;
@@ -180,6 +186,21 @@ export class GitService {
       if (this.top !== undefined && this.top !== co.path) t = redact(this.top, "<repository>")(t);
       return t.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/gi, "$1");
     };
+  }
+
+  /**
+   * The branch seen in a status (switched here or outside). When it changes, the undo history is
+   * cleared: its entries describe the files of the other branch, and undoing one would skip every file
+   * ("already as the step leaves it") while reporting success.
+   */
+  private noteBranch(s: GitStatusDto): void {
+    if (!s.isRepo) return;
+    const now = s.detached === true ? "(detached HEAD)" : (s.branch ?? "(detached HEAD)");
+    const was = this.seenBranch;
+    this.seenBranch = now;
+    if (was === undefined || was === now || this.editor.history.empty()) return;
+    this.editor.history.clear();
+    this.opts.historyCleared?.(`The branch changed from ${was} to ${now}: the undo history was cleared.`);
   }
 
   /** Called with the status whenever it differs from the last one sent. */
@@ -210,6 +231,7 @@ export class GitService {
 
   private publish(s: GitStatusDto): void {
     if (this.closed) return;
+    this.noteBranch(s);
     const json = JSON.stringify(s);
     if (json === this.last) return;
     this.last = json;
@@ -456,6 +478,8 @@ export class GitService {
     return this.operation(async () => {
       await this.requireRepo();
       const def = await this.defaultBranch();
+      // The branch before, for noteBranch (when no status was read yet).
+      this.seenBranch ??= (await this.branch()) ?? "(detached HEAD)";
       const before = await this.headCommit();
       const exists = (await this.git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { read: true })).code === 0;
       if (exists) await this.must(["switch", branch]);
@@ -606,6 +630,24 @@ export class GitService {
     });
   }
 
+  /** The original path (checkout-relative, a file git may touch) of `rel` when it is a staged rename, else undefined. Call inside the queue. */
+  private async renamedFrom(rel: RelPath): Promise<RelPath | undefined> {
+    const prefix = await this.prefix();
+    if (prefix === undefined) return undefined;
+    const r = await this.git(["status", "--porcelain=v2", "-z", "--untracked-files=no"], { read: true });
+    if (r.code !== 0) return undefined;
+    const recs = r.stdout.toString("utf8").split("\0");
+    for (let i = 0; i < recs.length; i++) {
+      if (!recs[i].startsWith("2 ")) continue;
+      const at = afterFields(recs[i], 9);
+      const orig = recs[++i];
+      if (at < 0 || orig === undefined || this.underRoots(prefix, recs[i - 1].slice(at)) !== rel || recs[i - 1][2] !== "R") continue;
+      const from = this.underRoots(prefix, orig);
+      return from !== undefined && this.checkedFile(from) !== undefined ? from : undefined;
+    }
+    return undefined;
+  }
+
   discard(body: unknown): Promise<Outcome> {
     if (!isObj(body) || !onlyKeys(body, ["file", "confirm"]) || typeof body.file !== "string")
       return Promise.resolve({ status: 400, body: { error: "Bad request body" } });
@@ -623,6 +665,8 @@ export class GitService {
       // Not in HEAD (added, intent-to-add, a rename's new name): restoring from HEAD would delete it for
       // good, so it is removed through the writer (undoable) and then unstaged.
       const inHead = !untracked && (await this.git(["cat-file", "-e", `HEAD:./${rel}`], { read: true })).code === 0;
+      // A staged rename: its original path's deletion is discarded too (restored from HEAD).
+      const from = inHead || untracked ? undefined : await this.renamedFrom(rel);
       if (!inHead) {
         const name = path.posix.basename(rel);
         const exists = this.co.fs.isFile(abs);
@@ -639,6 +683,17 @@ export class GitService {
             const note = exists ? "\nThe file was removed (Undo brings it back) but is still staged." : "";
             return { status: 409, body: { error: "git", message: this.failure(["restore"], r, LOCAL_MS) + note } };
           }
+        }
+        if (from !== undefined) {
+          // The original's file was moved away; a file there now (made since) is left as it is.
+          let there = true;
+          try {
+            fs.lstatSync(this.checkedFile(from)!);
+          } catch {
+            there = false;
+          }
+          await this.must(["restore", "--source=HEAD", "--staged", ...(there ? [] : ["--worktree"]), "--", from]);
+          if (!there) this.opts.written([from]);
         }
       } else {
         await this.must(["restore", "--source=HEAD", "--staged", "--worktree", "--", rel]);

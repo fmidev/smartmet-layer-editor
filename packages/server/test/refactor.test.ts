@@ -57,7 +57,7 @@ afterEach(async () => {
   for (const u of upstreams.splice(0)) await u.close();
 });
 
-async function setup(o: { smartmet?: SmartmetManager; refactor?: RefactorOptions; pause?: () => Promise<void>; debounceMs?: number } = {}): Promise<Ctx> {
+async function setup(o: { smartmet?: SmartmetManager; refactor?: RefactorOptions; pause?: () => Promise<void>; debounceMs?: number; watch?: boolean } = {}): Promise<Ctx> {
   const fx = writeFixture();
   fx.write(MAP, pretty(SHARED));
   fx.write(A, pretty(product("A", "ecmwf")));
@@ -70,7 +70,7 @@ async function setup(o: { smartmet?: SmartmetManager; refactor?: RefactorOptions
     conf: fx.conf,
     token,
     port: () => port,
-    watch: false,
+    watch: o.watch ?? false,
     log: () => {},
     ...(o.smartmet !== undefined ? { smartmet: o.smartmet } : {}),
     ...(o.refactor !== undefined ? { refactor: o.refactor } : {}),
@@ -359,7 +359,7 @@ describe("preview and apply", () => {
   });
 
   it("preview with a stale index waits for the analysis; apply after it", async () => {
-    const c = await setup();
+    const c = await setup({ watch: true });
     await analysed(c);
     // a change just before the preview: the preview waits for the new probe index
     const gen = c.state.generation();
@@ -390,6 +390,27 @@ describe("preview and apply", () => {
     release();
   });
 
+  it("failed analysis answers 500 with its reason; the next request tries again", async () => {
+    let fail = false;
+    const c = await setup({
+      pause: async () => {
+        if (fail) throw new Error("disk on fire");
+      },
+    });
+    await analysed(c);
+    fail = true;
+    c.state.noteWritten([C]);
+    const req = { kind: "use-include", args: { product: A, path: ["views", 0, "layers", 1], include: MAP } };
+    const p = await c.post("/api/refactor/preview", req);
+    expect(p.status).toBe(500);
+    expect(p.body).toMatchObject({ error: "analysis-failed" });
+    expect(p.body.reason).toContain("disk on fire");
+    fail = false;
+    const again = await c.post("/api/refactor/preview", req);
+    expect(again.status).toBe(200);
+    expect(again.body.proof.ok).toBe(true);
+  });
+
   it("preview refuses a create in a missing or symlinked directory", async () => {
     const c = await setup();
     await analysed(c);
@@ -401,7 +422,8 @@ describe("preview and apply", () => {
     c.state.noteWritten([`${FMI}/layers/linked`]);
     const linked = await c.post("/api/refactor/preview", { kind: "extract-include", args: { occurrences, newFile: `${FMI}/layers/linked/x.json` } });
     expect(linked.status).toBe(422);
-    expect(linked.body.reason).toMatch(/symbolic link|directory/);
+    // any symlink below the roots disables refactoring before the directory itself is looked at
+    expect(linked.body.reason).toMatch(/^Refactoring is disabled: the checkout contains symlinks \(wms\/customers\/fmi\/layers\/linked\)/);
   });
 
   it("apply refused when proof fails", async () => {
@@ -619,5 +641,81 @@ describe("server check", () => {
   it("capabilities carry titles and abstracts", () => {
     const caps = parseCapabilities("<WMS_Capabilities><Capability><Layer><Title>root</Title><Layer><Name>a</Name><Title>T &amp; t</Title><Abstract>Ab</Abstract></Layer></Layer></Capability></WMS_Capabilities>");
     expect(caps.get("a")).toMatchObject({ title: "T & t", abstract: "Ab" });
+  });
+});
+
+// The final review's two proof gaps: symlinks below the roots, and --no-watch.
+describe("refactoring refused or re-analysed where the proof cannot see", () => {
+  const P = (inc: string) =>
+    pretty({ title: "T", abstract: "A", projection: { crs: "EPSG:3067", xsize: 10, ysize: 10, bbox: [0, 0, 1, 1] }, views: [{ layers: [{ layer_type: "map", map: `json:${inc}` }] }] });
+  const L = "wms/customers/a/layers";
+  const consolidate = { kind: "consolidate", args: { files: [`${L}/m1.json`, `${L}/m2.json`], keep: `${L}/m2.json` } };
+  const write = (c: Ctx) => {
+    c.fx.write("wms/customers/a/products/p.json", P("m1.json"));
+    c.fx.write(`${L}/m1.json`, '{ "lines": true }\n');
+    c.fx.write(`${L}/m2.json`, '{ "lines": true }\n');
+  };
+
+  it("a checkout with symlinks below the roots: preview and apply refused, the report says so", async () => {
+    const c = await setup();
+    write(c);
+    c.state.noteWritten(["wms/customers/a/products/p.json", `${L}/m1.json`, `${L}/m2.json`]);
+    await analysed(c);
+    const before = await c.post("/api/refactor/preview", consolidate);
+    expect(before.status).toBe(200);
+    expect(before.body.proof.ok).toBe(true);
+    // the repro: customer b publishes a's layers through a directory symlink; the proof alone would pass
+    c.fx.write("wms/customers/b/products/q.json", P("m1.json"));
+    fs.symlinkSync("../a/layers", path.join(c.fx.conf, "wms/customers/b/layers"));
+    c.state.noteWritten(["wms/customers/b/products/q.json", "wms/customers/b/layers"]);
+    const p = await c.post("/api/refactor/preview", consolidate);
+    expect(p.status).toBe(422);
+    expect(p.body).toEqual({
+      error: "refused",
+      reason: "Refactoring is disabled: the checkout contains symlinks (wms/customers/b/layers), which the equivalence proof does not model.",
+    });
+    const a = await c.post("/api/refactor/apply", { planId: before.body.planId });
+    expect(a.status).toBe(422);
+    expect(a.body.reason).toMatch(/^Refactoring is disabled/);
+    expect(c.read(`${L}/m1.json`)).toBeDefined();
+    const report = await analysed(c);
+    expect(report.refactorDisabled).toMatch(/wms\/customers\/b\/layers/);
+    const s = await c.get(`/api/suggestions?product=${encodeURIComponent(A)}`);
+    expect(s.body.refactorDisabled).toBe(report.refactorDisabled);
+  });
+
+  it("without a watcher, preview and apply use a probe index made after the request", async () => {
+    const c = await setup({ watch: false });
+    write(c);
+    c.state.noteWritten(["wms/customers/a/products/p.json", `${L}/m1.json`, `${L}/m2.json`]);
+    await analysed(c);
+    const first = await c.post("/api/refactor/preview", consolidate);
+    expect(first.status).toBe(200);
+    expect(first.body.proof).toMatchObject({ ok: true, checked: 1 });
+    // another tool adds a product reading the file about to be deleted; nothing reports it
+    c.fx.write("wms/customers/a/products/q.json", P("m1.json"));
+    const second = await c.post("/api/refactor/preview", consolidate);
+    expect(second.status).toBe(200);
+    expect(second.body.proof).toMatchObject({ ok: true, checked: 2 });
+    expect(second.body.diff.map((d: { file: string }) => d.file)).toContain("wms/customers/a/products/q.json");
+    // the plan previewed before the change would now make different changes
+    const stale = await c.post("/api/refactor/apply", { planId: first.body.planId });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toBe("stale");
+    const ok = await c.post("/api/refactor/apply", { planId: second.body.planId });
+    expect(ok.status).toBe(200);
+    expect(c.read("wms/customers/a/products/q.json")).toContain("json:m2.json");
+    expect(c.read(`${L}/m1.json`)).toBeUndefined();
+  });
+
+  it("with a watcher, preview does not re-analyse an unchanged checkout", async () => {
+    const c = await setup({ watch: true });
+    await analysed(c);
+    const req = { kind: "use-include", args: { product: A, path: ["views", 0, "layers", 1], include: MAP } };
+    expect((await c.post("/api/refactor/preview", req)).status).toBe(200);
+    const pr = c.state.probes.current();
+    expect(pr).toBeDefined();
+    expect((await c.post("/api/refactor/preview", req)).status).toBe(200);
+    expect(c.state.probes.current()).toBe(pr);
   });
 });

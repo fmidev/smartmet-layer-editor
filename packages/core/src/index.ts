@@ -19,6 +19,7 @@ export {
   looksValidFilename,
   openCheckout,
   rootDir,
+  symlinksUnder,
   wmsLayerName,
   type Checkout,
   type ProductRef,

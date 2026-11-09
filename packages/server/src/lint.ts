@@ -20,14 +20,15 @@ import { toAbs } from "./paths.js";
 import { runProcess, type RunResult } from "./run.js";
 import { redact } from "./smartmetd.js";
 import type { GitService } from "./git.js";
-import { Serial } from "./write.js";
+import { MAX_PLANNED_FILES, Serial } from "./write.js";
 
 type Problem = LintResultDto["problems"][number];
 type ToolName = LintResultDto["tools"][number]["name"];
 
 const TIMEOUT_MS = 120_000;
 const MAX_OUTPUT = 32 * 1024 * 1024;
-const MAX_FILES = 1000;
+/** As many files as one refactoring may write, so its commit handoff is accepted. */
+const MAX_FILES = MAX_PLANNED_FILES;
 const CHUNK = 100;
 const MAX_REASON = 300;
 /** The lines vnu sees before the fragment: the XML declaration and the <svg> start tag. */
@@ -266,8 +267,11 @@ async function lintNow(co: Checkout, files: RelPath[]): Promise<LintResultDto> {
   await nodeTool("stylelint", wanted.stylelint, ["--formatter", "json"], parseStylelint);
 
   // xmllint, one file at a time (as validate-xml.sh).
-  if (wanted.xml.length === 0) tools.push({ name: "xmllint", available: true, ran: false });
-  else {
+  if (wanted.xml.length === 0) {
+    // Not needed: listed as available only when it is installed.
+    const v = await run("xmllint", ["--version"], co.path);
+    tools.push({ name: "xmllint", available: v.spawnError === undefined && v.code === 0, ran: false });
+  } else {
     let reason: string | undefined;
     let available = true;
     const found: Problem[] = [];

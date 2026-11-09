@@ -8,7 +8,7 @@ import { applyJsonEdits } from "../jsondoc/edit.js";
 import { resolveFilePath } from "../resolve/lookup.js";
 import { resolveProduct } from "../resolve/product.js";
 import { toJson } from "../resolve/rnode.js";
-import { listProducts, rootDir, wmsLayerName, type Checkout, type ProductRef, type RootKind } from "../tree/tree.js";
+import { listProducts, rootDir, symlinksUnder, wmsLayerName, type Checkout, type ProductRef, type RootKind } from "../tree/tree.js";
 import type { Issue, JsonValue } from "../types.js";
 import { compareBytes } from "../util/compare.js";
 import { normalizePath } from "../util/path.js";
@@ -288,6 +288,12 @@ export function probingFs(base: Fs, probed: (path: string) => void, listed: (dir
 export interface ProbeIndex {
   /** the checkout's roots when the index was built */
   roots: RootKind[];
+  /**
+   * Every symbolic link (file or directory) below the roots when the index was built (see
+   * symlinksUnder). The proof keys paths lexically and cannot tell that two paths are one file, so a
+   * refactoring must not be offered while there are any.
+   */
+  symlinks: string[];
   /** product files whose resolution probed one of the paths or listed a directory holding one */
   productsProbing(paths: Iterable<string>): string[];
 }
@@ -312,8 +318,10 @@ export async function probeIndex(co: Checkout, opts: { pause?: () => Promise<voi
       if (++n % batch === 0) await opts.pause?.();
     }
   }
+  const symlinks = await symlinksUnder(co, opts.pause);
   return {
     roots: [...co.roots],
+    symlinks,
     productsProbing(paths) {
       const hit = new Set<number>();
       for (const f of paths) {

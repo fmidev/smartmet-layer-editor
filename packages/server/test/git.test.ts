@@ -10,7 +10,8 @@ import * as http from "node:http";
 import * as os from "node:os";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createApp, type AppOptions } from "../src/app.js";
-import type { GitStatusDto, LintResultDto } from "../src/dto.js";
+import type { EventDto, GitStatusDto, LintResultDto } from "../src/dto.js";
+import type { CheckoutState } from "../src/state.js";
 import { lintBlocks, prUrlOf, webUrlOf, type GitService } from "../src/git.js";
 import { newToken } from "../src/security.js";
 import { CSS, writeFixture } from "./fixture.js";
@@ -46,6 +47,7 @@ interface Env {
   origin: string;
   app: FastifyInstance;
   git: GitService;
+  state: CheckoutState;
   base: string;
   /** runs git in `cwd` (default: the checkout) */
   sh(args: string[], cwd?: string): string;
@@ -81,7 +83,7 @@ async function setup(opts: { repo?: boolean; app?: Partial<AppOptions> } = {}): 
     sh(["remote", "set-head", "origin", "main"]);
   }
   let port = 0;
-  const { app, git } = await createApp({ conf, token, port: () => port, watch: false, log: () => {}, ...opts.app });
+  const { app, git, state } = await createApp({ conf, token, port: () => port, watch: false, log: () => {}, ...opts.app });
   await app.listen({ host: "127.0.0.1", port: 0 });
   port = (app.server.address() as AddressInfo).port;
   const base = `http://127.0.0.1:${port}`;
@@ -98,7 +100,7 @@ async function setup(opts: { repo?: boolean; app?: Partial<AppOptions> } = {}): 
     }
     return { status: r.status, body: parsed, text };
   };
-  const e: Env = { fx, conf, origin, app, git, base, sh, read: (rel) => fs.readFileSync(path.join(conf, rel), "utf8"), call };
+  const e: Env = { fx, conf, origin, app, git, state, base, sh, read: (rel) => fs.readFileSync(path.join(conf, rel), "utf8"), call };
   envs.push(e);
   return e;
 }
@@ -680,5 +682,79 @@ describe("commit and discard edge cases", () => {
     const r = await e.call("POST", "/api/git/discard", { file: "wms/resources/x.svg", confirm: "discard" });
     expect(r.status).toBe(422);
     expect(e.sh(["status", "--porcelain"]).trim()).toBe("A  wms/resources/x.svg");
+  });
+});
+
+describe("final review fixes", () => {
+  it("discarding a staged rename restores the original path too", async () => {
+    const e = await setup();
+    const moved = "wms/customers/fmi/layers/moved.css";
+    e.sh(["mv", "--", TEMP_CSS, moved]);
+    expect(e.sh(["status", "--porcelain"]).trim()).toBe(`R  ${TEMP_CSS} -> ${moved}`);
+    const r = await e.call("POST", "/api/git/discard", { file: moved, confirm: "discard" });
+    expect(r.status).toBe(200);
+    expect(fs.existsSync(path.join(e.conf, moved))).toBe(false);
+    expect(e.read(TEMP_CSS)).toBe(CSS);
+    expect(e.sh(["status", "--porcelain"]).trim()).toBe("");
+    expect((r.body as GitStatusDto).changed).toEqual([]);
+  });
+
+  it("a staged rename whose original path was made again: the file there is kept, the deletion unstaged", async () => {
+    const e = await setup();
+    const moved = "wms/customers/fmi/layers/moved.css";
+    e.sh(["mv", "--", TEMP_CSS, moved]);
+    write(e, TEMP_CSS, ".again {}\n");
+    const r = await e.call("POST", "/api/git/discard", { file: moved, confirm: "discard" });
+    expect(r.status).toBe(200);
+    expect(e.read(TEMP_CSS)).toBe(".again {}\n");
+    expect(e.sh(["status", "--porcelain"]).trimEnd()).toBe(` M ${TEMP_CSS}`);
+  });
+
+  const edit = async (e: Env) => {
+    const file = (await e.call("GET", `/api/file?file=${encodeURIComponent(TEMP_CSS)}`)).body;
+    const r = await e.call("POST", "/api/edit", { edits: [{ file: TEMP_CSS, baseHash: file.hash, css: [{ op: "setDecl", className: "cold", prop: "fill", value: "#000000" }] }] });
+    expect(r.status).toBe(200);
+  };
+
+  it("the undo history is cleared when Start a change switches the branch", async () => {
+    const e = await setup();
+    const events: EventDto[] = [];
+    e.state.subscribe((x) => events.push(x));
+    await edit(e);
+    expect((await e.call("GET", "/api/history")).body.undo).toHaveLength(1);
+    expect((await e.call("POST", "/api/git/start", { ticket: "ABC-9" })).status).toBe(200);
+    expect((await e.call("GET", "/api/history")).body).toEqual({ undo: [], redo: [] });
+    expect(events).toContainEqual({ type: "history", reason: "The branch changed from main to feature/ABC-9: the undo history was cleared." });
+    expect((await e.call("POST", "/api/undo", {})).status).toBe(409);
+  });
+
+  it("the undo history is cleared when the branch changes outside (seen by status)", async () => {
+    const e = await setup();
+    const events: EventDto[] = [];
+    e.state.subscribe((x) => events.push(x));
+    expect((await status(e)).branch).toBe("main");
+    await edit(e);
+    e.sh(["switch", "-q", "-c", "other"]);
+    expect((await status(e)).branch).toBe("other");
+    expect((await e.call("GET", "/api/history")).body).toEqual({ undo: [], redo: [] });
+    expect(events.some((x) => x.type === "history")).toBe(true);
+  });
+
+  it("the history survives a commit on the same branch", async () => {
+    const e = await setup({ app: { lint: noLint } });
+    expect((await e.call("POST", "/api/git/start", { ticket: "ABC-9" })).status).toBe(200);
+    await edit(e);
+    const c = await e.call("POST", "/api/git/commit", { files: [TEMP_CSS], message: "x" });
+    expect(c.status).toBe(200);
+    expect((await e.call("GET", "/api/history")).body.undo).toHaveLength(1);
+  });
+
+  it("the commit route accepts as many files as a refactoring batch", async () => {
+    const e = await setup({ app: { lint: noLint } });
+    const many = Array.from({ length: 1500 }, (_, i) => `wms/customers/fmi/layers/x${i}.css`);
+    const r = await e.call("POST", "/api/git/commit", { files: many, message: "x" });
+    expect(r.body?.error).not.toBe("Bad files");
+    const tooMany = Array.from({ length: 2001 }, (_, i) => `wms/customers/fmi/layers/x${i}.css`);
+    expect((await e.call("POST", "/api/git/commit", { files: tooMany, message: "x" })).body.error).toBe("Bad files");
   });
 });

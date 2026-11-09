@@ -162,9 +162,23 @@ describe("lintFiles", () => {
     }
     expect(r.problems).toEqual([]);
     // A tool that is not needed is listed without a reason.
-    expect(tool(r, "xmllint")).toMatchObject({ ran: false });
+    expect(tool(r, "xmllint")).toMatchObject({ ran: false, available: HAVE_XMLLINT });
     expect(tool(r, "xmllint").reason).toBeUndefined();
     expect(tool(r, "vnu").reason).toBeUndefined();
+  });
+
+  it("xmllint not needed and not installed: listed as unavailable", async () => {
+    const conf = checkout({ "wms/p/a.json": GOOD_JSON }, { tools: false });
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), "slayer-nopath-"));
+    dirs.push(empty);
+    const saved = process.env.PATH;
+    process.env.PATH = empty;
+    try {
+      const r = await lintFiles(open(conf), ["wms/p/a.json"]);
+      expect(tool(r, "xmllint")).toEqual({ name: "xmllint", available: false, ran: false });
+    } finally {
+      process.env.PATH = saved;
+    }
   });
 
   it("a crash of the tool is a reason, not a pass", async () => {

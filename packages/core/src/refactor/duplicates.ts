@@ -7,7 +7,7 @@ import type { JsonPath, JsonValue } from "../types.js";
 import { compactLineCounts, formatCompact } from "../format/compact.js";
 import { parseJsonDoc } from "../jsondoc/parse.js";
 import { resolveJsonInclude } from "../resolve/lookup.js";
-import { layersDir, listLayerFiles, listProducts, listResourceFiles, rootDir, type Checkout, type ProductRef, type RootKind } from "../tree/tree.js";
+import { layersDir, listLayerFiles, listProducts, listResourceFiles, rootDir, symlinksUnder, type Checkout, type ProductRef, type RootKind } from "../tree/tree.js";
 import type { UsageIndex } from "../usage/usage.js";
 import { compareBytes } from "../util/compare.js";
 import { normPath } from "../util/path.js";
@@ -104,6 +104,8 @@ export interface DuplicationReport {
   variantOf: Map<string, number>;
   /** products using each matched include file (usedBy) */
   includeUsers: Map<string, number>;
+  /** symbolic links below the roots (tree.ts symlinksUnder): refactorings are not offered while there are any */
+  symlinks: string[];
 }
 
 export interface IncludeMatch {
@@ -733,7 +735,9 @@ export async function analyseDuplication(
   const includeUsers = new Map<string, number>();
   for (const ms of scanner.matches.values()) for (const m of ms) if (!includeUsers.has(m.include)) includeUsers.set(m.include, usage.usedBy(m.include).length);
 
-  return { checkout: co.path, files, blocks, variants: groups, includeMatches: scanner.matches, variantOf, includeUsers };
+  const symlinks = await symlinksUnder(co, opts.pause);
+
+  return { checkout: co.path, files, blocks, variants: groups, includeMatches: scanner.matches, variantOf, includeUsers, symlinks };
 }
 
 /** Every item of the report, largest saving first (lines, then bytes); see variantTier. */

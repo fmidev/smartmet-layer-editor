@@ -73,6 +73,7 @@ export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstanc
   const editor = new Editor(co, { written: (files) => state.noteWritten(files), log });
   const git = new GitService(co, editor, {
     written: (files: RelPath[]) => state.noteWritten(files),
+    historyCleared: (reason) => state.publish({ type: "history", reason }),
     log,
     lint: opts.lint ?? ((files) => lintFiles(co, files)),
     ...(opts.gh !== undefined ? { gh: opts.gh } : {}),

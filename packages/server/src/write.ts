@@ -30,7 +30,7 @@ import { toAbs } from "./paths.js";
 export const MAX_EDIT_BYTES = 2 * 1024 * 1024;
 const MAX_BATCH_FILES = 100;
 /** A refactoring batch (writeFiles) may touch more files: repointing every user of an include. */
-const MAX_PLANNED_FILES = 2000;
+export const MAX_PLANNED_FILES = 2000;
 /** The mode of a file a refactoring creates. */
 const CREATED_MODE = 0o644;
 const MAX_EDITS = 10_000;

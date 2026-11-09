@@ -41,6 +41,8 @@ export type EventDto = { type: "changed"; files: RelPath[] } | { type: "index"; 
    * proofs) was computed again, or failed; both are computed lazily, when asked after a change
    */
   | { type: "analysis"; what: "report" | "probes"; state: "ready" | "failed"; generation: number }
+  /** the undo/redo history was cleared (e.g. the branch changed); reason: a sentence for the user */
+  | { type: "history"; reason: string }
   | RefactorCheckEvent;
 
 /**
@@ -318,7 +320,11 @@ export type SuggestionDto =
  * (and `indexing` while a new one is made, asked for by this request); an `analysis` event (what "report")
  * says when to fetch again.
  */
-export interface SuggestionsDto { suggestions: SuggestionDto[]; indexing: boolean; updating?: true; stale?: true; failed?: true; unanalysed?: true }
+/**
+ * refactorDisabled (also in DuplicatesDto): why no refactoring can be applied in this checkout (e.g. it
+ * contains symbolic links, which the equivalence proof does not model); the UI shows it and offers no actions.
+ */
+export interface SuggestionsDto { suggestions: SuggestionDto[]; indexing: boolean; updating?: true; stale?: true; failed?: true; unanalysed?: true; refactorDisabled?: string }
 
 /**
  * GET /api/duplicates: the ranked duplication report (§8.1). Each list is sorted by savingLines; `ranked`
@@ -328,7 +334,7 @@ export interface SuggestionsDto { suggestions: SuggestionDto[]; indexing: boolea
  * with `existingInclude`, use-include at each occurrence.
  */
 export interface DuplicatesDto {
-  indexing: boolean; updating?: true; stale?: true; failed?: true; unanalysed?: true;
+  indexing: boolean; updating?: true; stale?: true; failed?: true; unanalysed?: true; refactorDisabled?: string;
   files: { files: RelPath[]; bytes: number; keep: RelPath; reason: string; savingLines: number; savingBytes: number; refactor: RefactorRequest }[];
   blocks: { hash: string; text: string; lines: number; occurrences: { file: RelPath; path: JsonPath }[]; existingInclude?: RelPath; savingLines: number; savingBytes: number }[];
   variants: { products: RelPath[]; differing: { path: JsonPath; values: Record<RelPath, JsonValue> }[]; addsQids: number; blockers: string[]; savingLines: number; savingBytes: number; refactor?: RefactorRequest }[];
@@ -340,6 +346,11 @@ export interface DuplicatesDto {
  * the proof) is still being made after a change (waited up to 25 s); retry.
  */
 export interface AnalysisUpdatingDto { error: "analysis-updating"; reason: string }
+/**
+ * 500 from /api/refactor/preview and /apply: making the probe index failed (the reason; details in the server
+ * log). The next request tries again.
+ */
+export interface AnalysisFailedDto { error: "analysis-failed"; reason: string }
 /** 422 from /api/refactor/preview: the refactoring cannot be planned (or would write outside the roots). */
 export interface RefactorRefusedDto { error: "refused"; reason: string }
 /** 409 from /api/refactor/apply: re-planning now gives a different plan (or none). */

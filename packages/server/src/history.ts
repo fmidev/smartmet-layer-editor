@@ -65,6 +65,17 @@ export class History {
     if (e !== undefined) this.undoStack.push(e);
   }
 
+  /** Forgets every entry (e.g. the branch changed: the entries describe files of another branch). */
+  clear(): void {
+    this.undoStack = [];
+    this.redoStack = [];
+  }
+
+  /** Whether there is anything to undo or redo. */
+  empty(): boolean {
+    return this.undoStack.length === 0 && this.redoStack.length === 0;
+  }
+
   dto(): HistoryDto {
     return { undo: this.undoStack.map(dto).reverse(), redo: this.redoStack.map(dto).reverse() };
   }

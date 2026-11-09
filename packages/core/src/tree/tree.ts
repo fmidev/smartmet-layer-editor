@@ -103,3 +103,22 @@ export function listLayerFiles(co: Checkout, root: RootKind, customer: string): 
 export function listResourceFiles(co: Checkout, root: RootKind): string[] {
   return listFilesUnder(co, `${rootDir(co, root)}/resources`);
 }
+
+/**
+ * Every symbolic link (to a file or a directory, dangling too) below the checkout's roots, absolute,
+ * in byte order. Directory symlinks are reported, not followed. Awaits `pause` every 50 directories.
+ */
+export async function symlinksUnder(co: Checkout, pause?: () => Promise<void>): Promise<string[]> {
+  const out: string[] = [];
+  let n = 0;
+  const walk = async (dir: string) => {
+    if (++n % 50 === 0) await pause?.();
+    for (const e of co.fs.list(dir)) {
+      const p = `${dir}/${e.name}`;
+      if (e.isSymlink === true) out.push(p);
+      else if (e.isDir) await walk(p);
+    }
+  };
+  for (const root of co.roots) await walk(rootDir(co, root));
+  return out.sort(compareBytes);
+}

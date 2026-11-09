@@ -98,6 +98,7 @@ describe("package entries", () => {
         "planMergeIntoVariants",
         "planUseInclude",
         "probeIndex",
+        "symlinksUnder",
         "probingFs",
         "productRefOf",
         "chooseVariantKey",

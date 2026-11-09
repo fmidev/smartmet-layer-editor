@@ -27,6 +27,7 @@ export class Lazy<T> {
   private running = false;
   private wanted = false;
   private failedAt: number | undefined;
+  private failure = "";
   private timer: NodeJS.Timeout | undefined;
   private readonly waiters = new Set<() => void>();
 
@@ -56,6 +57,11 @@ export class Lazy<T> {
     return this.failedAt === this.host.generation();
   }
 
+  /** Why the last run for the current generation failed (undefined: it did not). */
+  failureReason(): string | undefined {
+    return this.failed() ? this.failure : undefined;
+  }
+
   /** Asks for the value of the current generation, in the background. */
   request(): void {
     if (this.current() !== undefined) return;
@@ -63,10 +69,15 @@ export class Lazy<T> {
     this.schedule();
   }
 
-  /** The value of the current generation, computed now if need be; undefined after `timeoutMs` or a failure. */
+  /**
+   * The value of the current generation, computed now if need be; undefined after `timeoutMs` or a
+   * failure (then failed() and failureReason() tell). A failure of an earlier run is not final for a
+   * waiter: it tries again (a background request does not, until the next change).
+   */
   fresh(timeoutMs: number): Promise<T | undefined> {
     const now = this.current();
-    if (now !== undefined || this.failed()) return Promise.resolve(now);
+    if (now !== undefined || this.host.closed()) return Promise.resolve(now);
+    if (this.failed() && !this.running) this.failedAt = undefined;
     return new Promise((resolve) => {
       const check = () => {
         const v = this.current();
@@ -135,6 +146,7 @@ export class Lazy<T> {
     } catch (err) {
       if (!(err instanceof Closed || err instanceof Superseded)) {
         this.failedAt = generation;
+        this.failure = err instanceof Error ? err.message : String(err);
         this.host.log(err);
         this.host.done("failed", generation);
       }
