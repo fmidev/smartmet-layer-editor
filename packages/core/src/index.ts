@@ -95,6 +95,19 @@ export {
   type VariantGroup,
 } from "./refactor/duplicates.js";
 
+// Refactoring planners and the equivalence proof (spec §8.3–8.4)
+export { planConsolidate, planExtractInclude, planMergeIntoVariants, planUseInclude, type PlanResult } from "./refactor/actions.js";
+export {
+  overlayFs,
+  planFiles,
+  productRefOf,
+  proveEquivalent,
+  type ProofDifference,
+  type ProofResult,
+  type RefactorKind,
+  type RefactorPlan,
+} from "./refactor/proof.js";
+
 // Product outline (views and layers of a resolved product)
 export { productOutline, type OutlineNode } from "./outline/outline.js";
 
