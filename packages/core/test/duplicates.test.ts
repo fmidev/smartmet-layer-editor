@@ -127,7 +127,7 @@ describe("duplication analysis", () => {
     const co = dupFixture();
     const products = readProducts(co);
     const includes = readIncludeFiles(co);
-    const blocks = findRepeatedBlocks(products, { includes });
+    const blocks = findRepeatedBlocks(products, { includes, checkout: co });
     const shared = blocks.find((b) => b.existingInclude === "/conf/wms/customers/fmi/layers/map.json")!;
     expect(shared).toBeDefined();
     // six fmi products plus other's q; dali has no such block
@@ -142,20 +142,18 @@ describe("duplication analysis", () => {
     // three identical include files hold it: the one under resources/ is named
     expect(iso.existingInclude).toBe("/conf/wms/resources/layers/iso/temp.json");
     expect(blocks.some((b) => b.occurrences[0].path.join("/") === "views/0/layers/0/isobands/0")).toBe(false);
-    // views of p1, hasvariants and q are equal: reported once at "views", not again for each container inside
-    const views = blocks.find((b) => b.occurrences[0].path.join("/") === "views")!;
-    expect(views.occurrences.map((o) => o.file)).toEqual([
-      "/conf/wms/customers/fmi/products/temp/hasvariants.json",
-      "/conf/wms/customers/fmi/products/temp/p1.json",
-      "/conf/wms/customers/other/products/q.json",
-    ]);
-    expect(blocks.some((b) => b.occurrences[0].path.join("/") === "views/0/layers/0")).toBe(false);
+    // views of p1, hasvariants and q are equal, but they name a css file, which resolves per
+    // customer: two fmi files are not enough
+    const containers = ["views", "views/0", "views/0/layers", "views/0/layers/0"];
+    expect(blocks.some((b) => containers.includes(b.occurrences[0].path.join("/")))).toBe(false);
     // the projection object is repeated in 6 files (not far's)
     const proj = blocks.find((b) => b.occurrences[0].path.join("/") === "projection")!;
     expect(proj.occurrences).toHaveLength(6);
 
     // below minCount nothing is reported
-    expect(findRepeatedBlocks(products, { includes, minCount: 8 })).toEqual([]);
+    expect(findRepeatedBlocks(products, { includes, checkout: co, minCount: 8 })).toEqual([]);
+    // without a checkout no include can be verified as reachable
+    expect(findRepeatedBlocks(products, { includes }).some((b) => b.existingInclude !== undefined)).toBe(false);
   });
 
   it("variant group within maxDiff", () => {
@@ -196,8 +194,9 @@ describe("duplication analysis", () => {
     );
     expect(variant.target).toMatchObject({ product: "/conf/wms/customers/fmi/products/temp/p1.json" });
     expect(s.filter((x) => x.kind === "use-include").map((x) => x.target)).toEqual([
-      { path: ["views", 0, "layers", 0, "isobands"], include: "/conf/wms/resources/layers/iso/temp.json" },
-      { path: ["views", 0, "layers", 1], include: "/conf/wms/customers/fmi/layers/map.json" },
+      // fmi's own iso/temp.json shadows the shared copy for "iso/temp.json"; resources/ + "/layers/..." reaches it
+      { path: ["views", 0, "layers", 0, "isobands"], include: "/conf/wms/resources/layers/iso/temp.json", name: "layers/iso/temp.json" },
+      { path: ["views", 0, "layers", 1], include: "/conf/wms/customers/fmi/layers/map.json", name: "map.json" },
     ]);
     const use = s.find((x) => x.kind === "use-include" && x.target.include.endsWith("map.json"))!;
     expect(use.message).toBe(
@@ -213,12 +212,83 @@ describe("duplication analysis", () => {
     // q (customer "other"): no variant group; fmi's map.json is not offered across customers, the
     // shared resources/ copy of the isobands is
     expect(suggestionsFor(report, "/conf/wms/customers/other/products/q.json").map((x) => [x.kind, x.target])).toEqual([
-      ["use-include", { path: ["views", 0, "layers", 0, "isobands"], include: "/conf/wms/resources/layers/iso/temp.json" }],
+      ["use-include", { path: ["views", 0, "layers", 0, "isobands"], include: "/conf/wms/resources/layers/iso/temp.json", name: "layers/iso/temp.json" }],
     ]);
     expect(suggestionsFor(report, "/conf/nope.json")).toEqual([]);
 
     const ranked = rankSavings(report);
     expect(ranked.length).toBe(report.files.length + report.blocks.length + report.variants.length);
     for (let i = 1; i < ranked.length; i++) expect(ranked[i - 1].savingLines).toBeGreaterThanOrEqual(ranked[i].savingLines);
+  });
+});
+
+describe("context-dependent blocks", () => {
+  const LEGEND = (extra: object) => ({ layer_type: "legend", x: 10, y: 20, dx: 30, dy: 40, attributes: { "font-size": "12px", fill: "black" }, ...extra });
+  // the second layer differs per product, so the legend layer itself is the repeated block
+  let serial = 0;
+  const product = (block: object) => ({ views: [{ layers: [block, { layer_type: "map", parameter: `P${serial++}` }] }] });
+
+  it("blocks with a ref: string are never reported", () => {
+    const files: Record<string, object> = {};
+    for (const n of ["a", "b", "c"]) files[`wms/customers/fmi/products/${n}.json`] = product(LEGEND({ isobands: "ref:refs.isobands" }));
+    const co = openCheckout(fixture(files).fs, "/conf");
+    const blocks = findRepeatedBlocks(readProducts(co), { checkout: co });
+    expect(blocks.filter((b) => b.occurrences[0].path.length === 4)).toEqual([]);
+    // the attributes inside it carry no ref: and form a block only when they span 3 lines: none here
+    expect(blocks.flatMap((b) => b.occurrences).some((o) => o.path.join("/").startsWith("views/0/layers/0"))).toBe(false);
+  });
+
+  it("blocks with json: or file names group per customer", () => {
+    const files: Record<string, object> = {};
+    for (const n of ["a", "b"]) files[`wms/customers/fmi/products/${n}.json`] = product(LEGEND({ isobands: "json:iso/temp.json" }));
+    files["wms/customers/other/products/c.json"] = product(LEGEND({ isobands: "json:iso/temp.json" }));
+    for (const n of ["a", "b"]) files[`wms/customers/fmi/products/css-${n}.json`] = product(LEGEND({ css: "legend.css" }));
+    files["wms/customers/other/products/css-c.json"] = product(LEGEND({ css: "legend.css" }));
+    // without a reference the same three customers' blocks do group
+    for (const n of ["a", "b"]) files[`wms/customers/fmi/products/plain-${n}.json`] = product(LEGEND({ plain: true }));
+    files["wms/customers/other/products/plain-c.json"] = product(LEGEND({ plain: true }));
+    const co = openCheckout(fixture(files).fs, "/conf");
+    const blocks = findRepeatedBlocks(readProducts(co), { checkout: co });
+    expect(blocks.map((b) => b.occurrences.map((o) => o.file.replace(/.*\/products\//, "")))).toEqual([["plain-a.json", "plain-b.json", "plain-c.json"]]);
+    // a third fmi product makes the json: block a group of fmi's only
+    files["wms/customers/fmi/products/d.json"] = product(LEGEND({ isobands: "json:iso/temp.json" }));
+    const co2 = openCheckout(fixture(files).fs, "/conf");
+    const iso = findRepeatedBlocks(readProducts(co2), { checkout: co2 }).find((b) => b.text.includes("json:"))!;
+    expect(iso.occurrences.map((o) => o.file.replace(/.*\/products\//, ""))).toEqual(["a.json", "b.json", "d.json"]);
+  });
+
+  it("an include is offered only by a name that resolves to it", () => {
+    const block = LEGEND({ plain: true });
+    const files: Record<string, object | string> = {};
+    for (const n of ["a", "b", "c"]) files[`wms/customers/fmi/products/${n}.json`] = product(block);
+    files["wms/resources/layers/legend.json"] = block;
+    // other's own legend.json (different) shadows "legend.json"; "layers/legend.json" still reaches the shared one
+    files["wms/customers/other/products/o.json"] = product(block);
+    files["wms/customers/other/layers/legend.json"] = { different: true };
+    // only another customer has the block as a file: never offered to fmi, so no existingInclude
+    files["wms/customers/third/layers/only.json"] = { x: 1, y: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30] };
+    const co = openCheckout(fixture(files).fs, "/conf");
+    const products = readProducts(co);
+    const includes = readIncludeFiles(co);
+    const blocks = findRepeatedBlocks(products, { checkout: co, includes });
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].existingInclude).toBe("/conf/wms/resources/layers/legend.json");
+
+    const idx = { duplicates: () => [], hash: () => undefined, usedBy: () => [] };
+    return analyseDuplication(co, idx).then((r) => {
+      expect(suggestionsFor(r, "/conf/wms/customers/fmi/products/a.json")[0].target).toMatchObject({ name: "legend.json" });
+      expect(suggestionsFor(r, "/conf/wms/customers/other/products/o.json")[0].target).toMatchObject({ name: "layers/legend.json" });
+    });
+  });
+
+  it("existingInclude only when some occurrence can reach it", () => {
+    const block = LEGEND({ plain: true });
+    const files: Record<string, object> = {};
+    for (const n of ["a", "b", "c"]) files[`wms/customers/fmi/products/${n}.json`] = product(block);
+    files["wms/customers/third/layers/legend.json"] = block;
+    const co = openCheckout(fixture(files).fs, "/conf");
+    const blocks = findRepeatedBlocks(readProducts(co), { checkout: co, includes: readIncludeFiles(co) });
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].existingInclude).toBeUndefined();
   });
 });

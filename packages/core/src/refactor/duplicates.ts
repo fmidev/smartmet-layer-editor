@@ -6,9 +6,11 @@ import type { Node } from "jsonc-parser";
 import type { JsonPath, JsonValue } from "../types.js";
 import { compactLineCounts, formatCompact } from "../format/compact.js";
 import { parseJsonDoc } from "../jsondoc/parse.js";
-import { listLayerFiles, listProducts, listResourceFiles, rootDir, type Checkout, type ProductRef, type RootKind } from "../tree/tree.js";
+import { resolveJsonInclude } from "../resolve/lookup.js";
+import { layersDir, listLayerFiles, listProducts, listResourceFiles, rootDir, type Checkout, type ProductRef, type RootKind } from "../tree/tree.js";
 import type { UsageIndex } from "../usage/usage.js";
 import { compareBytes } from "../util/compare.js";
+import { normPath } from "../util/path.js";
 import { sha256Hex } from "../util/sha256.js";
 
 /** A product file as written: its text, parsed value (duplicate keys: the last wins) and tree. */
@@ -72,7 +74,8 @@ export type Suggestion =
   | {
       kind: "use-include";
       message: string;
-      target: { path: JsonPath; include: string };
+      /** name: the `json:` name to use from this product (verified with resolveJsonInclude) */
+      target: { path: JsonPath; include: string; name: string };
       savingLines: number;
     }
   | {
@@ -100,6 +103,8 @@ export interface DuplicationReport {
 export interface IncludeMatch {
   path: JsonPath;
   include: string;
+  /** the shortest `json:` name that resolveJsonInclude resolves to `include` from the product */
+  name: string;
   lines: number;
 }
 
@@ -186,10 +191,29 @@ function placeOf(co: Checkout, file: string): Place {
 
 const relTo = (co: { path: string }, f: string) => (f.startsWith(co.path + "/") ? f.slice(co.path.length + 1) : f);
 
-/** An include file a product can name without reaching into another customer's directory. */
-function reachable(co: Checkout, product: ProductRef, include: string): boolean {
+/**
+ * The shortest `json:` name by which a product reaches an include file in its own customer's
+ * layers/ or its root's resources/, verified with resolveJsonInclude (a file of the same name
+ * earlier in the server's search order shadows it); undefined when there is none. Another
+ * customer's files are never offered.
+ */
+function includeName(co: Checkout, product: ProductRef, include: string): string | undefined {
   const base = rootDir(co, product.root);
-  return include.startsWith(`${base}/customers/${product.customer}/layers/`) || include.startsWith(`${base}/resources/`);
+  const layers = layersDir(co, product.root, product.customer);
+  const names: string[] = [];
+  const below = (dir: string) => (include.startsWith(dir + "/") ? include.slice(dir.length + 1) : undefined);
+  const inLayers = below(layers);
+  if (inLayers !== undefined) names.push(inLayers);
+  for (const dir of [`${base}/resources/layers`, `${base}/resources`]) {
+    const r = below(dir);
+    if (r !== undefined) names.push(r);
+  }
+  const fromRoot = below(base);
+  if (fromRoot !== undefined && (inLayers !== undefined || fromRoot.startsWith("resources/"))) names.push("/" + fromRoot);
+  names.sort((a, b) => a.length - b.length || compareBytes(a, b));
+  const target = normPath(include);
+  // The server passes the layers path with a trailing slash (see resolveProduct).
+  return names.find((n) => resolveJsonInclude(co.fs, base, layers + "/", n).file === target);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -316,8 +340,16 @@ interface Occ {
   lines: number;
   /** occurrence of the enclosing container, -1 at the top level */
   parent: number;
+  /** group key: root, the customer for blocks whose meaning depends on it, value id */
   key: string;
+  /** root and value id, to look up include files */
+  incKey: string;
 }
+
+/** Members naming a file looked up per customer (Plugin::getStyle, resolveSvgPath). */
+const FILE_KEYS = new Set(["css", "symbol", "pattern", "filter", "marker", "marker-start", "marker-mid", "marker-end"]);
+const HAS_REF = 1;
+const PER_CUSTOMER = 2;
 
 /** Collects the blocks of products one at a time (so a caller can pause in between). */
 class BlockScanner {
@@ -325,6 +357,7 @@ class BlockScanner {
   private occs: Occ[] = [];
   private products: ProductSource[] = [];
   private includeIds = new Map<string, string[]>();
+  private names = new Map<string, string | undefined>();
   readonly matches = new Map<string, IncludeMatch[]>();
 
   constructor(
@@ -345,19 +378,42 @@ class BlockScanner {
     const pi = this.products.push(p) - 1;
     const counts = compactLineCounts(p.text, p.tree);
     const mine: number[] = [];
+    const { root, customer } = p.product;
+    // Each call returns the value id and sets `flags` (HAS_REF, PER_CUSTOMER) for the value.
+    let flags = 0;
     const walk = (n: Node, path: JsonPath, siblings: number[]): number => {
       const kids: number[] = [];
       let id: number;
+      let f = 0;
       if (n.type === "object") {
-        const parts = members(n).map(([k, v]) => [k, walk(v, [...path, k], kids)] as const);
+        const parts = members(n).map(([k, v]) => {
+          const i = walk(v, [...path, k], kids);
+          f |= flags;
+          if (FILE_KEYS.has(k) && v.type === "string") f |= PER_CUSTOMER;
+          return [k, i] as const;
+        });
         parts.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
         id = this.it.id("{" + parts.map(([k, i]) => JSON.stringify(k) + ":" + i).join(","));
       } else if (n.type === "array") {
-        id = this.it.id("[" + (n.children ?? []).map((c, i) => walk(c, [...path, i], kids)).join(","));
-      } else return this.it.id(scalarKey(n));
+        const ids = (n.children ?? []).map((c, i) => {
+          const x = walk(c, [...path, i], kids);
+          f |= flags;
+          return x;
+        });
+        id = this.it.id("[" + ids.join(","));
+      } else {
+        const v = n.value;
+        // ref: names a place in the product's own document; json: and url(#...) resolve per customer
+        flags = typeof v !== "string" ? 0 : v.startsWith("ref:") ? HAS_REF : v.startsWith("json:") || v.startsWith("url(#") ? PER_CUSTOMER : 0;
+        return this.it.id(scalarKey(n));
+      }
+      flags = f;
       const lines = counts.get(n) ?? 1;
-      if (path.length > 0 && lines >= 3) {
-        const o = this.occs.push({ product: pi, path, node: n, offset: n.offset, length: n.length, lines, parent: -1, key: `${p.product.root}:${id}` }) - 1;
+      // A block holding a ref: is not extractable: it is never an occurrence.
+      if (path.length > 0 && lines >= 3 && (f & HAS_REF) === 0) {
+        const incKey = `${root}:${id}`;
+        const key = f & PER_CUSTOMER ? `${root}:${customer}:${id}` : incKey;
+        const o = this.occs.push({ product: pi, path, node: n, offset: n.offset, length: n.length, lines, parent: -1, key, incKey }) - 1;
         for (const k of kids) this.occs[k].parent = o;
         siblings.push(o);
         mine.push(o);
@@ -370,10 +426,13 @@ class BlockScanner {
     // Outermost blocks equal to an include file the product can reach.
     if (this.co === undefined) return rootLines;
     const co = this.co;
-    const hit = new Map<number, string>();
+    const hit = new Map<number, { include: string; name: string }>();
     for (const o of mine) {
-      const cands = (this.includeIds.get(this.occs[o].key) ?? []).filter((f) => reachable(co, p.product, f));
-      if (cands.length > 0) hit.set(o, preferInclude(co, cands));
+      const cands = (this.includeIds.get(this.occs[o].incKey) ?? []).filter((f) => this.nameFor(p.product, f) !== undefined);
+      if (cands.length > 0) {
+        const include = preferInclude(co, cands);
+        hit.set(o, { include, name: this.nameFor(p.product, include)! });
+      }
     }
     const outer: number[] = [];
     for (const o of hit.keys()) {
@@ -385,10 +444,17 @@ class BlockScanner {
       outer.sort((a, b) => this.occs[a].offset - this.occs[b].offset);
       this.matches.set(
         p.product.file,
-        outer.map((o) => ({ path: this.occs[o].path, include: hit.get(o)!, lines: this.occs[o].lines })),
+        outer.map((o) => ({ path: this.occs[o].path, ...hit.get(o)!, lines: this.occs[o].lines })),
       );
     }
     return rootLines;
+  }
+
+  /** includeName, cached per root, customer and file. */
+  private nameFor(product: ProductRef, include: string): string | undefined {
+    const k = `${product.root}\0${product.customer}\0${include}`;
+    if (!this.names.has(k)) this.names.set(k, this.co === undefined ? undefined : includeName(this.co, product, include));
+    return this.names.get(k);
   }
 
   finish(minCount: number): RepeatedBlock[] {
@@ -411,15 +477,15 @@ class BlockScanner {
       const src = this.products[first.product];
       const raw = src.text.slice(first.offset, first.offset + first.length);
       const value = nodeValue(first.node);
-      const includes = this.includeIds.get(key);
+      const includes = this.includeIds.get(first.incKey);
       const existingInclude = includes === undefined ? undefined : this.chooseInclude(includes, g);
-      // `"json:<name>"`: the include's path below its root, or a typical length for a new file
-      const refLen = existingInclude === undefined ? 30 : existingInclude.length - existingInclude.indexOf(`/${src.product.root}/`) + 5;
       let savingLines = 0;
       let savingBytes = 0;
       for (const i of g) {
+        // `"json:<name>"`, or a typical length for a new file
+        const name = existingInclude === undefined ? undefined : this.nameFor(this.products[this.occs[i].product].product, existingInclude);
         savingLines += this.occs[i].lines - 1;
-        savingBytes += this.occs[i].length - refLen;
+        savingBytes += this.occs[i].length - (name === undefined ? 30 : name.length + 7);
       }
       if (existingInclude === undefined) {
         savingLines -= first.lines;
@@ -438,20 +504,19 @@ class BlockScanner {
     return out.sort(bySaving((b) => b.occurrences[0].file));
   }
 
-  /** resources/ first, then the customer with most occurrences, then the shortest path. */
-  private chooseInclude(files: string[], occ: number[]): string {
-    if (this.co === undefined) return [...files].sort((a, b) => a.length - b.length || compareBytes(a, b))[0];
+  /**
+   * The include reachable (includeName) from the most occurrences, then resources/, then the
+   * shortest path; undefined when no occurrence's product can reach any (or no checkout given).
+   */
+  private chooseInclude(files: string[], occ: number[]): string | undefined {
     const co = this.co;
-    const perCustomer = new Map<string, number>();
-    for (const i of occ) {
-      const c = this.products[this.occs[i].product].product.customer;
-      perCustomer.set(c, (perCustomer.get(c) ?? 0) + 1);
-    }
-    const score = (f: string) => {
-      const pl = placeOf(co, f);
-      return pl.inResources ? Infinity : perCustomer.get(pl.customer ?? "") ?? 0;
-    };
-    return [...files].sort((a, b) => score(b) - score(a) || a.length - b.length || compareBytes(a, b))[0];
+    if (co === undefined) return undefined;
+    const reach = new Map(
+      files.map((f) => [f, occ.filter((i) => this.nameFor(this.products[this.occs[i].product].product, f) !== undefined).length]),
+    );
+    const res = (f: string) => Number(placeOf(co, f).inResources);
+    const best = [...files].sort((a, b) => reach.get(b)! - reach.get(a)! || res(b) - res(a) || a.length - b.length || compareBytes(a, b))[0];
+    return reach.get(best)! > 0 ? best : undefined;
   }
 }
 
@@ -466,8 +531,15 @@ function preferInclude(co: Checkout, files: string[]): string {
  * Object and array values of product files (raw, as written, not resolved) spanning at least 3
  * lines in the compact format, equal as parsed values (key order, formatting and comments do not
  * matter) in at least `minCount` product files of one root. A block that only ever occurs inside
- * other repeated blocks is not reported on its own. With `includes`, `existingInclude` names an
- * include file of the same root with the same value.
+ * other repeated blocks is not reported on its own.
+ *
+ * Context: a block holding a `ref:` string (it names a place in its own product) is never a
+ * block. A block holding a `json:` include, a `url(#...)` or a file name in `css`, `symbol`,
+ * `pattern`, `filter` or `marker*` resolves per customer, so it only groups within one customer.
+ *
+ * With `includes` and `checkout`, `existingInclude` names an include file with the same value
+ * that at least one occurrence's product reaches (see includeName), preferring the one most
+ * occurrences reach.
  */
 export function findRepeatedBlocks(
   products: ProductSource[],
@@ -663,7 +735,7 @@ export function suggestionsFor(report: DuplicationReport, product: string): Sugg
     out.push({
       kind: "use-include",
       message: `This block is identical to \`${rel(m.include)}\` (used by ${plural(users, "product")}) — use \`json:\` instead`,
-      target: { path: m.path, include: m.include },
+      target: { path: m.path, include: m.include, name: m.name },
       savingLines: m.lines - 1,
     });
   }
