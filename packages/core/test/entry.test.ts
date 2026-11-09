@@ -90,6 +90,7 @@ describe("package entries", () => {
         "readIncludeFiles",
         "readProducts",
         "suggestionsFor",
+        "affectedProducts",
         "overlayFs",
         "planConsolidate",
         "planExtractInclude",

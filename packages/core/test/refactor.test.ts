@@ -380,6 +380,45 @@ describe("proveEquivalent", () => {
     }
   });
 
+  it("probe keys and the overlay normalise . and .. segments (json:../x.json)", async () => {
+    const dir = nodeFsApi.realpathSync(nodeFsApi.mkdtempSync(path.join(os.tmpdir(), "slayer-refactor-")));
+    try {
+      const files: Record<string, string> = {
+        "wms/customers/fmi/shared/x.json": JSON.stringify(SHARED, null, 2),
+        "wms/customers/fmi/products/p.json": JSON.stringify({ title: "P", views: [{ layers: ["json:../shared/x.json"] }] }, null, 2),
+        "wms/customers/fmi/products/q.json": JSON.stringify({ title: "Q", views: [{ layers: [SHARED] }] }, null, 2),
+      };
+      for (const [rel, text] of Object.entries(files)) {
+        nodeFsApi.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        nodeFsApi.writeFileSync(path.join(dir, rel), text);
+      }
+      const co = openCheckout(nodeFs, dir);
+      const x = `${dir}/wms/customers/fmi/shared/x.json`;
+      const p = `${dir}/wms/customers/fmi/products/p.json`;
+      const probes = await probeIndex(co);
+      expect(probes.productsProbing([x])).toEqual([p]);
+      // the overlay answers a path with ".." for the canonical changed path
+      const o = overlayFs(co.fs, new Map([[x, "{}"]]));
+      expect(o.readText(`${dir}/wms/customers/fmi/layers/../shared/x.json`)).toBe("{}");
+      expect(o.readText(`${dir}/wms/customers/fmi/./shared/x.json`)).toBe("{}");
+      expect(o.isFile(`${dir}/wms/customers/fmi/layers/../shared/x.json`)).toBe(true);
+      // a change of the include is seen by the proof through the probe index
+      const plan: RefactorPlan = {
+        kind: "consolidate",
+        title: "t",
+        edits: [{ file: x, json: [{ op: "set", path: ["map", "lines"], value: false }] }],
+        creates: [],
+        deletes: [],
+        affected: [],
+      };
+      const proof = proveEquivalent(co, plan, { probes });
+      expect(proof.ok).toBe(false);
+      expect(proof.differences.map((d) => d.product)).toEqual([p]);
+    } finally {
+      nodeFsApi.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("overlay Fs: creates, edits and deletes are seen consistently", () => {
     const fs = memFs({ "/r/a/x.json": "1", "/r/a/y.json": "2", "/r/b.json": "3" });
     const o = overlayFs(fs, new Map([["/r/a/x.json", null], ["/r/b.json", "4"], ["/r/c/d/e.json", "5"]]));

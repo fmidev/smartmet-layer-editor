@@ -99,6 +99,7 @@ export {
 export { chooseVariantKey, type KeyChoice, type KeyContext } from "./refactor/variant-keys.js";
 export { planConsolidate, planExtractInclude, planMergeIntoVariants, planUseInclude, type PlanResult } from "./refactor/actions.js";
 export {
+  affectedProducts,
   overlayFs,
   planFiles,
   probeIndex,

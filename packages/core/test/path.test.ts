@@ -9,3 +9,15 @@ describe("normPath", () => {
     expect(normPath("")).toBe("");
   });
 });
+
+describe("normalizePath", () => {
+  it("resolves . and .. lexically", async () => {
+    const { normalizePath } = await import("../src/util/path.js");
+    expect(normalizePath("/a/b/../c/./d.json")).toBe("/a/c/d.json");
+    expect(normalizePath("/a//b/")).toBe("/a/b");
+    expect(normalizePath("/../a")).toBe("/a");
+    expect(normalizePath("/")).toBe("/");
+    expect(normalizePath("a/../../b")).toBe("../b");
+    expect(normalizePath("")).toBe(".");
+  });
+});

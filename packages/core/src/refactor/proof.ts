@@ -11,7 +11,7 @@ import { toJson } from "../resolve/rnode.js";
 import { listProducts, rootDir, wmsLayerName, type Checkout, type ProductRef, type RootKind } from "../tree/tree.js";
 import type { Issue, JsonValue } from "../types.js";
 import { compareBytes } from "../util/compare.js";
-import { normPath } from "../util/path.js";
+import { normalizePath } from "../util/path.js";
 import { sha256Hex } from "../util/sha256.js";
 import { expandWmsLayers } from "../variants/variants.js";
 import type { FileEdits } from "../edit/scale-ops.js";
@@ -55,10 +55,8 @@ export interface ProofResult {
  * deleted still exists (as on disk). Nothing is ever written to `base`.
  */
 export function overlayFs(base: Fs, changes: Map<string, string | null>): Fs {
-  const norm = (p: string) => {
-    const c = normPath(p);
-    return c.length > 1 ? c.replace(/\/+$/, "") : c;
-  };
+  // "." and ".." resolved lexically: a lookup like layers/../x.json reaches the changed x.json.
+  const norm = normalizePath;
   const ch = new Map<string, string | null>();
   for (const [k, v] of changes) ch.set(norm(k), v);
   const created = [...ch].filter(([, v]) => v !== null).map(([k]) => k);
@@ -112,10 +110,10 @@ export function planFiles(fs: Fs, plan: Pick<RefactorPlan, "edits" | "creates" |
   const files = new Map<string, string | null>();
   for (const c of plan.creates) {
     if (fs.isFile(c.file) || fs.isDir(c.file)) return { ok: false, reason: `${c.file} already exists` };
-    files.set(normPath(c.file), c.text);
+    files.set(normalizePath(c.file), c.text);
   }
   for (const e of plan.edits) {
-    const file = normPath(e.file);
+    const file = normalizePath(e.file);
     let text = files.get(file) ?? fs.readText(file);
     if (text === undefined || text === null) return { ok: false, reason: `${e.file} cannot be read` };
     if (e.json?.length) {
@@ -131,7 +129,7 @@ export function planFiles(fs: Fs, plan: Pick<RefactorPlan, "edits" | "creates" |
     files.set(file, text);
   }
   for (const d of plan.deletes) {
-    const file = normPath(d);
+    const file = normalizePath(d);
     if (!fs.isFile(file)) return { ok: false, reason: `${d} does not exist` };
     files.set(file, null);
   }
@@ -261,10 +259,8 @@ function firstDifference(a: JsonValue | undefined, b: JsonValue | undefined, pat
 // ---------------------------------------------------------------------------------------------
 // Which products a change can affect
 
-const normKey = (p: string) => {
-  const c = normPath(p);
-  return c.length > 1 ? c.replace(/\/+$/, "") : c;
-};
+/** Probe keys and changed paths compare lexically normalised ("." and ".." resolved). */
+const normKey = normalizePath;
 const parentOf = (p: string) => normKey(p).slice(0, Math.max(1, normKey(p).lastIndexOf("/")));
 
 /** An Fs that records every path it is asked about (files probed, directories listed). */
@@ -334,7 +330,7 @@ export async function probeIndex(co: Checkout, opts: { pause?: () => Promise<voi
  * or deletes, and every product whose resolution probes a changed path (probes given), or else
  * every product of each root the plan touches.
  */
-function affectedBy(co: Checkout, plan: RefactorPlan, probes?: ProbeIndex): string[] {
+export function affectedProducts(co: Checkout, plan: RefactorPlan, probes?: ProbeIndex): string[] {
   const changed = [...plan.edits.map((e) => e.file), ...plan.creates.map((c) => c.file), ...plan.deletes].map(normKey);
   const out = new Set(plan.affected.map(normKey));
   for (const f of changed) if (productRefOf(co, f) !== undefined) out.add(f);
@@ -347,7 +343,7 @@ function affectedBy(co: Checkout, plan: RefactorPlan, probes?: ProbeIndex): stri
 }
 
 /**
- * Resolve every affected product (see affectedBy: derived from the change itself, the planner's
+ * Resolve every affected product (see affectedProducts: derived from the change itself, the planner's
  * `affected` is not trusted alone) before (co) and after (co with the plan applied on an overlay
  * Fs) and compare what they publish: per WMS layer name (every variant) or per dali/csection
  * product, the title, the abstract and the stage-4 JSON (object member order ignored; `css`
@@ -361,7 +357,7 @@ export function proveEquivalent(co: Checkout, plan: RefactorPlan, opts: { probes
     return { ok: false, checked: 0, differences: [{ product: plan.affected[0] ?? "", what: "stage4", detail: `the plan cannot be applied: ${applied.reason}` }] };
   }
   const after: Checkout = { ...co, fs: overlayFs(co.fs, applied.files) };
-  const files = affectedBy(co, plan, opts.probes);
+  const files = affectedProducts(co, plan, opts.probes);
   const was = publishedAll(co, files);
   const now = publishedAll(after, files);
   const differences: ProofDifference[] = [];
