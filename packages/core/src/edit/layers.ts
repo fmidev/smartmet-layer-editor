@@ -93,6 +93,33 @@ function collectNames(v: JsonValue | undefined, out: Set<string>): Set<string> {
 }
 
 /**
+ * The type of an isoband / isoline layer (here or nested) without a qid whose band ids are generated:
+ * by `autoqid`, or by an `isolines` generator object (default pattern `isoline_{}`). The server writes
+ * them as ids (`<band qid>` when the layer has no qid), and a copy cannot rename them: refused.
+ */
+function generatedBandIds(v: JsonValue): string | undefined {
+  if (Array.isArray(v)) {
+    for (const x of v) {
+      const r = generatedBandIds(x);
+      if (r !== undefined) return r;
+    }
+    return undefined;
+  }
+  if (!isObj(v)) return undefined;
+  const type = v.layer_type;
+  const noQid = typeof v.qid !== "string" || v.qid === "";
+  if (noQid && (type === "isoband" || type === "isoline")) {
+    if (typeof v.autoqid === "string" && v.autoqid !== "") return type;
+    if (type === "isoline" && isObj(v.isolines)) return type;
+  }
+  for (const x of Object.values(v)) {
+    const r = generatedBandIds(x);
+    if (r !== undefined) return r;
+  }
+  return undefined;
+}
+
+/**
  * Insert a deep copy right after the original. Every qid and `id` in the copy gets `_copy`, `_copy2`…
  * until unique among the file's qids and ids and `taken` (e.g. every qid and id of the resolved
  * product, includes and variants included), compared case-insensitively. References inside the copy
@@ -104,6 +131,9 @@ export function duplicateLayer(text: string, layer: JsonPath, taken: Iterable<st
   const l = layerAt(doc, layer);
   if (isLayerFail(l)) return l;
   if (hasComments(doc, layer)) return fail(HAS_COMMENTS);
+  const generated = generatedBandIds(l.value);
+  if (generated !== undefined)
+    return fail(`The ${generated} layer's band ids come from ${generated === "isoline" ? "autoqid or its isolines generator" : "autoqid"}, which a copy would repeat; add a qid to the layer first`, "invalid-target");
   const used = collectNames(doc.value, new Set());
   for (const t of taken) used.add(t.toLowerCase());
   const renamed = new Map<string, string>();

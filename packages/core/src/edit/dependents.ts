@@ -8,7 +8,7 @@ import { toJson, type RNode, type RObject } from "../resolve/rnode.js";
 import { asciiLower } from "../resolve/substitute.js";
 import type { Checkout, ProductRef } from "../tree/tree.js";
 import { styleKeyOf } from "../validate/style-match.js";
-import { svgIdSet, svgIris, type IriDef } from "../validate/iris.js";
+import { IdSet, svgIdSet, svgIris, type IriDef } from "../validate/iris.js";
 import { expandWmsLayers } from "../variants/variants.js";
 
 /**
@@ -308,7 +308,8 @@ export function layerDependents(input: DependentsInput): Dependents {
     if (layer === undefined) continue;
     const defs: IriDef[] = [];
     svgIris(layer, (d) => defs.push(d));
-    const own = new Set(defs.map((d) => d.id));
+    const own = new IdSet();
+    defs.forEach((d) => own.add(d));
     // A node written inside the layer in the product file, also when a ref: copy puts it elsewhere.
     const fromLayer = (n: RNode) => n === layer || (n.origin.file === productFile && startsWith(n.origin.path, input.layerPath));
     // An id also defined outside the layer keeps its users.
@@ -318,7 +319,7 @@ export function layerDependents(input: DependentsInput): Dependents {
       if (!d.parts.every((x) => foreign.has(x)) || !once(["copied", d.id])) continue;
       const src = d.parts[d.parts.length - 1];
       const via = foreign.get(src);
-      copiedIds.push({ id: d.id, file: src.origin.file, ...offsetOf(src), ...(via !== undefined ? { via } : {}) });
+      copiedIds.push({ id: d.numbered ? `${d.id}1…` : d.id, file: src.origin.file, ...offsetOf(src), ...(via !== undefined ? { via } : {}) });
     }
     const walk = (n: RNode) => {
       if (fromLayer(n)) return;

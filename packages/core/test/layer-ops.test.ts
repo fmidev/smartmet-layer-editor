@@ -161,3 +161,16 @@ describe("duplicateLayer ids", () => {
     expect(apply(t, duplicateLayer(t, [...V0, 1])).value.views[0].layers[2].attributes.id).toBe("a_copy2");
   });
 });
+
+describe("duplicateLayer generated band ids", () => {
+  const V0 = ["views", 0, "layers"];
+  it("refuses a layer without qid whose band ids come from autoqid or an isolines generator", () => {
+    const auto = `{ "views": [ { "layers": [ { "layer_type": "isoband", "autoqid": "t_{}_{}", "isobands": [ { "lolimit": 0 } ] } ] } ] }`;
+    expect(duplicateLayer(auto, [...V0, 0])).toMatchObject({ ok: false, reason: expect.stringContaining("add a qid to the layer first") });
+    const gen = `{ "views": [ { "layers": [ { "layer_type": "group", "layers": [ { "layer_type": "isoline", "isolines": { "startvalue": 0, "endvalue": 10, "interval": 5 } } ] } ] } ] }`;
+    expect(duplicateLayer(gen, [...V0, 0])).toMatchObject({ ok: false });
+    // with a layer qid the copy's ids are <qid_copy>.<band>: allowed
+    const withQid = `{ "views": [ { "layers": [ { "qid": "t", "layer_type": "isoband", "autoqid": "t_{}_{}", "isobands": [ { "lolimit": 0 } ] } ] } ] }`;
+    expect(duplicateLayer(withQid, [...V0, 0]).ok).toBe(true);
+  });
+});

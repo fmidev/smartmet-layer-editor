@@ -358,6 +358,16 @@ describe("dangling references", () => {
             { layer_type: "isoband", qid: "a", autoqid: "b_{}_{}", isobands: [{ lolimit: 0.5, hilimit: 1 }, { qid: "x.5" }] },
             { tag: "use", attributes: { "xlink:href": "#a.b_0,5_1" } },
             { tag: "use", attributes: { "xlink:href": "#a.x,5" } },
+            // a styled map writes <qid>1, <qid>2…; graticule's qid is not written; generated isolines
+            { layer_type: "map", qid: "areas", styles: { field: "name" } },
+            { layer_type: "graticule", qid: "grat" },
+            { layer_type: "isoline", qid: "g", isolines: { startvalue: 0, endvalue: 1, interval: 0.5, qidprefix: "p" } },
+            { layer_type: "isoline", isolines: { startvalue: 10, endvalue: 20, interval: 10 } },
+            { tag: "use", attributes: { "xlink:href": "#areas12" } },
+            { tag: "use", attributes: { "xlink:href": "#areas" } },
+            { tag: "use", attributes: { "xlink:href": "#grat" } },
+            { tag: "use", attributes: { "xlink:href": "#g.p_0,5" } },
+            { tag: "use", attributes: { "xlink:href": "#isoline_20" } },
           ],
         },
       ],
@@ -368,6 +378,8 @@ describe("dangling references", () => {
       ["warning", ["views", 0, "layers", 3, "attributes", "xlink:href"]],
       ["warning", ["views", 0, "layers", 5, "attributes", "href"]],
       ["warning", ["views", 0, "layers", 11, "attributes", "xlink:href"]],
+      ["warning", ["views", 0, "layers", 20, "attributes", "xlink:href"]],
+      ["warning", ["views", 0, "layers", 21, "attributes", "xlink:href"]],
     ]);
     expect(missing[0].message).toContain("'gone'");
   });

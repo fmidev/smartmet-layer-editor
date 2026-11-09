@@ -245,3 +245,18 @@ describe("layerDependents: server ids, copies and chained refs", () => {
     expect(d.refs.every((r) => r.blocks)).toBe(true);
   });
 });
+
+describe("layerDependents: numbered and generated ids", () => {
+  it("users of a styled map's <qid>N ids and of generated isoline ids", () => {
+    const { co, p } = setup({
+      views: [{ layers: [
+        { layer_type: "map", qid: "areas", styles: { field: "name" } },
+        { layer_type: "isoline", qid: "g", isolines: { startvalue: 0, endvalue: 10, interval: 10 } },
+        { tag: "use", attributes: { "xlink:href": "#areas3" } },
+        { tag: "use", attributes: { "xlink:href": "#g.isoline_10" } },
+      ] }],
+    });
+    expect(productDependents(co, p, [...L, 0]).ids).toEqual([{ id: "areas3", users: [expect.objectContaining({ attr: "xlink:href" })] }]);
+    expect(productDependents(co, p, [...L, 1]).ids.map((i) => i.id)).toEqual(["g.isoline_10"]);
+  });
+});
