@@ -48,7 +48,7 @@ None of its code is carried over. Its feature list is input to this design.
 |---|---|
 | Deployment | Local only. Each user runs the editor against their own `wms-conf` git checkout. |
 | Git | Editor provides git helpers (branch, diff, lint, commit, push, open PR). Merging stays on GitHub. |
-| Preview | The user's own local smartmetd, whose wms/dali roots point at the checkout. |
+| Preview | By default a smartmetd that the editor starts and manages on the same checkout (roots `<conf>/wms` and `<conf>/dali`); an external smartmetd by URL is optional. |
 | Stack | TypeScript throughout: `core` library, Node (Fastify) server, React + Vite UI. |
 | JSON on disk | Untouched text is preserved byte-for-byte. Edited or new values are written in the repository's conventional style (2-space indent, one setting per line). The editor never reformats a file on its own. |
 | JSON on screen | Shown in a compact *display* format (§4.4). Display only — never written to disk. |
@@ -213,9 +213,12 @@ product** (copy the file, repoint this product's `json:`).
 
 ### 6.1 Connection
 
-The user configures their local smartmetd base URL once (e.g. `http://localhost:8080`).
-The status bar shows reachability. All requests go through the server's proxy, which
-forwards only to that URL.
+By default the editor starts a local smartmetd on the same checkout (wms and dali roots
+`<conf>/wms` and `<conf>/dali`, generated configuration, engines from `--smartmet-engines`
+or the installed defaults) and restarts it on request. `--smartmet <url>` uses an external
+smartmetd instead (health-checked, roots not verified); `--no-smartmet` turns the preview
+off. The status bar shows the state (starting, ready, exited, unreachable). All requests go
+through the server's proxy, which forwards only to that smartmetd.
 
 ### 6.2 Requests
 
@@ -289,6 +292,9 @@ flagged immediately via the watcher.
   check, not string prefix); symlinks pointing outside are rejected.
 - No endpoint takes an arbitrary filesystem path from outside the checkout.
 - The preview proxy forwards only to the configured smartmetd URL.
+- Limitation: smartmetd has no bind option (it listens on tcp::v4(), all interfaces), so a
+  managed smartmetd is reachable from the network on its port although the editor itself is
+  not. Use a host firewall, `--no-smartmet` or `--smartmet <url>` if that matters.
 - Batch operations show the complete diff before writing.
 
 ## 8. Variants and includes: shortening the configuration
@@ -376,7 +382,7 @@ Each phase ends with something usable.
 6. **Suggestions and refactoring**: inline suggestions, duplication report, refactoring
    actions with equivalence proof.
 
-**Packaging**: `smartmet-layer-editor --conf ~/wms-conf [--smartmet http://localhost:8080]` (after `npm link` in the repo; `npm start -- --conf …` also works).
+**Packaging**: `smartmet-layer-editor --conf ~/wms-conf [--smartmet <url> | --no-smartmet] [--smartmet-engines <dir>] [--smartmetd <path>]` (after `npm link` in the repo; `npm start -- --conf …` also works).
 Requires Node (already required by `wms-conf` for its linters).
 
 ## 11. Out of scope for v1

@@ -2,16 +2,14 @@
 // and node_modules into a temp directory, the managed smartmetd serves the copy, and the preview
 // routes are exercised: GetCapabilities size and time against the proxy's 20 MB cap, options, a map
 // and the cnf comparison of a product the 2008 test data can render, and a Dali product.
-import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import type { AddressInfo } from "node:net";
-import * as os from "node:os";
-import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.js";
 import type { PreviewCnfDto, PreviewOptionsDto } from "../../src/dto.js";
 import { newToken } from "../../src/security.js";
 import { SmartmetManager } from "../../src/smartmetd.js";
+import { copyCheckout, realStatus } from "./helpers.js";
 
 const conf = process.env.WMS_CONF;
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -19,12 +17,8 @@ const MAX_BYTES = 20 * 1024 * 1024;
 describe.runIf(conf !== undefined && process.env.SMARTMETD_REAL === "1")("preview on a copy of the whole checkout", () => {
   it("capabilities, options, map and cnf", async () => {
     const real = fs.realpathSync.native(conf!);
-    const status = () => spawnSync("git", ["-C", real, "status", "--porcelain", "--ignored"], { encoding: "utf8" }).stdout;
-    const before = status();
-    const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-preview-")));
-    const copy = path.join(tmp, "conf");
-    const r = spawnSync("rsync", ["-a", "--exclude", ".git", "--exclude", "node_modules", `${real}/`, `${copy}/`]);
-    expect(r.status).toBe(0);
+    const before = realStatus(real);
+    const { tmp, copy } = copyCheckout(real, "smartmet-layer-editor-preview-");
     const token = newToken();
     const m = new SmartmetManager({ mode: "managed", conf: copy }, { readyTimeoutMs: 180_000 });
     let port = 0;
@@ -87,6 +81,6 @@ describe.runIf(conf !== undefined && process.env.SMARTMETD_REAL === "1")("previe
       await app.close();
       fs.rmSync(tmp, { recursive: true, force: true });
     }
-    expect(status()).toBe(before);
+    expect(realStatus(real)).toBe(before);
   }, 600_000);
 });
