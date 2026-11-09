@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { formatCompactMapped } from "@smartmet-layer-editor/core";
-import type { FileDto, ProductDto, ScaleDto } from "@smartmet-layer-editor/server/dto";
+import type { FileDto, ProductDto, ScaleBandDto, ScaleDto } from "@smartmet-layer-editor/server/dto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const postMock = vi.fn();
@@ -21,9 +21,9 @@ const target = { product: P, layer: ["views", 0, "layers", 0] };
 const dto = (over: Partial<ScaleDto> = {}): ScaleDto => ({
   kind: "isoband",
   bands: [
-    { lo: 0, hi: 10, qid: "T_0_10", className: "T_0_10", fill: { kind: "rgba", text: "#0000ff", hex: "#0000ff", alpha: 1 }, colourSource: "css", strokeSource: "none",
+    { lo: 0, hi: 10, qid: "T_0_10", className: "T_0_10", fill: { kind: "rgba", text: "#0000ff", hex: "#0000ff", alpha: 1 }, colourSource: "css", strokeSource: "none", strokeWidthSource: "none",
       source: { file: L, line: 6 }, path: ["isobands", 0], hasAttributes: true },
-    { lo: 10, hi: 20, qid: "T_10_20", className: "T_10_20", fill: { kind: "rgba", text: "rgba(255,0,0,0.5)", hex: "#ff0000", alpha: 0.5 }, colourSource: "css", strokeSource: "none",
+    { lo: 10, hi: 20, qid: "T_10_20", className: "T_10_20", fill: { kind: "rgba", text: "rgba(255,0,0,0.5)", hex: "#ff0000", alpha: 0.5 }, colourSource: "css", strokeSource: "none", strokeWidthSource: "none",
       source: { file: L, line: 7 }, path: ["isobands", 1], hasAttributes: true },
   ],
   css: "isobands/t.css", cssFile: CSS, layerSource: { file: L, line: 2 }, pattern: { qid: "T_{}_{}", className: "T_{}_{}" },
@@ -204,4 +204,68 @@ describe("scale editor", () => {
     expect(scaleMock).toHaveBeenLastCalledWith({ file: L, product: "wms/customers/fmi/products/u.json" });
     expect(screen.getByLabelText("CSS context")).toBeTruthy();
   });
+
+  it("a point band edits its value", async () => {
+    const d = dto();
+    d.bands[1] = { ...d.bands[1], point: true, value: 15, lo: 15, hi: 15 };
+    await show(d);
+    expect(screen.queryByLabelText("lolimit 2")).toBeNull();
+    const v = screen.getByLabelText("value 2");
+    expect((v as HTMLInputElement).value).toBe("15");
+    fireEvent.change(v, { target: { value: "16" } });
+    fireEvent.blur(v);
+    await flush();
+    expect(postMock.mock.calls[0][1].edits[0].json).toEqual([{ op: "set", path: ["isobands", 1, "value"], value: 16 }]);
+  });
+
+  it("with a variant selected, band edits go to all variants without asking (and say so)", async () => {
+    scaleMock.mockResolvedValue(dto());
+    render(<ScaleEditor target={target} change={{ seq: 0 }} variant={{ index: 1, name: "fmi:v2", productFile: P, productText: "{}", productHash: H[P], qids: new Set(), layerQid: "t" }} />);
+    await flush();
+    expect(screen.getByText(/Variant fmi:v2 is selected: band and CSS edits apply to all variants/)).toBeTruthy();
+    const q = screen.getByLabelText("qid 1");
+    fireEvent.change(q, { target: { value: "X" } });
+    fireEvent.blur(q);
+    await flush();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(postMock.mock.calls[0][1].edits[0]).toMatchObject({ file: L, json: [{ op: "set", path: ["isobands", 0, "qid"], value: "X" }] });
+  });
+
+  it("isolines have an editable stroke-width; a colour inherited from the layer is written in the band's file", async () => {
+    const line = (i: number, over: Partial<ScaleBandDto>): ScaleBandDto => ({ strokeSource: "none", strokeWidthSource: "none", value: i * 5, stroke: { kind: "rgba" as const, text: "#000000", hex: "#000000", alpha: 1 }, colourSource: "none" as const,
+      source: { file: L, line: 3 + i }, path: ["isolines", i], hasAttributes: true, ...over });
+    await show(dto({ kind: "isoline", bands: [
+      line(0, { strokeSource: "css", className: "w1", strokeWidth: "2", strokeWidthSource: "css" }),
+      line(1, { strokeSource: "layer", strokeWidth: "1", strokeWidthSource: "layer" }),
+    ], usedBy: { [P]: [], [L]: [{ file: P, name: "t" }, { file: "wms/customers/fmi/products/u.json", name: "u" }], [CSS]: [{ file: P, name: "t" }] } }));
+    const w = screen.getByLabelText("stroke-width 1");
+    expect((w as HTMLInputElement).value).toBe("2");
+    fireEvent.change(w, { target: { value: "3" } });
+    fireEvent.blur(w);
+    await flush();
+    // the CSS file is not shared: no question
+    expect(postMock).toHaveBeenCalledWith("/api/scale/op", { target, op: "strokeWidth", args: { index: 0, value: "3" }, baseHashes: H, label: "Set stroke-width of isoline 1" });
+    // the layer's colour: written in the (shared) bands file, which is asked about
+    const c = screen.getByLabelText("colour 2") as HTMLInputElement;
+    c.value = "#ff0000";
+    fireEvent.change(c);
+    await flush();
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog").textContent).toContain(`${L} is used by 2 products`);
+    fireEvent.click(screen.getByRole("button", { name: "Edit the shared file" }));
+    await flush();
+    expect(postMock.mock.calls[1][1]).toMatchObject({ op: "colour", args: { index: 1, colour: "#ff0000", which: "stroke" } });
+  });
+
+  it("ops on a file target name the product the scale was read in", async () => {
+    scaleMock.mockResolvedValue(dto({ contexts: [{ product: P, name: "t", cssFile: CSS }], contextsTruncated: 40 }));
+    render(<ScaleEditor target={{ file: L }} change={{ seq: 0 }} />);
+    await flush();
+    expect(screen.getByText(/40 products use this file/)).toBeTruthy();
+    fireEvent.click(screen.getByText("1"));
+    fireEvent.click(screen.getByRole("button", { name: "Merge with next" }));
+    await flush();
+    expect(postMock.mock.calls[0][1].target).toEqual({ file: L, product: P });
+  });
 });
+

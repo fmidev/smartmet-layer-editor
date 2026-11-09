@@ -97,9 +97,13 @@ export type ColourSourceDto = "css" | "inline" | "layer" | "none";
 export interface ColourDto { kind: "rgba" | "none" | "transparent" | "currentColor" | "opaque"; text: string; hex?: string; alpha?: number }
 export interface ScaleBandDto {
   lo?: number; hi?: number; value?: number;
+  /** an isoband written with `value` (lo = hi = value; edit `value`, not the limits) */
+  point?: true;
   qid?: string; className?: string; autoQid?: boolean; autoClass?: boolean;
   fill?: ColourDto; stroke?: ColourDto;
   colourSource: ColourSourceDto; strokeSource: ColourSourceDto;
+  /** effective stroke-width as written and where it comes from */
+  strokeWidth?: string; strokeWidthSource: ColourSourceDto;
   /** the band's object: where it is written (file, line) and its path in that file */
   source: SourceRef; path: JsonPath;
   /** the band object has an `attributes` member written in it (false: none, or it comes from an include) */
@@ -125,17 +129,20 @@ export interface ScaleDto {
   product?: RelPath;
   /** file target: the products using the file and the CSS file each gives it (at most 30) */
   contexts?: { product: RelPath; name: string; cssFile?: RelPath }[];
+  /** the number of products using the file, when there are more than the contexts listed */
+  contextsTruncated?: number;
   /** why operations are refused here (e.g. the scale is set by a variant) */
   readOnly?: string;
 }
-export type ScaleOp = "split" | "merge" | "insert" | "shift" | "regenerate" | "palette" | "copyPalette" | "colour" | "generator";
+export type ScaleOp = "split" | "merge" | "insert" | "shift" | "regenerate" | "palette" | "copyPalette" | "colour" | "strokeWidth" | "generator";
 /**
  * POST /api/scale/op. The server re-reads the scale, runs the core operation and applies its edits as one
  * batch through the /api/edit path. Every file named in baseHashes (send ScaleDto.hashes) must be unchanged
  * and every file the op touches must be among them (409 otherwise). A refused op answers 422 (RefusedDto).
  * args: split {index, at}; merge {index}; insert {index, lo?, hi?, value?, colour?}; shift {delta, from?, to?}
  * (band indices, `to` exclusive); regenerate {pattern: {qid?, className?}}; palette {stops (2–5), from?, to?};
- * copyPalette {source: ScaleTarget}; colour {index, colour, which: "fill" | "stroke"}; generator {key, value}.
+ * copyPalette {source: ScaleTarget}; colour {index, colour, which: "fill" | "stroke"}; strokeWidth {index, value}
+ * (written in the class rule that sets it, else the band's attributes); generator {key, value}.
  */
 export interface ScaleOpRequest { target: ScaleTarget; op: ScaleOp; args: Record<string, unknown>; baseHashes: Record<RelPath, string>; label?: string }
 

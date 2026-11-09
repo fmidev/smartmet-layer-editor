@@ -61,6 +61,7 @@ export {
   regenerateNames,
   ScaleOpError,
   setBandColour,
+  setBandStrokeWidth,
   setGenerator,
   shiftLimits,
   splitBand,

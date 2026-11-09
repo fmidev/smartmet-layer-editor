@@ -16,6 +16,7 @@ import {
   regenerateNames,
   ScaleOpError,
   setBandColour,
+  setBandStrokeWidth,
   setGenerator,
   shiftLimits,
   splitBand,
@@ -582,3 +583,33 @@ describe("fix round 1", () => {
     expect(hex(scale)[2]).toBe("#00aa00");
   });
 });
+
+describe("stroke-width", () => {
+  it("readScale reports the effective stroke-width and its source", () => {
+    expect(load(isobandFiles()).bands.map((b) => [b.strokeWidth, b.strokeWidthSource])).toEqual([["0.5", "css"], ["0.5", "css"], ["0.5", "css"]]);
+    expect(load(inlineIsobandFiles()).bands.map((b) => [b.strokeWidth, b.strokeWidthSource])).toEqual([["0.5", "inline"], [undefined, "none"], [undefined, "none"]]);
+    const layer = { [PRODUCT]: json({ views: [{ layers: [{ layer_type: "isoline", attributes: { "stroke-width": 2 }, isolines: [{ value: 0 }, { value: 1, attributes: { "stroke-width": "3" } }] }] }] }) };
+    const s = load(layer);
+    expect(s.layerAttributes).toEqual({ "stroke-width": "2" });
+    expect(s.bands.map((b) => [b.strokeWidth, b.strokeWidthSource])).toEqual([["2", "layer"], ["3", "inline"]]);
+  });
+
+  it("setBandStrokeWidth writes where the width lives", () => {
+    const files = isobandFiles();
+    expect(setBandStrokeWidth(load(files), 1, "2")).toEqual([{ file: ABS(CSS), css: [{ op: "setDecl", className: "Temperature_0_10", prop: "stroke-width", value: "2" }] }]);
+    const r = run(files, setBandStrokeWidth(load(files), 1, "2"));
+    expect(r.scale.bands.map((b) => b.strokeWidth)).toEqual(["0.5", "2", "0.5"]);
+    const inline = inlineIsobandFiles();
+    const a = run(inline, setBandStrokeWidth(load(inline), 0, "1.5"));
+    expect(a.scale.bands[0].strokeWidth).toBe("1.5");
+    const lines = isolineFiles();
+    const b = run(lines, setBandStrokeWidth(load(lines), 1, "4"));
+    expect(b.scale.bands.map((x) => [x.strokeWidth, x.strokeWidthSource])).toEqual([[undefined, "none"], ["4", "inline"], [undefined, "none"]]);
+    // a band without attributes gets an attributes object
+    const bare = { [PRODUCT]: json({ views: [{ layers: [{ layer_type: "isoline", isolines: [{ value: 0 }] }] }] }) };
+    expect(setBandStrokeWidth(load(bare), 0, "1")).toEqual([{ file: ABS(PRODUCT), json: [{ op: "set", path: ["views", 0, "layers", 0, "isolines", 0, "attributes"], value: { "stroke-width": "1" } }] }]);
+    expect(() => setBandStrokeWidth(load(files), 0, " ")).toThrow(ScaleOpError);
+    expect(() => setBandStrokeWidth(load(files), 0, "1; fill: red")).toThrow(ScaleOpError);
+  });
+});
+

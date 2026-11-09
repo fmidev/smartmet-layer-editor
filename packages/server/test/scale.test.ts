@@ -68,6 +68,26 @@ beforeAll(async () => {
     styles: [{ name: "s1", layers: [{ qid: "a", css: "x.css" }, { qid: "nope", css: "y.css" }] }] }, null, 2) + "\n");
   fx.write(V, JSON.stringify({ title: "V", views: [{ layers: [{ qid: "iso", layer_type: "isoline", isolines: { startvalue: 0, endvalue: 10, interval: 1 } }] }],
     variants: [{ name: "fmi:v1", title: "V1" }, { name: "fmi:v2", title: "V2", "iso.isolines": [{ value: 5 }] }] }, null, 2) + "\n");
+  const C = "wms/customers/fmi";
+  const bands = (pre: string) => JSON.stringify([0, 10].map((lo) => ({ lolimit: lo, hilimit: lo + 10, qid: `${pre}_${lo}_${lo + 10}`, attributes: { class: `${pre}_${lo}_${lo + 10}` } })), null, 2) + "\n";
+  const rules = (pre: string) => `.${pre}_0_10 { fill: #000; }\n.${pre}_10_20 { fill: #fff; }\n`;
+  const prod = (css: string, b: string, extra = {}) => JSON.stringify({ title: "x", views: [{ layers: [{ layer_type: "isoband", css, isobands: `json:${b}`, ...extra }] }] }, null, 2) + "\n";
+  // B2 is used by two products with the same CSS; B3 by two products with different CSS files
+  fx.write(`${C}/layers/b2.json`, bands("A"));
+  fx.write(`${C}/layers/c2.css`, rules("A"));
+  fx.write(`${C}/products/p4.json`, prod("c2.css", "b2.json"));
+  fx.write(`${C}/products/p5.json`, prod("c2.css", "b2.json"));
+  fx.write(`${C}/layers/b3.json`, bands("Q"));
+  fx.write(`${C}/layers/c3.css`, rules("Q"));
+  fx.write(`${C}/layers/c4.css`, rules("Q"));
+  fx.write(`${C}/products/p6.json`, prod("c3.css", "b3.json"));
+  fx.write(`${C}/products/p7.json`, prod("c4.css", "b3.json"));
+  // autoclass bands on the shared CSS (P2 uses T_20_30); a point band; isolines with widths
+  fx.write(`${C}/products/p8.json`, JSON.stringify({ title: "a", views: [{ layers: [{ layer_type: "isoband", css: "isobands/scale.css", autoclass: "T_{}_{}",
+    isobands: [{ lolimit: 30, hilimit: 40 }, { value: 45 }] }] }] }, null, 2) + "\n");
+  fx.write(`${C}/layers/w.css`, ".w1 { stroke: #000; stroke-width: 2; }\n");
+  fx.write(`${C}/products/p9.json`, JSON.stringify({ title: "w", views: [{ layers: [{ layer_type: "isoline", css: "w.css",
+    isolines: [{ value: 0, attributes: { class: "w1" } }, { value: 5, attributes: { "stroke-width": "1" } }] }] }] }, null, 2) + "\n");
   ({ app } = await createApp({ conf: fx.conf, token, port: () => port, watch: false, log: () => {} }));
   await app.listen({ host: "127.0.0.1", port: 0 });
   port = (app.server.address() as AddressInfo).port;
@@ -102,7 +122,7 @@ describe("scale api", () => {
     expect(s.pattern).toEqual({ qid: "T_{}_{}", className: "T_{}_{}" });
     expect(Object.keys(s.hashes).sort()).toEqual([CSSF, L, P].sort());
     expect(s.hashes[L]).toBe(sha(read(L)));
-    expect(s.usedBy?.[CSSF].map((p) => p.file).sort()).toEqual([P, P2].sort());
+    expect(s.usedBy?.[CSSF].map((p) => p.file).sort()).toEqual([P, P2, "wms/customers/fmi/products/p8.json"].sort());
     expect(s.issues.some((i) => i.code === "scale-css-unused")).toBe(true);
     expect(s.product).toBe(P);
 
@@ -199,4 +219,42 @@ describe("scale api", () => {
     expect(nope.base).toBeUndefined();
     expect((await get(`/api/styles?product=${q("wms/customers/fmi/products/none.json")}`)).status).toBe(404);
   });
+
+  const C = "wms/customers/fmi";
+  const L0 = ["views", 0, "layers", 0];
+  const scaleIn = async (p: string) => (await get(`/api/scale?product=${q(p)}&layer=${q(JSON.stringify(L0))}`)).body as ScaleDto;
+  const opIn = async (p: string, op: string, args: unknown) => post("/api/scale/op", { target: { product: p, layer: L0 }, op, args, baseHashes: (await scaleIn(p)).hashes });
+
+  it("point bands are flagged with their value", async () => {
+    const s = await scaleIn(`${C}/products/p8.json`);
+    expect(s.bands[0].point).toBeUndefined();
+    expect(s.bands[1]).toMatchObject({ point: true, value: 45, lo: 45, hi: 45 });
+  });
+
+  it("a bands file shared with the same CSS renames; with another CSS it is refused", async () => {
+    const ok = await opIn(`${C}/products/p4.json`, "regenerate", { pattern: { qid: "B_{}_{}", className: "B_{}_{}" } });
+    expect(ok.status).toBe(200);
+    expect(read(`${C}/layers/c2.css`)).toContain(".B_0_10");
+    await post("/api/undo", {});
+    const no = await opIn(`${C}/products/p6.json`, "regenerate", { pattern: { qid: "B_{}_{}", className: "B_{}_{}" } });
+    expect(no.status).toBe(422);
+    expect(no.body.reason).toMatch(/Q_0_10|Q_10_20/);
+  });
+
+  it("shift is refused when an autoclass would move onto a class another product uses", async () => {
+    const r = await opIn(`${C}/products/p8.json`, "shift", { delta: -10, from: 0, to: 1 });
+    expect(r.status).toBe(422);
+    expect(r.body.reason).toMatch(/T_20_30/);
+  });
+
+  it("stroke widths are reported and written where they live", async () => {
+    const P9 = `${C}/products/p9.json`;
+    const s = await scaleIn(P9);
+    expect(s.bands.map((b) => [b.strokeWidth, b.strokeWidthSource])).toEqual([["2", "css"], ["1", "inline"]]);
+    expect((await opIn(P9, "strokeWidth", { index: 0, value: "3" })).status).toBe(200);
+    expect(read(`${C}/layers/w.css`)).toBe(".w1 { stroke: #000; stroke-width: 3; }\n");
+    expect((await opIn(P9, "strokeWidth", { index: 1, value: "0.5" })).status).toBe(200);
+    expect(JSON.parse(read(P9)).views[0].layers[0].isolines[1].attributes["stroke-width"]).toBe("0.5");
+  });
 });
+

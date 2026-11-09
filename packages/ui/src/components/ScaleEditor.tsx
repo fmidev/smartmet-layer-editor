@@ -67,6 +67,22 @@ function Cell({ value, onCommit, label, disabled, size = 8 }: { value: string; o
     onKeyDown={(e) => { if (e.key === "Enter") commit(); else if (e.key === "Escape") setV(value); }} />;
 }
 
+/** A colour input that reports on the native change event (the picker closed), not on every input. */
+function ColourInput({ value, label, disabled, onCommit }: { value: string; label: string; disabled?: boolean; onCommit: (hex: string) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const commit = useRef(onCommit);
+  commit.current = onCommit;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const on = () => { if (el.value !== value) commit.current(el.value); };
+    el.addEventListener("change", on);
+    return () => el.removeEventListener("change", on);
+  }, [value]);
+  useEffect(() => { if (ref.current) ref.current.value = value; }, [value]);
+  return <input ref={ref} type="color" aria-label={label} defaultValue={value} disabled={disabled} />;
+}
+
 /** Picks another scale to copy colours from: a search for products and files, then a scale layer of the product. */
 function ScalePicker({ onPick, onCancel }: { onPick: (t: ScaleTarget, label: string) => void; onCancel: () => void }) {
   const [q, setQ] = useState("");
@@ -168,7 +184,7 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
     setBusy(true); setMessage(undefined);
     try {
       const out = a.kind === "op"
-        ? await scaleOp({ target: effective, op: a.op, args: a.args, baseHashes: dto.hashes, label: a.label })
+        ? await scaleOp({ target: "file" in effective && dto.product ? { file: effective.file, product: dto.product } : effective, op: a.op, args: a.args, baseHashes: dto.hashes, label: a.label })
         : await saveBatch({ edits: [{ file: a.file, baseHash: dto.hashes[a.file] ?? "", json: a.json }], label: a.label });
       outcome(out, a.label);
     } finally { setBusy(false); }
@@ -179,7 +195,7 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
     setTool(undefined);
     const shared = a.files.find((f) => !ack.has(f) && (dto.usedBy?.[f]?.length ?? 0) > 1);
     if (shared) { setUsage({ file: shared, users: dto.usedBy![shared], action: a }); return; }
-    if (variant && !scoped) { setScope(a); return; }
+    if (variant && a.variant && !scoped) { setScope(a); return; }
     void send(a);
   };
 
@@ -208,7 +224,8 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
   const setLimit = (i: number, which: "lo" | "hi" | "value", text: string) => {
     const b = dto.bands[i];
     const v = num(text);
-    if (Number.isNaN(v) || (v === undefined && which === "value")) { setMessage({ kind: "error", text: `Not a number: ${text}` }); return; }
+    if (v === undefined && which === "value") { setMessage({ kind: "error", text: "A value is required" }); return; }
+    if (Number.isNaN(v)) { setMessage({ kind: "error", text: `Not a number: ${text}` }); return; }
     const k = which === "lo" ? "lolimit" : which === "hi" ? "hilimit" : "value";
     edit(b.source.file, [v === undefined ? { op: "remove", path: [...b.path, k] } : { op: "set", path: [...b.path, k], value: v }], `Set ${k} of band ${i + 1}`);
   };
@@ -229,6 +246,11 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
   const setColour = (i: number, hex: string, alpha: number) => {
     if (!(alpha >= 0 && alpha <= 1)) { setMessage({ kind: "error", text: "Alpha must be between 0 and 1" }); return; }
     op("colour", { index: i, colour: colourText(hex, alpha), which: prop }, `Set colour of band ${i + 1}`, colourFiles([dto.bands[i]]));
+  };
+  const setWidth = (i: number, text: string) => {
+    const b = dto.bands[i];
+    const files = b.strokeWidthSource === "css" && dto.cssFile ? [dto.cssFile] : [b.source.file];
+    op("strokeWidth", { index: i, value: text.trim() }, `Set stroke-width of ${iso ? "band" : "isoline"} ${i + 1}`, files);
   };
   const setGen = (k: string, text: string) => {
     const v = num(text);
@@ -253,6 +275,10 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
         {onClose && <button onClick={onClose}>Close scale</button>}
       </header>
       {dto.readOnly && <p className="note" role="status">{dto.readOnly}</p>}
+      {variant && dto.kind !== "isoline-generator" && (
+        <p className="note variant-note">Variant {variant.name} is selected: band and CSS edits apply to all variants (a variant cannot override array elements)</p>
+      )}
+      {dto.contextsTruncated !== undefined && <p className="note">{dto.contextsTruncated} products use this file; the CSS choice lists the first {contexts?.length ?? dto.contexts?.length ?? 0}</p>}
       {message && <p className={message.kind === "error" ? "error" : "note"} role={message.kind === "error" ? "alert" : "status"}>{message.text}</p>}
 
       {dto.kind === "isoline-generator" ? (
@@ -276,7 +302,7 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
           {tool && <ToolForm tool={tool} dto={dto} sel={sel} onCancel={() => setTool(undefined)} run={(o, args, label, files) => op(o, args, label, files ?? structural)} colourFiles={colourFiles(dto.bands)} />}
           <div className="scale-body">
             <table className="bands">
-              <thead><tr><th>#</th>{iso ? <><th>lolimit</th><th>hilimit</th></> : <th>value</th>}<th>qid</th><th>class</th><th>{prop}</th><th>alpha</th><th>source</th></tr></thead>
+              <thead><tr><th>#</th>{iso ? <><th>lolimit</th><th>hilimit</th></> : <th>value</th>}<th>qid</th><th>class</th><th>{prop}</th><th>alpha</th>{!iso && <th>stroke-width</th>}<th>source</th></tr></thead>
               <tbody>{dto.bands.map((b, i) => {
                 const c = iso ? b.fill : b.stroke;
                 const hex = c?.hex ?? "#000000";
@@ -284,7 +310,8 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
                 return (
                   <tr key={i} className={sel === i ? "selected" : undefined} onClick={() => setSel(i)} aria-selected={sel === i}>
                     <td>{i + 1}</td>
-                    {iso ? <>
+                    {iso && b.point ? <td colSpan={2}><Cell label={`value ${i + 1}`} value={show(b.value)} disabled={locked} onCommit={(v) => setLimit(i, "value", v)} /><span className="note"> value</span></td>
+                    : iso ? <>
                       <td><Cell label={`lolimit ${i + 1}`} value={show(b.lo)} disabled={locked} onCommit={(v) => setLimit(i, "lo", v)} /></td>
                       <td><Cell label={`hilimit ${i + 1}`} value={show(b.hi)} disabled={locked} onCommit={(v) => setLimit(i, "hi", v)} /></td>
                     </> : <td><Cell label={`value ${i + 1}`} value={show(b.value)} disabled={locked} onCommit={(v) => setLimit(i, "value", v)} /></td>}
@@ -292,12 +319,13 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
                     <td><Cell label={`class ${i + 1}`} value={b.className ?? ""} size={16} disabled={locked || b.attributesIncluded} onCommit={(v) => setClass(i, v)} />{b.autoClass && <span className="note" title={`autoclass ${dto.autoclass}`}> auto</span>}</td>
                     <td>
                       <span className="swatch" data-testid={`swatch-${i}`} style={{ background: c?.hex ?? "transparent", opacity: alpha }} title={c?.text ?? "none"} />
-                      <input type="color" aria-label={`colour ${i + 1}`} defaultValue={hex} key={`${hex}-${dto.hashes[dto.cssFile ?? ""] ?? ""}`} disabled={locked}
-                        onBlur={(e) => { if (e.target.value !== hex) setColour(i, e.target.value, alpha); }} />
+                      <ColourInput label={`colour ${i + 1}`} value={hex} disabled={locked} onCommit={(h) => setColour(i, h, alpha)} />
                       <span className="note"> {sourceOf(b)}</span>
                     </td>
                     <td><Cell label={`alpha ${i + 1}`} value={c?.kind === "rgba" ? String(alpha) : ""} size={4} disabled={locked || c?.kind !== "rgba"}
                       onCommit={(v) => { const a = num(v); if (a === undefined || Number.isNaN(a)) setMessage({ kind: "error", text: `Not a number: ${v}` }); else setColour(i, hex, a); }} /></td>
+                    {!iso && <td><Cell label={`stroke-width ${i + 1}`} value={b.strokeWidth ?? ""} size={4} disabled={locked} onCommit={(v) => setWidth(i, v)} />
+                      <span className="note"> {b.strokeWidthSource}</span></td>}
                     <td>{fileLink(b.source.file, b.source.line)}</td>
                   </tr>
                 );

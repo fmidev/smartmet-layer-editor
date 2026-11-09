@@ -11,10 +11,15 @@ import {
   mergeBands,
   parseColour,
   readScale,
+  resolveFilePath,
+  rootDir,
+  parseCssDoc,
+  type CssDoc,
   regenerateNames,
   resolveProduct,
   ScaleOpError,
   setBandColour,
+  setBandStrokeWidth,
   setGenerator,
   shiftLimits,
   splitBand,
@@ -63,7 +68,7 @@ export interface ApiHelpers {
 }
 
 const MAX_CONTEXTS = 30;
-const OPS: ScaleOp[] = ["split", "merge", "insert", "shift", "regenerate", "palette", "copyPalette", "colour", "generator"];
+const OPS: ScaleOp[] = ["split", "merge", "insert", "shift", "regenerate", "palette", "copyPalette", "colour", "strokeWidth", "generator"];
 
 class Answer extends Error {
   constructor(readonly status: number, readonly body: Record<string, unknown>) {
@@ -127,11 +132,50 @@ function scaleLayers(n: RNode, out: RNode[] = []): RNode[] {
   return out;
 }
 
-/** The resolved trees of a product: [variant index, root] per wms layer, or one. */
-function productTrees(co: Checkout, p: ProductRef): { index: number; root: RNode }[] {
-  if (p.root === "wms") return expandWmsLayers(co, p).layers.flatMap((l) => (l.root !== undefined ? [{ index: l.index, root: l.root }] : []));
-  const r = resolveProduct(co, p).root;
-  return r === undefined ? [] : [{ index: 0, root: r }];
+type Tree = { index: number; root: RNode };
+
+/**
+ * One request's reads: resolved products (all variants, or only one) and CSS files are resolved and
+ * parsed once per request (never across requests: files may change between them).
+ */
+class Reader {
+  private trees = new Map<string, Tree[]>();
+  private css = new Map<string, { file?: string; doc?: CssDoc }>();
+  constructor(private readonly co: Checkout) {}
+
+  /** [variant index, root] per wms layer (only: just that variant), or one. */
+  productTrees(p: ProductRef, only?: number): Tree[] {
+    const all = this.trees.get(p.file);
+    if (all !== undefined) return only === undefined ? all : all.filter((t) => t.index === only);
+    const key = `${p.file}\0${only ?? ""}`;
+    let t = this.trees.get(key);
+    if (t === undefined) {
+      if (p.root === "wms") {
+        const opts = only === undefined ? {} : { only };
+        t = expandWmsLayers(this.co, p, opts).layers.flatMap((l) => (l.root !== undefined ? [{ index: l.index, root: l.root }] : []));
+      } else {
+        const r = resolveProduct(this.co, p).root;
+        t = r === undefined ? [] : [{ index: 0, root: r }];
+      }
+      this.trees.set(only === undefined ? p.file : key, t);
+    }
+    return t;
+  }
+
+  /** readScale with the request's CSS cache. */
+  scale(p: ProductRef, layer: RNode): Scale | undefined {
+    return readScale(this.co, p.root, p.customer, layer, (css) => {
+      const key = `${p.root}\0${p.customer}\0${css}`;
+      let r = this.css.get(key);
+      if (r === undefined) {
+        const { file } = resolveFilePath(this.co.fs, rootDir(this.co, p.root), p.customer, "/layers/", css);
+        const text = file === undefined ? undefined : this.co.fs.readText(file);
+        r = { ...(file !== undefined ? { file } : {}), ...(file !== undefined && text !== undefined ? { doc: parseCssDoc(text, file) } : {}) };
+        this.css.set(key, r);
+      }
+      return r;
+    });
+  }
 }
 
 /** The layer of a file target in a product: the layer object written in the file, or whose bands are. */
@@ -163,6 +207,8 @@ interface Located {
   layer: RNode;
   product: ProductRef;
   contexts?: { product: ProductRef; cssFile?: string }[];
+  /** the number of products using the file, when more than the contexts listed */
+  contextsTruncated?: number;
   readOnly?: string;
 }
 
@@ -173,13 +219,13 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
     return p ?? fail(404, "Product not found");
   };
 
-  const locate = (t: ScaleTarget): Located => {
+  const locate = (t: ScaleTarget, r: Reader): Located => {
     if ("layer" in t) {
       const p = productOf(t.product);
-      const trees = productTrees(co, p);
-      const tree = (t.variant === undefined ? trees[0] : trees.find((x) => x.index === t.variant)) ?? fail(404, "No such layer");
+      const trees = r.productTrees(p, t.variant);
+      const tree = trees[0] ?? fail(404, "No such layer");
       const layer = nodeAt(tree.root, t.layer);
-      const scale = layer === undefined ? undefined : readScale(co, p.root, p.customer, layer);
+      const scale = layer === undefined ? undefined : r.scale(p, layer);
       if (layer === undefined || scale === undefined) return fail(404, "Not an isoband or isoline layer");
       const why = substituted(layer, scale);
       return { scale, layer, product: p, ...(why !== undefined ? { readOnly: why } : {}) };
@@ -196,8 +242,8 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
     const contexts: { product: ProductRef; cssFile?: string }[] = [];
     let found: Omit<Located, "contexts"> | undefined;
     for (const p of users.slice(0, MAX_CONTEXTS)) {
-      const layer = layerOfFile(productTrees(co, p), fileAbs);
-      const scale = layer === undefined ? undefined : readScale(co, p.root, p.customer, layer);
+      const layer = layerOfFile(r.productTrees(p), fileAbs);
+      const scale = layer === undefined ? undefined : r.scale(p, layer);
       if (layer === undefined || scale === undefined) continue;
       contexts.push({ product: p, ...(scale.cssFile !== undefined ? { cssFile: scale.cssFile } : {}) });
       if (found === undefined) {
@@ -207,7 +253,7 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
       if (t.product !== undefined) break;
     }
     if (found === undefined) return fail(404, "No product uses this file as an isoband or isoline layer");
-    return { ...found, contexts };
+    return { ...found, contexts, ...(users.length > MAX_CONTEXTS ? { contextsTruncated: users.length } : {}) };
   };
 
   /** Every file the scale is read from (absolute). */
@@ -241,6 +287,10 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
         ...(b.lo !== undefined ? { lo: b.lo } : {}),
         ...(b.hi !== undefined ? { hi: b.hi } : {}),
         ...(b.value !== undefined ? { value: b.value } : {}),
+        // an isoband written with `value`: one value is both limits (and wins over lolimit / hilimit)
+        ...(s.kind === "isoband" && "value" in raw ? { point: true, ...(b.lo !== undefined ? { value: b.lo } : {}) } : {}),
+        ...(b.strokeWidth !== undefined ? { strokeWidth: b.strokeWidth } : {}),
+        strokeWidthSource: b.strokeWidthSource ?? "none",
         ...(b.qid !== undefined ? { qid: b.qid } : {}),
         ...(b.className !== undefined ? { className: b.className } : {}),
         ...(b.autoQid ? { autoQid: true } : {}),
@@ -290,31 +340,39 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
             return { product: h.rel(c.product.file)!, name: c.product.name, ...(css !== undefined ? { cssFile: css } : {}) };
           }) }
         : {}),
+      ...(l.contextsTruncated !== undefined ? { contextsTruncated: l.contextsTruncated } : {}),
       ...(l.readOnly !== undefined ? { readOnly: l.readOnly } : {}),
     };
   };
 
   /**
-   * Classes of the CSS file used by the bands of other scales: every isoband / isoline layer of the
-   * products using the CSS file (all variants) that resolves its css to the same file, except the
-   * layers whose bands are the target's own bands.
+   * Classes that must not be renamed or moved:
+   * - classes of the CSS file used by the bands of other scales: every isoband / isoline layer of the
+   *   products using the CSS file (all variants) that resolves its css to the same file, except the
+   *   layers whose bands are the target's own bands;
+   * - the classes of the target's own bands when a product uses those bands with another CSS file
+   *   (renaming them in the shared bands file would leave that CSS without its rules).
    */
-  const sharedClasses = (l: Located): Set<string> => {
+  const sharedClasses = (l: Located, r: Reader): Set<string> => {
     const out = new Set<string>();
     const cssFile = l.scale.cssFile;
-    if (cssFile === undefined) return out;
     const index = state.index() ?? fail(409, "Classes shared with other products are known when indexing finishes; try again shortly");
     const key = (o: Origin) => `${o.file}\0${JSON.stringify(o.path)}`;
     const own = new Set(l.scale.bands.map((b) => key(b.origin)));
     if (l.scale.generatorOrigin !== undefined) own.add(key(l.scale.generatorOrigin));
-    for (const p of index.usage.usedBy(cssFile)) {
-      for (const t of productTrees(co, p))
+    const classes = (s: Scale) => s.bands.flatMap((b) => (b.className ?? "").split(/\s+/).filter((c) => c !== ""));
+    const users = new Map<string, ProductRef>();
+    const files = new Set([...(cssFile !== undefined ? [cssFile] : []), ...l.scale.bands.map((b) => b.origin.file)]);
+    for (const f of files) for (const p of index.usage.usedBy(f)) users.set(p.file, p);
+    for (const p of users.values()) {
+      for (const t of r.productTrees(p))
         for (const layer of scaleLayers(t.root)) {
-          const s = readScale(co, p.root, p.customer, layer);
-          if (s === undefined || s.cssFile !== cssFile) continue;
-          if (s.bands.length > 0 && s.bands.every((b) => own.has(key(b.origin)))) continue;
-          if (s.bands.length === 0 && (s.generatorOrigin === undefined || own.has(key(s.generatorOrigin)))) continue;
-          for (const b of s.bands) for (const c of (b.className ?? "").split(/\s+/)) if (c !== "") out.add(c);
+          const s = r.scale(p, layer);
+          if (s === undefined) continue;
+          const mine = s.bands.length > 0 ? s.bands.every((b) => own.has(key(b.origin))) : s.generatorOrigin === undefined || own.has(key(s.generatorOrigin));
+          if (mine) {
+            if (s.cssFile !== undefined && s.cssFile !== cssFile) for (const c of classes(s)) out.add(c);
+          } else if (cssFile !== undefined && s.cssFile === cssFile) for (const c of classes(s)) out.add(c);
         }
     }
     return out;
@@ -332,7 +390,7 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
   app.get("/api/scale", async (request, reply) =>
     run(() => {
       const t = parseTarget(request.query, true) ?? fail(400, "Bad scale parameters");
-      return dtoOf(locate(t));
+      return dtoOf(locate(t, new Reader(co)));
     }, reply),
   );
 
@@ -352,9 +410,10 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
     const targetRel = "layer" in target ? target.product : target.file;
 
     const outcome = await editor.editPlanned((): BatchEditRequest => {
+      const reader = new Reader(co);
       let l: Located;
       try {
-        l = locate(target);
+        l = locate(target, reader);
       } catch (err) {
         if (err instanceof Answer) return stop(err.status, err.body);
         throw err;
@@ -368,9 +427,9 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
       if (l.readOnly !== undefined) refused(targetRel, l.readOnly);
       let edits: FileEdits;
       try {
-        edits = compute(l, op, args, (src) => {
+        edits = compute(l, op, args, reader, (src) => {
           try {
-            return locate(src).scale;
+            return locate(src, reader).scale;
           } catch (err) {
             if (err instanceof Answer) return refused(targetRel, `The source scale cannot be read: ${String(err.body.error)}`);
             throw err;
@@ -396,7 +455,7 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
   });
 
   /** The ScaleOpError-throwing core call for an op; malformed args answer 400. */
-  function compute(l: Located, op: ScaleOp, a: Record<string, unknown>, source: (t: ScaleTarget) => Scale): FileEdits {
+  function compute(l: Located, op: ScaleOp, a: Record<string, unknown>, r: Reader, source: (t: ScaleTarget) => Scale): FileEdits {
     const s = l.scale;
     const num = (k: string, optional = false): number | undefined => {
       const v = a[k];
@@ -426,14 +485,14 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
       case "shift": {
         const from = idx("from", true);
         const to = idx("to", true);
-        return shiftLimits(s, num("delta")!, from ?? 0, to ?? s.bands.length, sharedClasses(l));
+        return shiftLimits(s, num("delta")!, from ?? 0, to ?? s.bands.length, sharedClasses(l, r));
       }
       case "regenerate": {
         const p = a.pattern;
         if (!isObj(p) || (p.qid !== undefined && typeof p.qid !== "string") || (p.className !== undefined && typeof p.className !== "string"))
           return fail(400, "Bad argument pattern");
         const pattern = { ...(typeof p.qid === "string" ? { qid: p.qid } : {}), ...(typeof p.className === "string" ? { className: p.className } : {}) };
-        return regenerateNames(s, pattern, sharedClasses(l));
+        return regenerateNames(s, pattern, sharedClasses(l, r));
       }
       case "palette": {
         const stops = a.stops;
@@ -453,6 +512,8 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
         if (parseColour(c).kind === "opaque") throw new ScaleOpError(`Not a colour: ${c}`);
         return setBandColour(s, idx("index")!, c, which);
       }
+      case "strokeWidth":
+        return setBandStrokeWidth(s, idx("index")!, str("value"));
       case "generator":
         return setGenerator(s, str("key"), num("value")!);
     }

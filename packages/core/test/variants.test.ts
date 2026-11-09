@@ -297,3 +297,13 @@ describe("expandWmsLayers", () => {
     expect(codes(r.issues)).toEqual(["file-missing"]);
   });
 });
+
+describe("expandWmsLayers only", () => {
+  it("expands just the wanted variant, the same as in a full expansion", () => {
+    const { co, p } = setup(referenceSample);
+    const all = expandWmsLayers(co, p);
+    const one = expandWmsLayers(co, p, { only: 1 });
+    expect(one.layers.map((l) => l.index)).toEqual([1]);
+    expect(toJson(one.layers[0].root as RNode)).toEqual(toJson(all.layers[1].root as RNode));
+  });
+});

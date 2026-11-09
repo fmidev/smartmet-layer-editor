@@ -28,7 +28,7 @@ function VariantCell({ value, label, disabled, onCommit }: { value: JsonValue | 
     title="Empty removes the member" />;
 }
 
-export function VariantsTable({ productFile, text, hash, selected, onSelect, blocked, notify, onChanged }: {
+export function VariantsTable({ productFile, text, hash, selected, onSelect, notify, onChanged }: {
   productFile: string;
   /** the product file's exact text and hash */
   text: string;
@@ -36,8 +36,6 @@ export function VariantsTable({ productFile, text, hash, selected, onSelect, blo
   /** the selected variant's index in `variants` */
   selected?: number;
   onSelect: (variantIndex: number) => void;
-  /** why cells cannot be edited now (e.g. unsaved edits) */
-  blocked?: string;
   notify: (n: Notice | undefined) => void;
   onChanged: () => void;
 }) {
@@ -63,14 +61,13 @@ export function VariantsTable({ productFile, text, hash, selected, onSelect, blo
 
   return (
     <div className="variants-table">
-      {blocked && <p className="note">{blocked}</p>}
       <table>
         <thead><tr><th>#</th>{table.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
         <tbody>{table.rows.map((row) => (
           <tr key={row.index} className={row.index === selected ? "selected" : undefined} aria-selected={row.index === selected} onClick={() => onSelect(row.index)}>
             <td>{row.index + 1}</td>
             {table.columns.map((c) => (
-              <td key={c}><VariantCell value={row.values[c]} label={`${c} of variant ${row.index + 1}`} disabled={busy || !!blocked}
+              <td key={c}><VariantCell value={row.values[c]} label={`${c} of variant ${row.index + 1}`} disabled={busy}
                 onCommit={(t) => { void commit(row.index, c, t, row.values[c]); }} /></td>
             ))}
           </tr>

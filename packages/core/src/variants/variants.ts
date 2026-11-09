@@ -40,7 +40,12 @@ export interface WmsLayers {
  * publishes no layers; only a failure while building the layer from the resolved JSON is skipped
  * silently. Every variant is analysed here regardless, and each failing one gets `variant-failed`.
  */
-export function expandWmsLayers(co: Checkout, p: ProductRef, opts: { onInclude?: (file: string) => void } = {}): WmsLayers {
+export function expandWmsLayers(
+  co: Checkout,
+  p: ProductRef,
+  /** only: expand just the variant with this index (the others are left out of `layers`) */
+  opts: { onInclude?: (file: string) => void; only?: number } = {},
+): WmsLayers {
   const productIssues: Issue[] = [];
   const out: WmsLayers = { product: p, hasVariants: false, layers: [], issues: productIssues };
   const raw = loadJsonFile(co.fs, p.file, productIssues);
@@ -88,7 +93,9 @@ export function expandWmsLayers(co: Checkout, p: ProductRef, opts: { onInclude?:
     return out;
   }
 
-  variantsNode.items.forEach((v, index) => out.layers.push(expandVariant(raw, v, index, p.file, ctx)));
+  variantsNode.items.forEach((v, index) => {
+    if (opts.only === undefined || opts.only === index) out.layers.push(expandVariant(raw, v, index, p.file, ctx));
+  });
   for (const l of out.layers) withLines(l.issues, co.fs);
   return out;
 }

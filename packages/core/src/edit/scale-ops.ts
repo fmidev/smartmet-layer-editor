@@ -677,6 +677,33 @@ export function setBandColour(scale: Scale, i: number, colour: string, which: "f
   return writeColours(scale, new Map([[b, colour]]), which, false);
 }
 
+/**
+ * Sets band i's stroke-width where it lives: the class rule that supplies it (setDecl; that rule
+ * also applies to the other bands using the class), else the band's `attributes` (also when it is
+ * inherited from the layer or not set). Refused for an empty value, an included `attributes`, or a
+ * class rule defined more than once.
+ */
+export function setBandStrokeWidth(scale: Scale, i: number, value: string): FileEdits {
+  noGenerator(scale, "style");
+  const b = bandAt(scale, i);
+  const v = value.trim();
+  if (v === "" || /[;{}]/.test(v)) refuse(`Not a stroke-width: '${value}'`);
+  const out = new Out();
+  if (b.strokeWidthSource === "css" && scale.cssDoc !== undefined && scale.cssFile !== undefined) {
+    const cls = winningClass(scale.cssDoc, b, "stroke-width")!;
+    const rules = rulesOf(scale.cssDoc, cls);
+    if (rules.length > 1) refuse(`Rule .${cls} is defined ${rules.length} times in ${scale.css}; fix that first`);
+    out.css(scale.cssFile, { op: "setDecl", className: cls, prop: "stroke-width", value: v });
+  } else {
+    if (b.attributesIncluded) refuse("The band's attributes come from an include; edit that file");
+    const hasAttrs = isObj(rawOf(b).attributes);
+    out.json(b.origin.file, hasAttrs
+      ? { op: "set", path: [...b.origin.path, "attributes", "stroke-width"], value: v }
+      : { op: "set", path: [...b.origin.path, "attributes"], value: { "stroke-width": v } });
+  }
+  return out.result();
+}
+
 // ---------------------------------------------------------------------------------------------
 // generator
 
