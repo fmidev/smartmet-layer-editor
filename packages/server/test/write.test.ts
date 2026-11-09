@@ -4,10 +4,13 @@ import * as fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { openCheckout } from "@smartmet-layer-editor/core";
 import { createApp } from "../src/app.js";
+import { confinedFs } from "../src/confine.js";
 import type { EditResponse, EventDto, FileDto, HistoryDto, ProductDto, StatusDto } from "../src/dto.js";
 import { newToken } from "../src/security.js";
 import type { CheckoutState } from "../src/state.js";
+import { Editor } from "../src/write.js";
 import { CSS, ISOBANDS, writeFixture } from "./fixture.js";
 
 const token = newToken();
@@ -290,6 +293,44 @@ describe("write api", () => {
     }
   });
 
+  it("rejects symlinked copy targets and .git in any case", async () => {
+    const outside = path.join(fx.tmp, "outside-target.json");
+    fs.writeFileSync(outside, "{}\n");
+    const dangling = "wms/customers/fmi/layers/dangling.json";
+    const toOutside = "wms/customers/fmi/layers/to-outside.json";
+    fs.symlinkSync(path.join(fx.tmp, "nowhere.json"), abs(dangling));
+    fs.symlinkSync(outside, abs(toOutside));
+    fx.write("wms/customers/fmi/.GIT/x.json", "{}\n");
+    try {
+      const before = snapshot();
+      for (const to of [dangling, toOutside]) {
+        const r = await post("/api/edit", { copies: [{ from: T, to }], edits: [] });
+        expect(r.status, to).toBe(403);
+      }
+      expect(fs.existsSync(path.join(fx.tmp, "nowhere.json"))).toBe(false);
+      expect(fs.readFileSync(outside, "utf8")).toBe("{}\n");
+      const g = "wms/customers/fmi/.GIT/x.json";
+      expect((await post("/api/edit", { edits: [{ file: g, baseHash: sha("{}\n"), json: [{ op: "set", path: ["x"], value: 1 }] }] })).status).toBe(403);
+      expect((await post("/api/edit", { copies: [{ from: T, to: "wms/customers/fmi/.Git/new.json" }], edits: [] })).status).toBe(403);
+      expect((await post("/api/edit", { copies: [{ from: g, to: "wms/customers/fmi/layers/new.json" }], edits: [] })).status).toBe(403);
+      expect(snapshot()).toEqual(before);
+    } finally {
+      fs.unlinkSync(abs(dangling));
+      fs.unlinkSync(abs(toOutside));
+      fs.rmSync(abs("wms/customers/fmi/.GIT"), { recursive: true });
+      fs.rmSync(outside);
+    }
+  });
+
+  it("concurrent edits with the same base: one wins, one conflicts", async () => {
+    const edit = (value: string) => post("/api/edit", { edits: [{ file: T, baseHash: sha(ISOBANDS), json: [{ op: "set", path: ["parameter"], value }] }] });
+    const rs = await Promise.all([edit("A"), edit("B")]);
+    expect(rs.map((r) => r.status).sort()).toEqual([200, 409]);
+    const winner = rs.findIndex((r) => r.status === 200);
+    expect(read(T)).toBe(ISOBANDS.replace('"Temperature"', winner === 0 ? '"A"' : '"B"'));
+    expect(rs[1 - winner].body).toMatchObject({ error: "conflict", file: T, currentHash: hashOf(T) });
+  });
+
   it("415 without json content type", async () => {
     const body = JSON.stringify({ edits: [{ file: T, baseHash: sha(ISOBANDS), json: [{ op: "set", path: ["parameter"], value: "P" }] }] });
     expect((await post("/api/edit", body, { "content-type": "text/plain" })).status).toBe(415);
@@ -485,5 +526,68 @@ describe("write api", () => {
       if (v && typeof v === "object" && "checkout" in v) delete v.checkout;
       expect(JSON.stringify(v).includes(fx.tmp)).toBe(false);
     }
+  });
+});
+
+describe("undo/redo after a partial write failure", () => {
+  let fx2: ReturnType<typeof writeFixture>;
+  let failOn: string | undefined;
+  let editor: Editor;
+  const rd = (rel: string) => fs.readFileSync(path.join(fx2.conf, rel), "utf8");
+
+  beforeAll(() => {
+    fx2 = writeFixture();
+    const co = openCheckout(confinedFs(fx2.conf), fx2.conf);
+    editor = new Editor(co, {
+      written: () => {},
+      log: () => {},
+      beforeStep: (file) => {
+        if (file === failOn) {
+          failOn = undefined;
+          throw new Error("simulated I/O error");
+        }
+      },
+    });
+  });
+  afterAll(() => fx2?.cleanup());
+
+  it("a retry completes the step, skipping files already done", async () => {
+    const e = await editor.edit({
+      edits: [
+        { file: T, baseHash: sha(ISOBANDS), json: [{ op: "set", path: ["parameter"], value: "P" }] },
+        { file: TEMP_CSS, baseHash: sha(CSS), css: [{ op: "removeRule", className: "warm" }] },
+      ],
+    });
+    expect(e.status).toBe(200);
+    const tAfter = rd(T);
+    const cssAfter = rd(TEMP_CSS);
+
+    failOn = TEMP_CSS;
+    const u1 = await editor.undo({});
+    expect(u1).toEqual({ status: 500, body: { error: "write-failed", file: TEMP_CSS, written: [T] } });
+    expect(rd(T)).toBe(ISOBANDS);
+    expect(rd(TEMP_CSS)).toBe(cssAfter);
+    const u2 = await editor.undo({});
+    expect(u2.status).toBe(200);
+    expect(rd(TEMP_CSS)).toBe(CSS);
+    expect(editor.history.dto().undo).toEqual([]);
+    expect(editor.history.dto().redo).toHaveLength(1);
+
+    failOn = TEMP_CSS;
+    expect((await editor.redo({})).status).toBe(500);
+    expect(rd(T)).toBe(tAfter);
+    expect(rd(TEMP_CSS)).toBe(CSS);
+    const r2 = await editor.redo({});
+    expect(r2.status).toBe(200);
+    expect(r2.body).toEqual({ files: [{ file: T, hash: sha(tAfter) }, { file: TEMP_CSS, hash: sha(cssAfter) }], undoId: (e.body as EditResponse).undoId });
+    expect(rd(TEMP_CSS)).toBe(cssAfter);
+  });
+
+  it("a created copy is skipped when already gone", async () => {
+    const c = await editor.edit({ copies: [{ from: T_COPY, to: PRIVATE }], edits: [] });
+    expect(c.status).toBe(200);
+    fs.rmSync(path.join(fx2.conf, PRIVATE));
+    expect((await editor.undo({})).status).toBe(200);
+    expect(fs.existsSync(path.join(fx2.conf, PRIVATE))).toBe(false);
   });
 });

@@ -210,7 +210,8 @@ function readCurrent(t: Target): Current {
   if (st.isSymbolicLink()) return forbidden("Path is a symbolic link", t.rel);
   if (!st.isFile()) return bad("Not a regular file", t.rel);
   if (st.size > MAX_EDIT_BYTES) return refused(t.rel, "The file is too large to edit");
-  const fd = fs.openSync(t.abs, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  // O_NONBLOCK: a FIFO swapped in after the lstat must not block the open; fstat rejects it below.
+  const fd = fs.openSync(t.abs, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
     const fst = fs.fstatSync(fd);
     if (!fst.isFile()) return bad("Not a regular file", t.rel);
@@ -307,10 +308,11 @@ class WriteFailed extends Error {
 }
 
 /** Applies the steps in order; on an error, throws WriteFailed with the files already written. */
-function execute(steps: Step[]): void {
+function execute(steps: Step[], beforeStep?: (file: RelPath) => void): void {
   const written: RelPath[] = [];
   for (const s of steps) {
     try {
+      beforeStep?.(s.target.rel);
       if (s.after === undefined) fs.unlinkSync(s.target.abs);
       else if (s.current.kind === "file") putFile(s.target, s.after, s.current.mode, s.current);
       else putFile(s.target, s.after, s.mode, undefined);
@@ -340,6 +342,8 @@ export interface EditorOptions {
   /** called after files were written (or removed), with their checkout-relative paths */
   written: (files: RelPath[]) => void;
   log: (err: unknown) => void;
+  /** tests only: called before each file is written; throwing simulates an I/O failure */
+  beforeStep?: (file: RelPath) => void;
 }
 
 export class Editor {
@@ -424,7 +428,7 @@ export class Editor {
       ),
     });
     try {
-      execute(steps);
+      execute(steps, this.opts.beforeStep);
     } catch (err) {
       if (!(err instanceof WriteFailed)) throw err;
       this.opts.log(err.cause);
@@ -444,21 +448,27 @@ export class Editor {
     return { status: 200, body: { files, undoId: e.id } satisfies EditResponse };
   }
 
-  /** Undo or redo the next entry: every file must be exactly as the entry left it. */
+  /**
+   * Undo or redo the next entry: every file must be exactly as the entry left it, or already as the
+   * step leaves it (then it is skipped: a retry after a partial failure completes the step).
+   */
   private step(dir: "undo" | "redo", id: string | undefined): Outcome {
     const entry = dir === "undo" ? this.history.nextUndo() : this.history.nextRedo();
     if (entry === undefined) return { status: 409, body: { error: dir === "undo" ? "nothing-to-undo" : "nothing-to-redo" } };
     if (id !== undefined && id !== entry.id) return { status: 409, body: { error: "history-changed" } };
     // Undo goes from after to before; redo from before to after.
-    const steps = entry.files.map((f): Step => {
+    const steps: Step[] = [];
+    for (const f of entry.files) {
       const target = writeTarget(this.co, f.file);
       const current = readCurrent(target);
-      const expected = dir === "undo" ? f.afterHash : f.beforeHash;
-      if (hashOf(current) !== expected) return conflict(f.file, bytesOf(current));
-      return { target, current, mode: f.mode, after: dir === "undo" ? f.before : f.after };
-    });
+      const [from, to] = dir === "undo" ? [f.afterHash, f.beforeHash] : [f.beforeHash, f.afterHash];
+      const now = hashOf(current);
+      if (now === to) continue;
+      if (now !== from) return conflict(f.file, bytesOf(current));
+      steps.push({ target, current, mode: f.mode, after: dir === "undo" ? f.before : f.after });
+    }
     try {
-      execute(steps);
+      execute(steps, this.opts.beforeStep);
     } catch (err) {
       if (!(err instanceof WriteFailed)) throw err;
       this.opts.log(err.cause);
@@ -468,8 +478,8 @@ export class Editor {
     }
     if (dir === "undo") this.history.undone();
     else this.history.redone();
-    this.opts.written(steps.map((s) => s.target.rel));
-    const files = steps.map((s) => ({ file: s.target.rel, hash: s.after === undefined ? "" : sha256(s.after) }));
+    if (steps.length > 0) this.opts.written(steps.map((s) => s.target.rel));
+    const files = entry.files.map((f) => ({ file: f.file, hash: dir === "undo" ? f.beforeHash : f.afterHash }));
     return { status: 200, body: { files, undoId: entry.id } satisfies EditResponse };
   }
 }
