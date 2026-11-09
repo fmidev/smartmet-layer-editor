@@ -181,8 +181,8 @@ export function jsonDifferences(server: JsonValue | undefined, core: JsonValue |
 // Upstream
 
 /** An answer (any status), or no answer (status 0: timeout, refused, too large). */
-type Answer = { status: number; type: string; bytes: Buffer; headers: Headers };
-type Upstream = Answer | { status: 0; error: string };
+export type Answer = { status: number; type: string; bytes: Buffer; headers: Headers };
+export type Upstream = Answer | { status: 0; error: string };
 
 class BadParam extends Error {}
 
@@ -212,34 +212,8 @@ export function registerPreviewApi(
     return t.length > MAX_TEXT ? `${t.slice(0, MAX_TEXT)}…` : t;
   };
 
-  async function fetchUpstream(base: string, path: "/wms" | "/dali", params: URLSearchParams): Promise<Upstream> {
-    const url = `${base}${path}?${params.toString()}`;
-    try {
-      const res = await fetch(url, { method: "GET", redirect: "manual", signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), closing.signal]) });
-      const chunks: Buffer[] = [];
-      let total = 0;
-      if (res.body !== null) {
-        const reader = res.body.getReader();
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          total += value.byteLength;
-          if (total > maxBytes) {
-            await reader.cancel();
-            return { status: 0, error: `the server's answer is larger than ${sizeText(maxBytes)}` };
-          }
-          chunks.push(Buffer.from(value));
-        }
-      }
-      const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-      return { status: res.status, type, bytes: Buffer.concat(chunks), headers: res.headers };
-    } catch (err) {
-      const e = err as Error;
-      if (e.name === "TimeoutError" || e.name === "AbortError") return { status: 0, error: `no answer within ${Math.round(timeoutMs / 1000)} s` };
-      const cause = (e as { cause?: { code?: string; message?: string } }).cause;
-      return { status: 0, error: `cannot reach the server: ${cause?.code ?? cause?.message ?? e.message}` };
-    }
-  }
+  const fetchUpstream = (base: string, path: "/wms" | "/dali", params: URLSearchParams): Promise<Upstream> =>
+    fetchUpstreamWith(base, path, params, { timeoutMs, maxBytes, signal: closing.signal });
 
   /** The error text of an upstream answer: the ServiceException, else X-WMS-Error / X-Dali-Error, else the body. */
   const errorText = (u: Upstream): string => {
@@ -519,28 +493,14 @@ export function registerPreviewApi(
       let u: Upstream;
       let core: JsonValue | undefined;
       if (t.p.root === "dali") {
-        u = await fetchUpstream(t.base, "/dali", new URLSearchParams({ customer: t.p.customer, product: t.p.name, type: "cnf", stage: s }));
+        const q = cnfQuery(t.p, undefined, stage);
+        u = await fetchUpstream(t.base, q.path, q.params);
         const r = resolveProduct(co, t.p, { stage });
         core = r.root === undefined ? undefined : toJson(r.root);
       } else {
         // WMS GetMap stages: 1 parsed (core 1 and 2: no query-string references), 2 includes, 3 ref: paths.
-        const wmsStage = Math.max(1, stage - 1);
-        // The box does not change the JSON before the last stage: no GetCapabilities needed.
-        const bbox = fitAspect(productBbox(t.layer!.root) ?? EUROPE_3857, DEFAULT_WIDTH, DEFAULT_HEIGHT);
-        const params = new URLSearchParams({
-          service: "WMS",
-          request: "GetMap",
-          version: "1.3.0",
-          layers: t.layer!.name,
-          styles: "",
-          crs: "EPSG:3857",
-          bbox: fmtBbox(bbox),
-          width: String(DEFAULT_WIDTH),
-          height: String(DEFAULT_HEIGHT),
-          format: "cnf",
-          stage: String(wmsStage),
-        });
-        u = await fetchUpstream(t.base, "/wms", params);
+        const q = cnfQuery(t.p, t.layer, stage);
+        u = await fetchUpstream(t.base, q.path, q.params);
         if (stage === 4) core = t.layer!.root === undefined ? undefined : toJson(t.layer!.root);
         else {
           const r = resolveProduct(co, t.p, { stage });
@@ -576,6 +536,72 @@ export function registerPreviewApi(
       } satisfies PreviewCnfDto;
     }),
   );
+}
+
+/**
+ * GET <base><path>?<params>: the answer (any status, at most `maxBytes`), or no answer (status 0). Redirects
+ * are never followed; `signal` aborts it as a timeout does.
+ */
+export async function fetchUpstreamWith(
+  base: string,
+  path: "/wms" | "/dali",
+  params: URLSearchParams,
+  o: { timeoutMs: number; maxBytes: number; signal?: AbortSignal },
+): Promise<Upstream> {
+  const { timeoutMs, maxBytes } = o;
+  const url = `${base}${path}?${params.toString()}`;
+  try {
+    const signals = [AbortSignal.timeout(timeoutMs), ...(o.signal !== undefined ? [o.signal] : [])];
+    const res = await fetch(url, { method: "GET", redirect: "manual", signal: AbortSignal.any(signals) });
+    const chunks: Buffer[] = [];
+    let total = 0;
+    if (res.body !== null) {
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          return { status: 0, error: `the server's answer is larger than ${sizeText(maxBytes)}` };
+        }
+        chunks.push(Buffer.from(value));
+      }
+    }
+    const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    return { status: res.status, type, bytes: Buffer.concat(chunks), headers: res.headers };
+  } catch (err) {
+    const e = err as Error;
+    if (e.name === "TimeoutError" || e.name === "AbortError") return { status: 0, error: `no answer within ${Math.round(timeoutMs / 1000)} s` };
+    const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+    return { status: 0, error: `cannot reach the server: ${cause?.code ?? cause?.message ?? e.message}` };
+  }
+}
+
+/**
+ * The upstream query of the server's resolution (`cnf`) of a product at core stage 1..4: Dali
+ * `type=cnf&stage=<stage>`; WMS GetMap `format=cnf` at the WMS stage (one lower from 2 on), with the
+ * product's own box (the box does not change the JSON before the last stage).
+ */
+export function cnfQuery(p: ProductRef, layer: { name: string; root?: RNode | undefined } | undefined, stage: 1 | 2 | 3 | 4): { path: "/wms" | "/dali"; params: URLSearchParams } {
+  if (p.root !== "wms" || layer === undefined) {
+    return { path: "/dali", params: new URLSearchParams({ customer: p.customer, product: p.name, type: "cnf", stage: String(stage) }) };
+  }
+  const bbox = fitAspect(productBbox(layer.root) ?? EUROPE_3857, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+  const params = new URLSearchParams({
+    service: "WMS",
+    request: "GetMap",
+    version: "1.3.0",
+    layers: layer.name,
+    styles: "",
+    crs: "EPSG:3857",
+    bbox: fmtBbox(bbox),
+    width: String(DEFAULT_WIDTH),
+    height: String(DEFAULT_HEIGHT),
+    format: "cnf",
+    stage: String(Math.max(1, stage - 1)),
+  });
+  return { path: "/wms", params };
 }
 
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${Math.round(n / 1024 / 1024)} MB` : `${Math.round(n / 1024)} kB`);

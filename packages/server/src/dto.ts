@@ -35,7 +35,10 @@ export type IndexState = "building" | "ready" | "failed";
 export interface StatusDto { checkout: string; roots: RootKind[]; index: { state: IndexState; done: number; total: number; builtAt?: string };
   smartmet: SmartmetStatusDto }
 export type EventDto = { type: "changed"; files: RelPath[] } | { type: "index"; state: IndexState; done: number; total: number; builtAt?: string }
-  | { type: "smartmet"; status: SmartmetStatusDto } | { type: "git"; status: GitStatusDto };
+  | { type: "smartmet"; status: SmartmetStatusDto } | { type: "git"; status: GitStatusDto }
+  /** the duplication report (GET /api/duplicates) and suggestions were computed again (or failed) */
+  | { type: "analysis"; state: "ready" | "failed"; generation: number }
+  | RefactorCheckEvent;
 
 /**
  * GET /api/smartmet: the SmartMet Server the preview uses. managed: a smartmetd started by the editor
@@ -282,3 +285,85 @@ export type LintResultDto = {
   tools: { name: "eslint" | "stylelint" | "xmllint" | "vnu"; available: boolean; ran: boolean; reason?: string }[];
   problems: { file: RelPath; line?: number; column?: number; severity: "error" | "warning"; rule?: string; message: string; tool: string }[];
 };
+
+// Suggestions, the duplication report and refactoring (spec §8). The report and the probe index are
+// computed in the background after each index build; while that runs the previous ones are served with
+// `indexing: true` (and `updating: true` when there are previous ones).
+
+/** The refactoring a suggestion or a report item offers: POST it as /api/refactor/preview's body. */
+export type RefactorRequest =
+  /** replace the block at `path` of `product` by `"json:<name>"` of `include` (a file with the same value) */
+  | { kind: "use-include"; args: { product: RelPath; path: JsonPath; include: RelPath } }
+  /** create `newFile` (a .json file, which must not exist) with the block and use it at every occurrence */
+  | { kind: "extract-include"; args: { occurrences: { file: RelPath; path: JsonPath }[]; newFile: RelPath } }
+  /** keep `keep`, delete the other identical files and repoint every reference (`files` includes `keep`) */
+  | { kind: "consolidate"; args: { files: RelPath[]; keep: RelPath } }
+  /** merge wms products of one customer into the first one's `variants`; the others are deleted */
+  | { kind: "merge-variants"; args: { products: RelPath[] } };
+export type RefactorKind = RefactorRequest["kind"];
+
+export type SuggestionDto =
+  | { kind: "use-include"; message: string; savingLines: number; target: { path: JsonPath; include: RelPath; name: string }; refactor: RefactorRequest }
+  | { kind: "variant-of"; message: string; savingLines: number; target: { product: RelPath; group: RelPath[]; differing: JsonPath[] }; refactor: RefactorRequest };
+/** GET /api/suggestions?product=<rel>: the §8.2 suggestions for one product, largest saving first. */
+export interface SuggestionsDto { suggestions: SuggestionDto[]; indexing: boolean; updating?: true; failed?: true }
+
+/**
+ * GET /api/duplicates: the ranked duplication report (§8.1). Each list is sorted by savingLines; `ranked`
+ * orders every item (variant groups that need new qids or cannot merge last). A duplicate file group
+ * carries its consolidate refactoring, a variant group its merge-variants one (only when `blockers` is
+ * empty). A repeated block offers extract-include of its occurrences into a file the user names, or,
+ * with `existingInclude`, use-include at each occurrence.
+ */
+export interface DuplicatesDto {
+  indexing: boolean; updating?: true; failed?: true;
+  files: { files: RelPath[]; bytes: number; keep: RelPath; reason: string; savingLines: number; savingBytes: number; refactor: RefactorRequest }[];
+  blocks: { hash: string; text: string; lines: number; occurrences: { file: RelPath; path: JsonPath }[]; existingInclude?: RelPath; savingLines: number; savingBytes: number }[];
+  variants: { products: RelPath[]; differing: { path: JsonPath; values: Record<RelPath, JsonValue> }[]; addsQids: number; blockers: string[]; savingLines: number; savingBytes: number; refactor?: RefactorRequest }[];
+  ranked: { kind: "files" | "block" | "variants"; index: number; savingLines: number; savingBytes: number }[];
+}
+
+/** 422 from /api/refactor/preview: the refactoring cannot be planned (or would write outside the roots). */
+export interface RefactorRefusedDto { error: "refused"; reason: string }
+/** 409 from /api/refactor/apply: re-planning now gives a different plan (or none). */
+export interface RefactorStaleDto { error: "stale"; reason: string }
+/** 422 from /api/refactor/apply: the proof fails now; nothing was written. */
+export interface ProofFailedDto { error: "proof-failed"; proof: ProofDto }
+/** One difference the equivalence proof found (§8.4). variant: the WMS layer name. */
+export interface ProofDifferenceDto { product: RelPath; variant?: string; what: "name" | "title" | "abstract" | "stage4"; detail: string }
+/** checked: layers resolved before (WMS layers and variants, dali and csection products). */
+export interface ProofDto { ok: boolean; checked: number; differences: ProofDifferenceDto[] }
+
+/**
+ * POST /api/refactor/preview (body RefactorRequest) → 200 RefactorPreviewDto, or 422 { error: "refused", reason }
+ * when the refactoring cannot be planned. The plan is kept on the server for 10 minutes (at most 20 plans).
+ * diff: every file the plan writes; old absent = created, new absent = deleted. baseHashes: the SHA-256 of each
+ * file now ("" = must not exist).
+ */
+export interface RefactorPreviewDto {
+  planId: string; kind: RefactorKind; title: string;
+  diff: { file: RelPath; old?: string; new?: string }[];
+  proof: ProofDto;
+  baseHashes: Record<RelPath, string>;
+}
+/**
+ * POST /api/refactor/apply { planId } → EditResponse + serverCheck. 404 { error: "unknown-plan" } (expired);
+ * 409 ConflictDto (a file changed since the preview) or { error: "stale", reason } (the plan would now be
+ * different); 422 { error: "proof-failed", proof } (never written). Written as one undoable batch labelled
+ * with the plan's title. serverCheck pending: a `refactor-check` event follows.
+ */
+export interface RefactorApplyRequest { planId: string }
+export type ServerCheckStatus = { status: "pending" } | { status: "skipped"; reason: string };
+export interface RefactorApplyResponse extends EditResponse { serverCheck: ServerCheckStatus }
+/**
+ * The SSE event after an applied refactoring when a SmartMet Server was available (§8.4): the server's
+ * GetCapabilities names, titles and abstracts and the stage-4 `cnf` of each affected layer before and
+ * after. ok false: something differs (offer Undo) or the check could not complete (`error`).
+ */
+export interface RefactorCheckEvent {
+  type: "refactor-check"; planId: string; ok: boolean;
+  /** layers compared (WMS layers and variants, dali products) */
+  checked: number;
+  differences: { layer: string; what: "name" | "title" | "abstract" | "stage4"; detail: string }[];
+  error?: string;
+}

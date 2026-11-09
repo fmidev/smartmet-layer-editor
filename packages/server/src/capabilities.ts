@@ -77,6 +77,9 @@ export function parseXml(xml: string): El {
 
 export interface LayerCaps {
   name: string;
+  /** the layer's own Title and Abstract (not inherited) */
+  title?: string;
+  abstract?: string;
   times?: string[];
   defaultTime?: string;
   elevations?: number[];
@@ -148,7 +151,15 @@ export function parseCapabilities(xml: string): Map<string, LayerCaps> {
     }
     const name = childText(e, "Name");
     if (name !== undefined && name !== "") {
-      const caps: LayerCaps = { name, styles, ...(bbox !== undefined ? { bbox3857: bbox } : {}) };
+      const title = childText(e, "Title");
+      const abstract = childText(e, "Abstract");
+      const caps: LayerCaps = {
+        name,
+        ...(title !== undefined ? { title } : {}),
+        ...(abstract !== undefined ? { abstract } : {}),
+        styles,
+        ...(bbox !== undefined ? { bbox3857: bbox } : {}),
+      };
       const time = dims.get("time");
       if (time !== undefined) {
         const times = expandTimes(time.text);

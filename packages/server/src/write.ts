@@ -3,8 +3,9 @@
 // a root (wms/dali/csection), not under .git, not through a symlink, in an existing real directory
 // inside the checkout. Files are replaced atomically (temp file in the same directory, fsync,
 // rename) keeping their mode; new files are linked into place so an existing file is never
-// overwritten. Files are removed only when undoing a copy the server made (its bytes unchanged) and
-// when discarding an untracked file (git.ts; undoable).
+// overwritten. Files are removed only when undoing a copy the server made (its bytes unchanged),
+// when discarding an untracked file (git.ts; undoable) and by a refactoring batch (writeFiles:
+// a proven plan's deletions; undoable).
 //
 // All checks and writes of one request run synchronously inside one Serial job, so a batch's
 // check-then-write is atomic with respect to other API writes. Git commands run in the same queue
@@ -28,6 +29,10 @@ import { toAbs } from "./paths.js";
 /** Files larger than this are neither edited nor copied. */
 export const MAX_EDIT_BYTES = 2 * 1024 * 1024;
 const MAX_BATCH_FILES = 100;
+/** A refactoring batch (writeFiles) may touch more files: repointing every user of an include. */
+const MAX_PLANNED_FILES = 2000;
+/** The mode of a file a refactoring creates. */
+const CREATED_MODE = 0o644;
 const MAX_EDITS = 10_000;
 const MAX_LABEL = 200;
 
@@ -330,6 +335,13 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && Buf
 // ---------------------------------------------------------------------------------------------
 // The editor
 
+/** A batch of whole-file writes (Editor.writeFiles). */
+export interface FileBatch {
+  label: string;
+  /** baseHash: SHA-256 of the file now, "" = it must not exist; after undefined = delete it */
+  files: { file: RelPath; baseHash: string; after: Uint8Array | undefined }[];
+}
+
 /** Runs jobs one at a time, in order. */
 export class Serial {
   private tail: Promise<unknown> = Promise.resolve();
@@ -369,6 +381,18 @@ export class Editor {
    */
   editPlanned(plan: () => BatchEditRequest): Promise<Outcome> {
     return this.serial.run(() => this.guard(() => this.editNow(plan())));
+  }
+
+  /**
+   * Runs `plan` in the write queue and writes the files it returns as one undoable batch: each file
+   * becomes exactly `after` (created when `baseHash` is "", which requires it to be absent; replaced
+   * otherwise), or is deleted (`after` undefined). Every file must be as `baseHash` says (409
+   * otherwise), and every one is a checked write target (writeTarget, readCurrent: a .json or .css
+   * file below a root, a regular file, never through a symlink). `plan` may throw a Stop. Used by
+   * refactorings, whose proof covers exactly these bytes.
+   */
+  writeFiles(plan: () => FileBatch): Promise<Outcome> {
+    return this.serial.run(() => this.guard(() => this.writeNow(plan())));
   }
 
   undo(body: unknown): Promise<Outcome> {
@@ -491,6 +515,60 @@ export class Editor {
     const e = entry(steps);
     this.history.push(e);
     this.opts.written(steps.map((s) => s.target.rel));
+    return { status: 200, body: { files, undoId: e.id } satisfies EditResponse };
+  }
+
+  private writeNow(batch: FileBatch): Outcome {
+    if (batch.files.length > MAX_PLANNED_FILES) return bad("Too many files in one batch");
+    const seen = new Set<RelPath>();
+    const steps: Step[] = [];
+    for (const f of batch.files) {
+      if (seen.has(f.file)) return bad("A file appears twice in the batch", f.file);
+      seen.add(f.file);
+      const target = writeTarget(this.co, f.file);
+      const current = readCurrent(target);
+      if (f.baseHash === "") {
+        if (current.kind !== "absent") return conflict(f.file, current.bytes);
+        if (f.after === undefined) return bad("Nothing to delete", f.file);
+      } else if (current.kind === "absent" || sha256(current.bytes) !== f.baseHash) return conflict(f.file, bytesOf(current));
+      if (f.after !== undefined && f.after.length > MAX_EDIT_BYTES) return refused(f.file, "The file would be too large");
+      steps.push({ target, current, mode: current.kind === "file" ? current.mode : CREATED_MODE, after: f.after });
+    }
+    const files = batch.files.map((f) => ({ file: f.file, hash: f.after === undefined ? "" : sha256(f.after) }));
+    const todo = steps.filter((s) => s.current.kind === "absent" || s.after === undefined || !sameBytes(s.current.bytes, s.after));
+    if (todo.length === 0) return { status: 200, body: { files, undoId: "" } satisfies EditResponse };
+    const entry = (done: Step[]): HistoryEntry => ({
+      id: History.newId(),
+      label: batch.label,
+      files: done.map(
+        (s): HistoryFile => ({
+          file: s.target.rel,
+          before: bytesOf(s.current),
+          after: s.after,
+          beforeHash: hashOf(s.current),
+          afterHash: s.after === undefined ? "" : sha256(s.after),
+          mode: s.mode,
+        }),
+      ),
+    });
+    try {
+      execute(todo, this.opts.beforeStep);
+    } catch (err) {
+      if (!(err instanceof WriteFailed)) throw err;
+      this.opts.log(err.cause);
+      let undoId: string | undefined;
+      if (err.written.length > 0) {
+        const e = entry(todo.filter((s) => err.written.includes(s.target.rel)));
+        this.history.push(e);
+        undoId = e.id;
+        this.opts.written(err.written);
+      }
+      const body: WriteFailedDto = { error: "write-failed", file: err.file, written: err.written, ...(undoId !== undefined ? { undoId } : {}) };
+      return { status: 500, body };
+    }
+    const e = entry(todo);
+    this.history.push(e);
+    this.opts.written(todo.map((s) => s.target.rel));
     return { status: 200, body: { files, undoId: e.id } satisfies EditResponse };
   }
 

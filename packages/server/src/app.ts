@@ -10,6 +10,7 @@ import type { RelPath } from "./dto.js";
 import { GitService, type LintHook } from "./git.js";
 import { lintFiles } from "./lint.js";
 import type { PreviewOptions } from "./preview.js";
+import type { RefactorOptions } from "./refactor.js";
 import { confinedFs } from "./confine.js";
 import { securityHook } from "./security.js";
 import { SmartmetManager } from "./smartmetd.js";
@@ -39,6 +40,10 @@ export interface AppOptions {
   lint?: LintHook;
   /** the gh executable for POST /api/git/pr (default "gh" on PATH) */
   gh?: string;
+  /** refactoring plan store and server check timings (tests) */
+  refactor?: RefactorOptions;
+  /** compute the duplication report and probe index after each index build (default true) */
+  analyse?: boolean;
 }
 
 export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstance; state: CheckoutState; git: GitService }> {
@@ -60,6 +65,7 @@ export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstanc
 
   const state = new CheckoutState(co, {
     watch: opts.watch ?? true,
+    analyse: opts.analyse ?? true,
     log,
     ...(opts.pause !== undefined ? { pause: opts.pause } : {}),
     ...(opts.debounceMs !== undefined ? { debounceMs: opts.debounceMs } : {}),
@@ -76,7 +82,7 @@ export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstanc
     if (e.type === "changed") git.noteChanged();
   });
   const smartmet = opts.smartmet ?? new SmartmetManager({ mode: "off", reason: "not configured" });
-  registerApi(app, co, state, editor, smartmet, git, opts.preview);
+  registerApi(app, co, state, editor, smartmet, git, opts.preview, opts.refactor);
   if (opts.uiDir !== undefined) await app.register(fastifyStatic, { root: path.resolve(opts.uiDir), prefix: "/" });
   app.addHook("onClose", async () => {
     state.close();

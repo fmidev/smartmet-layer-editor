@@ -1,7 +1,17 @@
 // The server's view of the checkout over time: the checkout index (built in the background,
 // rebuilt after changes) and a file watcher that reports changes to subscribers.
 import * as fs from "node:fs";
-import { buildCheckoutIndex, rootDir, type Checkout, type CheckoutIndex, type RootKind } from "@smartmet-layer-editor/core";
+import {
+  analyseDuplication,
+  buildCheckoutIndex,
+  probeIndex,
+  rootDir,
+  type Checkout,
+  type CheckoutIndex,
+  type DuplicationReport,
+  type ProbeIndex,
+  type RootKind,
+} from "@smartmet-layer-editor/core";
 import type { EventDto, RelPath, StatusDto } from "./dto.js";
 
 export interface CheckoutStateOptions {
@@ -12,6 +22,19 @@ export interface CheckoutStateOptions {
   pause?: () => Promise<void>;
   /** where errors of the watcher and the index build are reported (default console.error) */
   log?: (err: unknown) => void;
+  /**
+   * After each index build, compute the duplication report and the probe index in the background
+   * (default false; the app turns it on).
+   */
+  analyse?: boolean;
+}
+
+/** The duplication report and the probe index of one state of the checkout. */
+export interface Analysis {
+  report: DuplicationReport;
+  probes: ProbeIndex;
+  /** the change generation (CheckoutState.generation) when the analysis started */
+  generation: number;
 }
 
 const yieldToEventLoop = () => new Promise<void>((r) => setImmediate(r));
@@ -23,6 +46,8 @@ const isTempName = (rel: string) => {
 };
 
 class Closed extends Error {}
+/** The checkout changed while the analysis ran: it starts again after the next index build. */
+class Superseded extends Error {}
 
 /** How long the watcher's report of an own write is expected. */
 const OWN_WRITE_MS = 10_000;
@@ -44,6 +69,12 @@ export class CheckoutState {
   private firstPendingAt = 0;
   /** The API's own writes not yet reported by the watcher: what each file looked like right after. */
   private own = new Map<RelPath, { sig: string; at: number }>();
+  /** Counts changes of the checkout seen (own writes, watcher reports): see generation(). */
+  private changes = 0;
+  private analysis: Analysis | undefined;
+  private analysing = false;
+  private analysisDirty = false;
+  private analysisFailed = false;
 
   constructor(
     private readonly co: Checkout,
@@ -75,6 +106,7 @@ export class CheckoutState {
    */
   noteWritten(files: RelPath[]): void {
     if (this.closed || files.length === 0) return;
+    this.changes++;
     const at = Date.now();
     for (const rel of files) this.own.set(rel, { sig: this.signature(rel), at });
     this.emit({ type: "changed", files: [...files].sort() });
@@ -110,6 +142,35 @@ export class CheckoutState {
     return { ...this.progress };
   }
 
+  /**
+   * A number that changes whenever a change of the checkout is seen (an own write, or a watcher
+   * report even before its debounce ends). Anything computed from the files is current only while
+   * the generation it was computed at is still the current one.
+   */
+  generation(): number {
+    return this.changes;
+  }
+
+  /** The latest complete analysis (possibly of an earlier generation), if any. */
+  latestAnalysis(): Analysis | undefined {
+    return this.analysis;
+  }
+
+  /** The analysis, only when it was computed at the current generation. */
+  currentAnalysis(): Analysis | undefined {
+    return this.analysis !== undefined && this.analysis.generation === this.changes ? this.analysis : undefined;
+  }
+
+  /** True while the index or the analysis is being (re)built; failed: the last analysis failed. */
+  analysisStatus(): { running: boolean; failed: boolean } {
+    return { running: this.building || this.analysing, failed: this.analysisFailed };
+  }
+
+  /** Sends an event to every subscriber (e.g. the result of a refactoring's server check). */
+  publish(e: EventDto): void {
+    if (!this.closed) this.emit(e);
+  }
+
   /** Rebuilds the index; during a build, marks it dirty so exactly one more build follows. */
   async rebuild(): Promise<void> {
     if (this.closed) return;
@@ -131,6 +192,50 @@ export class CheckoutState {
     // After a failure the next change rebuilds again (flush → rebuild).
     this.progress = { ...this.progress, state: ok ? "ready" : "failed" };
     this.emitProgress();
+    if (ok && this.opts.analyse === true) void this.analyse();
+  }
+
+  /** Computes the analysis again; during a run, marks it dirty so exactly one more run follows. */
+  private async analyse(): Promise<void> {
+    if (this.analysing) {
+      this.analysisDirty = true;
+      return;
+    }
+    this.analysing = true;
+    try {
+      do {
+        this.analysisDirty = false;
+        await this.analyseOnce();
+      } while (this.analysisDirty && !this.closed);
+    } finally {
+      this.analysing = false;
+    }
+  }
+
+  private async analyseOnce(): Promise<void> {
+    const index = this.current;
+    if (index === undefined || this.closed) return;
+    const generation = this.changes;
+    const pause = async () => {
+      if (this.closed) throw new Closed();
+      await this.pause();
+      if (this.closed) throw new Closed();
+      // A newer index build follows a change, and starts the analysis again when it is done.
+      if (this.changes !== generation) throw new Superseded();
+    };
+    try {
+      const report = await analyseDuplication(this.co, index.usage, { pause });
+      const probes = await probeIndex(this.co, { pause });
+      if (this.closed || this.changes !== generation) return;
+      this.analysis = { report, probes, generation };
+      this.analysisFailed = false;
+      this.emit({ type: "analysis", state: "ready", generation });
+    } catch (err) {
+      if (err instanceof Closed || err instanceof Superseded) return;
+      this.analysisFailed = true;
+      this.log(err);
+      this.emit({ type: "analysis", state: "failed", generation });
+    }
   }
 
   /** One build; false when it failed (logged). */
@@ -281,6 +386,9 @@ export class CheckoutState {
    */
   private changed(rel: RelPath): void {
     if (this.closed || isTempName(rel)) return;
+    // The watcher's report of an own write, the file still as the API left it, is no new change.
+    const o = this.own.get(rel);
+    if (o === undefined || this.signature(rel) !== o.sig) this.changes++;
     const now = Date.now();
     if (this.pending.size === 0) this.firstPendingAt = now;
     this.pending.add(rel);

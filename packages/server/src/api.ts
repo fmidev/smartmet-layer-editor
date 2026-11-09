@@ -64,6 +64,7 @@ import { registerLintApi } from "./lint.js";
 import { toAbs, toRel } from "./paths.js";
 import type { CheckoutState } from "./state.js";
 import { registerPreviewApi, type PreviewOptions } from "./preview.js";
+import { registerRefactorApi, type RefactorOptions } from "./refactor.js";
 import { registerScaleApi } from "./scale.js";
 import type { SmartmetManager } from "./smartmetd.js";
 import { sha256, type Editor, type Outcome } from "./write.js";
@@ -184,6 +185,7 @@ export function registerApi(
   smartmet: SmartmetManager,
   git: GitService,
   preview: PreviewOptions = {},
+  refactor: RefactorOptions = {},
 ): void {
   const m = mapper(co);
 
@@ -463,6 +465,8 @@ export function registerApi(
   registerScaleApi(app, co, state, editor, { rel: m.rel, message: m.message, issue: m.issue, entry: m.entry, lineFinder: () => lineFinder(co), productAt: (rel, abs) => productAt(co, rel, abs) });
 
   registerPreviewApi(app, co, smartmet, (rel, abs) => productAt(co, rel, abs), preview);
+
+  registerRefactorApi(app, co, state, editor, smartmet, refactor);
 
   registerGitApi(app, git);
   registerLintApi(app, co, git);

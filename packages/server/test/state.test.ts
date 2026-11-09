@@ -34,7 +34,11 @@ async function until(pred: (es: EventDto[]) => boolean, ms = 5000): Promise<void
 }
 
 const isReady = (e: EventDto) => e.type === "index" && e.state === "ready";
-const lastIsReady = (es: EventDto[]) => es.length > 0 && isReady(es[es.length - 1]);
+/** The last index event says ready (the app's background analysis may send `analysis` events after it). */
+const lastIsReady = (es: EventDto[]) => {
+  const index = es.filter((e) => e.type !== "analysis");
+  return index.length > 0 && isReady(index[index.length - 1]);
+};
 const quiet = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Number of rebuilds started: index events going from ready (or nothing) to building. */
@@ -230,8 +234,9 @@ describe("CheckoutState", () => {
       expect((await get("/api/problems")).updating).toBeUndefined();
 
       gate = new Promise<void>((r) => (release = r));
+      const from = events.length;
       void st.rebuild();
-      await until((es) => es[es.length - 1].type === "index" && (es[es.length - 1] as { state: string }).state === "building");
+      await until((es) => es.slice(from).some((e) => e.type === "index" && e.state === "building"));
       const during = await get("/api/problems");
       expect(during).toMatchObject({ indexing: true, updating: true });
       expect(during.products.length).toBeGreaterThan(0);
