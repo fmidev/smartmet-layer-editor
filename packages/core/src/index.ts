@@ -30,6 +30,8 @@ export { locatePath, offsetToLine, parseJsonDoc, type JsonDoc } from "./jsondoc/
 export { applyJsonEdits, type EditResult, type JsonEdit } from "./jsondoc/edit.js";
 export { diffJson, editsFromCompact } from "./jsondoc/diff.js";
 export { addLayer, addQid, deleteLayer, duplicateLayer, moveLayer, suggestQid, type OpFailCode, type OpResult } from "./edit/layers.js";
+export { setVariantValue, variantOverrideKey, variantTable, type VariantTable } from "./edit/variants-edit.js";
+export { styleModel, type StyleInfo, type StyleOverride } from "./edit/styles-model.js";
 export { applyCssEdits, parseCssDoc, type CssDoc, type CssEdit, type CssRuleInfo } from "./cssdoc/cssdoc.js";
 
 // Display

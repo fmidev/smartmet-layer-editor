@@ -10,6 +10,7 @@ import { rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { compareBytes } from "../util/compare.js";
 import { dedupeIssues, issueAt, withLines } from "../util/issues.js";
 import { asString } from "../util/strings.js";
+import { collectViewLayers, styleKeyOf } from "./style-match.js";
 import { expandWmsLayers } from "../variants/variants.js";
 
 /**
@@ -274,17 +275,14 @@ function definedIds(root: RNode): Set<string> {
  * makes asString throw, so the server fails to apply the style: `qid-invalid`, treated as "".
  */
 function styleKey(ctx: Ctx, layer: RObject): string {
-  const q = layer.entries.get("qid");
-  if (q === undefined || (q.kind === "scalar" && q.value === null)) return "";
-  const key = asString(q);
-  if (key === undefined)
+  return styleKeyOf(layer, (q) =>
     ctx.issues.push({
       severity: "error",
       code: "qid-invalid",
       message: "The qid must be a string, number or boolean: the server throws when it applies a style to this product",
       ...at(q),
-    });
-  return key ?? "";
+    }),
+  );
 }
 
 /**
@@ -299,19 +297,7 @@ function checkStyles(ctx: Ctx, root: RNode): void {
   // useStyle collects the view layers only for a style that has `layers`.
   if (styles?.kind !== "array" || !styles.items.some((x) => isObj(x) && x.entries.get("layers")?.kind === "array")) return;
   const viewL = new Map<string, RObject>();
-  const addView = (l: RNode) => {
-    if (!isObj(l)) return;
-    const key = styleKey(ctx, l);
-    if (key !== "" && !viewL.has(key)) viewL.set(key, l);
-    const sub = l.entries.get("layers");
-    if (sub?.kind === "array") sub.items.forEach(addView);
-  };
-  const views = root.entries.get("views");
-  if (views?.kind === "array")
-    for (const v of views.items) {
-      const ls = isObj(v) ? v.entries.get("layers") : undefined;
-      if (ls?.kind === "array") ls.items.forEach(addView);
-    }
+  for (const [k, v] of collectViewLayers(root, (l) => styleKey(ctx, l))) viewL.set(k, v.layer);
   const viewKeys = [...viewL.keys()].sort(compareBytes);
 
   for (const style of styles.items) {
