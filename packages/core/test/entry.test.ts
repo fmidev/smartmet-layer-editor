@@ -50,6 +50,8 @@ describe("package entries", () => {
       [
         "applyCssEdits",
         "applyJsonEdits",
+        "diffJson",
+        "editsFromCompact",
         "buildCheckoutIndex",
         "buildUsageIndex",
         "checkScale",
