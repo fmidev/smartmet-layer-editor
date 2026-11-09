@@ -45,7 +45,21 @@ export type { Substitutions } from "./resolve/substitute.js";
 export { expandWmsLayers, type VariantResult, type WmsLayers } from "./variants/variants.js";
 
 // Colour scales, validation, usage index
-export { checkScale, readScale, type Band, type BandColours, type ColourSource, type Scale } from "./scale/scale.js";
+export { checkScale, formatAuto, readScale, type Band, type BandColours, type ColourSource, type Scale } from "./scale/scale.js";
+export {
+  applyPalette,
+  copyPalette,
+  detectPattern,
+  insertBand,
+  mergeBands,
+  regenerateNames,
+  ScaleOpError,
+  setBandColour,
+  setGenerator,
+  shiftLimits,
+  splitBand,
+  type FileEdits,
+} from "./edit/scale-ops.js";
 export { validateProduct } from "./validate/validate.js";
 export { buildUsageIndex, type UsageIndex } from "./usage/usage.js";
 

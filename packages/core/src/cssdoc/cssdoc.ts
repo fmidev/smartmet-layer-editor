@@ -21,6 +21,8 @@ export type CssEdit =
 // CSS identifiers: ASCII letters, digits, "_", "-" and any non-ASCII code point (escapes not supported).
 const CLASS_SELECTOR = /^\.(-?[A-Za-z_\u0080-\u{10FFFF}][\w\u0080-\u{10FFFF}-]*)$/u;
 const CLASS_NAME = /^-?[A-Za-z_\u0080-\u{10FFFF}][\w\u0080-\u{10FFFF}-]*$/u;
+/** True for a class name addRule / setDecl accept (no escapes). */
+export const isCssClassName = (s: string): boolean => CLASS_NAME.test(s);
 const PROP_NAME = /^-?[A-Za-z_][\w-]*$/;
 
 /** parse never reads files or source maps. */
