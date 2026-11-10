@@ -5,6 +5,11 @@ configuration (a checkout such as `~/wms-conf`). It resolves products the way th
 references, substitutions, WMS layer variants), shows where every value comes from, and edits the files
 with minimal, formatting-preserving changes.
 
+![A product in Slayer: the tree, the resolved product with its outline, and the map rendered by the
+SmartMet Server](docs/screenshots/product.png)
+
+More pictures are under [Screenshots](#screenshots).
+
 Features:
 
 - **Editing**: product and layer JSON and CSS are changed in place; only the bytes that must change change.
@@ -131,6 +136,48 @@ actions, conflicts and undo, the preview, git and linters, and suggestions and r
   compares files by path and cannot tell that two paths are one file.
 - **History**: undo and redo in the status bar, across all files; an undo restores the files byte for byte.
 - **Problems**: products with errors or warnings, sortable and filterable by issue code.
+
+## Screenshots
+
+The pictures were taken on a copy of the checkout with the managed SmartMet Server and its test data.
+
+**Colour scale editor.** The colour of one band has been changed. The map on the right is already
+re-rendered with the new colour, and the change can be undone from the status bar.
+
+![The isoband scale editor with the map preview](docs/screenshots/scale.png)
+
+**Shared files.** Before the first edit of a file that other products use too, Slayer lists those
+products. From a product, it also offers a private copy of the file for that product only.
+
+![The dialog listing the products that share a CSS file](docs/screenshots/shared-file.png)
+
+**Layer actions.** Before a layer is deleted, its dependents are listed: here, the styles that use its qid.
+
+![The delete dialog listing the styles that use the layer's qid](docs/screenshots/dependents.png)
+
+**Variants.** A WMS product that publishes only its variants, with each variant's name, title and
+overrides editable in the table.
+
+![The variants table of a product](docs/screenshots/variants.png)
+
+**Git.** A change on a feature branch: the changed file, its side-by-side diff, the lint result and
+the commit form.
+
+![The git panel with a diff and the lint result](docs/screenshots/git.png)
+
+**Duplication report.** Duplicate files, repeated blocks and mergeable variant groups, ranked by how
+much they would shorten the configuration.
+
+![The duplication report](docs/screenshots/duplicates.png)
+
+**Refactoring.** The preview of a consolidation: the diff of every file it writes or deletes, and the
+proof that every affected product and variant resolves identically.
+
+![A consolidation preview with its proof of equivalence](docs/screenshots/refactor.png)
+
+**Problems.** Products with errors or warnings, sorted by count and filterable by issue code.
+
+![The problems view](docs/screenshots/problems.png)
 
 ## Development
 
