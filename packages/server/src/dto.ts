@@ -241,7 +241,9 @@ export type GitChangeStatus = "modified" | "added" | "deleted" | "renamed" | "un
  * defaultBranch: origin's HEAD, else "main". ahead/behind: against the upstream, or without one against
  * origin/<defaultBranch>. changed: files below the roots (wms, dali, csection); every other change is
  * counted in otherChanges. remote.webUrl: the https URL of origin's fetch URL (https, scp-like or ssh
- * forms). ticket: the TICKET of a `feature/<TICKET>` branch.
+ * forms). ticket: the TICKET of a `feature/<TICKET>` branch. requirePullRequest: the checkout's
+ * .slayer.json git.requirePullRequest (default true): a direct push to the default branch is then an
+ * emergency path only.
  */
 export interface GitStatusDto {
   isRepo: boolean;
@@ -252,6 +254,7 @@ export interface GitStatusDto {
   otherChanges: number;
   remote?: { name: "origin"; webUrl?: string };
   ticket?: string;
+  requirePullRequest?: boolean;
 }
 /**
  * GET /api/git/diff?file=<rel>: old = the file in HEAD (absent: not there), new = the working file
@@ -274,7 +277,7 @@ export interface GitCommitResponse { commit: string }
 export interface GitPushResponse { pushed: true; prUrl?: string }
 /** POST /api/git/pr: `gh pr create`; 409 { error: "gh-unavailable", prUrl? } when gh is missing or not logged in. */
 /**
- * POST /api/git/push-default: the emergency path, bypassing the pull request. Pushes the feature branch
+ * POST /api/git/push-default: bypasses the pull request (an emergency path unless requirePullRequest is false). Pushes the feature branch
  * onto origin's default branch; confirm must be the default branch's name. Never forced (fast-forward only).
  */
 export interface GitPushDefaultRequest { confirm: string }

@@ -476,6 +476,21 @@ describe("emergency push to the default branch", () => {
     expect(logged.some((x) => typeof x === "string" && /emergency push.*feature\/ABC-8.*origin\/main/.test(x))).toBe(true);
   });
 
+  it("without required pull requests (.slayer.json) it is not logged as an emergency", async () => {
+    const logged: unknown[] = [];
+    const e = await setup({ app: { log: (x) => logged.push(x) } });
+    expect((await status(e)).requirePullRequest).toBe(true);
+    write(e, ".slayer.json", '{ "git": { "requirePullRequest": false } }\n');
+    expect((await status(e)).requirePullRequest).toBe(false);
+    expect((await e.call("POST", "/api/git/start", { ticket: "ABC-6" })).status).toBe(200);
+    write(e, TEMP_CSS, ".x {}\n");
+    expect((await e.call("POST", "/api/git/commit", { files: [TEMP_CSS], message: "[ABC-6] x", overrideLint: true })).status).toBe(200);
+    expect((await e.call("POST", "/api/git/push-default", { confirm: "master" })).status).toBe(400);
+    expect((await e.call("POST", "/api/git/push-default", { confirm: "main" })).status).toBe(200);
+    expect(e.sh(["rev-parse", "refs/heads/main"], e.origin).trim()).toBe(e.sh(["rev-parse", "HEAD"]).trim());
+    expect(logged.some((x) => typeof x === "string" && /emergency/.test(x))).toBe(false);
+  });
+
   it("is never forced and refuses outside a feature branch", async () => {
     const e = await setup();
     expect((await e.call("POST", "/api/git/start", { ticket: "ABC-9" })).status).toBe(200);

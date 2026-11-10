@@ -247,6 +247,21 @@ describe("git", () => {
     expect(screen.getByText(/pushed directly to main WITHOUT review/)).toBeTruthy();
   });
 
+  it("without required pull requests the push to the default branch is ordinary", async () => {
+    await show({ ...feature, changed: [], ahead: 1, defaultBranch: "main", requirePullRequest: false });
+    expect(screen.queryByText(/Emergency only/)).toBeNull();
+    expect(screen.getByText(/Pull requests are not required in this project/)).toBeTruthy();
+    fireEvent.click(button("Push to main…"));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.className).not.toContain("danger");
+    expect(screen.queryByRole("textbox", { name: /to confirm/ })).toBeNull();
+    postMock.mockResolvedValueOnce({ status: 200, body: { pushed: true, branch: "main" } });
+    await act(async () => { fireEvent.click(button("Push to main")); });
+    expect(postMock).toHaveBeenCalledWith("/api/git/push-default", { confirm: "main" });
+    expect(screen.getByText("Pushed feature/ABC-12 to main.")).toBeTruthy();
+    expect(button("Create pull request")).toBeTruthy(); // still offered
+  });
+
   it("discard confirms", async () => {
     const { onGit } = await show(feature);
     fireEvent.click(screen.getAllByRole("button", { name: "Discard" })[0]);

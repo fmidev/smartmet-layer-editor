@@ -5,9 +5,11 @@
 // (`--message=…`). Never: force-push, reset, rebase, clean, branch deletion or config changes
 // (push -u records the upstream, as git does).
 //
-// Policy: every change reaches the default branch through a pull request. The only exception is the
-// emergency push (pushDefault), for a critical fix that cannot wait for review: it needs the default
-// branch's name as an explicit confirmation, is a fast-forward only (never forced) and is logged.
+// Policy (the checkout's .slayer.json, git.requirePullRequest, default true): every change reaches the
+// default branch through a pull request. The only exception is the emergency push (pushDefault), for a
+// critical fix that cannot wait for review: it needs the default branch's name as an explicit
+// confirmation, is a fast-forward only (never forced) and is logged. Projects that set it false push
+// to the default branch as an ordinary step (still confirmed with the name, still never forced).
 //
 // Commands that read or change the working tree or the index run in the writer's queue
 // (Editor.exclusive), one at a time, so a commit or a branch switch never interleaves with a save.
@@ -24,6 +26,7 @@ import type { GitChangeStatus, GitDiffDto, GitStatusDto, LintResultDto, RelPath 
 import { toAbs } from "./paths.js";
 import { runProcess, type RunResult } from "./run.js";
 import { redact } from "./smartmetd.js";
+import { SettingsReader } from "./settings.js";
 import { MAX_PLANNED_FILES, Serial, sha256, type Editor, type Outcome } from "./write.js";
 
 export type LintHook = (files: RelPath[]) => Promise<LintResultDto>;
@@ -176,12 +179,15 @@ export class GitService {
   private readonly network = new Serial();
   /** the repository's top directory (learnt from rev-parse) */
   private top: string | undefined;
+  /** the checkout's .slayer.json */
+  private readonly settings: SettingsReader;
 
   constructor(
     private readonly co: Checkout,
     private readonly editor: Editor,
     private readonly opts: GitOptions,
   ) {
+    this.settings = new SettingsReader(co.path, opts.log);
     const hideCheckout = redact(co.path, "<checkout>");
     // The repository's top directory, when the checkout is below it, and credentials written into a
     // remote URL (https://user:token@host/…) never go out either.
@@ -313,7 +319,7 @@ export class GitService {
       this.opts.log(new Error(this.failure(["status"], r, LOCAL_MS)));
       return NOT_A_REPO;
     }
-    const s: GitStatusDto = { isRepo: true, onDefault: false, changed: [], otherChanges: 0 };
+    const s: GitStatusDto = { isRepo: true, onDefault: false, changed: [], otherChanges: 0, requirePullRequest: this.settings.read().git.requirePullRequest };
     let head: string | undefined;
     let ab: [number, number] | undefined;
     const recs = r.stdout.toString("utf8").split("\0");
@@ -595,10 +601,10 @@ export class GitService {
   }
 
   /**
-   * The emergency path, against the policy that every change goes through a pull request: pushes the
-   * feature branch's commits directly onto origin's default branch, bypassing review. Only for a
-   * critical fix that cannot wait. The body must name the default branch ({ confirm: "<default>" }),
-   * typed by the user. Never forced: git refuses unless it is a fast-forward. Logged on the server.
+   * Pushes the feature branch's commits directly onto origin's default branch, bypassing review. Where
+   * pull requests are required (the default), this is the emergency path for a critical fix that cannot
+   * wait, and it is logged on the server. The body must name the default branch ({ confirm: "<default>" }).
+   * Never forced: git refuses unless it is a fast-forward.
    */
   pushDefault(body: unknown): Promise<Outcome> {
     if (!isObj(body) || !onlyKeys(body, ["confirm"]) || typeof body.confirm !== "string")
@@ -611,7 +617,8 @@ export class GitService {
         answer(400, { error: "Bad confirm", message: `To push directly to ${def}, confirm with the branch name "${def}"` });
       const head = await this.headCommit();
       await this.must(["push", "--quiet", "origin", `refs/heads/${branch}:refs/heads/${def}`], { timeoutMs: NETWORK_MS });
-      this.opts.log(`WARNING: emergency push without a pull request: ${branch} (${head ?? "?"}) pushed directly to origin/${def}`);
+      if (this.settings.read().git.requirePullRequest)
+        this.opts.log(`WARNING: emergency push without a pull request: ${branch} (${head ?? "?"}) pushed directly to origin/${def}`);
       return { status: 200, body: { pushed: true, branch: def } };
     });
   }

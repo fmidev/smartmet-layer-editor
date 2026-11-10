@@ -119,7 +119,11 @@ actions, conflicts and undo, the preview, git and linters, and suggestions and r
   in the browser. `gh` is optional. Merging stays on GitHub. A collapsed red **Emergency only** section can
   push the feature branch directly to the default branch, bypassing review, for a critical fix that cannot
   wait: you must type the branch name to confirm, the push is a fast-forward only (never forced), and the
-  server logs a warning. Do not use it for normal work.
+  server logs a warning. Do not use it for normal work. The policy is the checkout's own: a project
+  that does not use review (e.g. international projects) commits a `.slayer.json` at the checkout root with
+  `{ "git": { "requirePullRequest": false } }`, and the direct push becomes an ordinary **Push to main**
+  button with a plain confirmation (still never forced). Without the file, or with a broken one (reported
+  in the server log), pull requests are required.
 - **Linters**: the checkout's own eslint, stylelint, xmllint and vnu (vnu needs `java`) run on files below
   `wms/`, `dali/` and `csection/`; `resources/` is not linted by the editor because it cannot edit or commit
   there. `.json` and `.jsonc` go to eslint, `.css` to stylelint, other files to xmllint and vnu.
