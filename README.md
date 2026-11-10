@@ -113,9 +113,13 @@ actions, conflicts and undo, the preview, git and linters, and suggestions and r
   changed files with a diff of each; **commit** (offered only on a `feature/*` branch) takes the files you
   select and a message. The commit is gated by the linters: it runs them on exactly those files and refuses
   on an error, or when a linter that should run is unavailable; an explicit override is offered for both.
-  Switching the branch (here or outside Slayer) clears the undo history. **Push** pushes the branch
-  (never forced) and shows a pull request link; **Create pull request** uses `gh` when it is installed and
-  logged in, otherwise the link opens in the browser. `gh` is optional. Merging stays on GitHub.
+  Switching the branch (here or outside Slayer) clears the undo history. **Changes reach the default
+  branch only through a pull request:** **Create pull request** pushes the feature branch (never forced) and
+  opens the pull request with `gh` when it is installed and logged in, otherwise it gives the link to open
+  in the browser. `gh` is optional. Merging stays on GitHub. A collapsed red **Emergency only** section can
+  push the feature branch directly to the default branch, bypassing review, for a critical fix that cannot
+  wait: you must type the branch name to confirm, the push is a fast-forward only (never forced), and the
+  server logs a warning. Do not use it for normal work.
 - **Linters**: the checkout's own eslint, stylelint, xmllint and vnu (vnu needs `java`) run on files below
   `wms/`, `dali/` and `csection/`; `resources/` is not linted by the editor because it cannot edit or commit
   there. `.json` and `.jsonc` go to eslint, `.css` to stylelint, other files to xmllint and vnu.

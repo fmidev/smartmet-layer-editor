@@ -192,34 +192,59 @@ describe("git", () => {
     expect(screen.getByText(/Files changed while they were linted/)).toBeTruthy();
   });
 
-  it("push shows PR link", async () => {
+  it("create pull request pushes and opens the PR", async () => {
     await show({ ...feature, changed: [], ahead: 0 });
-    expect(button("Push").disabled).toBe(true);
+    expect(button("Create pull request").disabled).toBe(true);
     cleanup();
     const { onGit } = await show({ ...feature, changed: [], ahead: 2 });
-    expect(button("Push").disabled).toBe(false);
+    expect(button("Create pull request").disabled).toBe(true); // the title is only the prefix
+    fireEvent.change(textbox("Pull request title"), { target: { value: "[ABC-12] New colours" } });
+    expect(button("Create pull request").disabled).toBe(false);
     postMock.mockResolvedValueOnce({ status: 409, body: { error: "git", message: "fatal: Authentication failed" } });
-    await act(async () => { fireEvent.click(button("Push")); });
+    await act(async () => { fireEvent.click(button("Create pull request")); });
     expect(screen.getByText(/fatal: Authentication failed/)).toBeTruthy();
-    postMock.mockResolvedValueOnce({ status: 200, body: { pushed: true, prUrl: "https://github.com/fmi/wms-conf/pull/new/feature/ABC-12" } });
-    await act(async () => { fireEvent.click(button("Push")); });
-    expect(postMock).toHaveBeenCalledWith("/api/git/push", {});
+    expect(postMock).toHaveBeenCalledTimes(1); // no PR without the push
+    // gh unavailable: said so; the browser link is offered.
+    const compare = "https://github.com/fmi/wms-conf/compare/main...feature/ABC-12?expand=1";
+    postMock.mockResolvedValueOnce({ status: 200, body: { pushed: true, prUrl: compare } });
+    postMock.mockResolvedValueOnce({ status: 409, body: { error: "gh-unavailable", prUrl: compare } });
+    await act(async () => { fireEvent.click(button("Create pull request")); });
+    expect(postMock.mock.calls.at(-2)).toEqual(["/api/git/push", {}]);
+    expect(postMock.mock.calls.at(-1)).toEqual(["/api/git/pr", { title: "[ABC-12] New colours", body: "" }]);
     expect(onGit).toHaveBeenCalledWith(refreshed);
+    expect(screen.queryByText(/fatal: Authentication failed/)).toBeNull();
+    expect(screen.getByText(/gh is not installed or not logged in/)).toBeTruthy();
     const link = screen.getByRole("link", { name: "Open pull request" });
-    expect(link.getAttribute("href")).toBe("https://github.com/fmi/wms-conf/pull/new/feature/ABC-12");
+    expect(link.getAttribute("href")).toBe(compare);
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(screen.queryByText(/fatal: Authentication failed/)).toBeNull();
-    // gh unavailable: said so; the browser link stays.
-    postMock.mockResolvedValueOnce({ status: 409, body: { error: "gh-unavailable", prUrl: "https://github.com/fmi/wms-conf/pull/new/feature/ABC-12" } });
-    expect(button("Create PR with gh").disabled).toBe(true); // the title is only the prefix
-    fireEvent.change(textbox("Pull request title"), { target: { value: "[ABC-12] New colours" } });
-    await act(async () => { fireEvent.click(button("Create PR with gh")); });
-    expect(postMock.mock.calls.at(-1)).toEqual(["/api/git/pr", { title: "[ABC-12] New colours", body: "" }]);
-    expect(screen.getByText(/gh is not installed or not logged in/)).toBeTruthy();
+    // with gh
+    postMock.mockResolvedValueOnce({ status: 200, body: { pushed: true, prUrl: compare } });
     postMock.mockResolvedValueOnce({ status: 200, body: { prUrl: "https://github.com/fmi/wms-conf/pull/5" } });
-    await act(async () => { fireEvent.click(button("Create PR with gh")); });
+    await act(async () => { fireEvent.click(button("Create pull request")); });
     expect(screen.getByRole("link", { name: "https://github.com/fmi/wms-conf/pull/5" }).getAttribute("target")).toBe("_blank");
+    expect(postMock).not.toHaveBeenCalledWith("/api/git/push-default", expect.anything());
+  });
+
+  it("emergency push to the default branch needs the typed branch name", async () => {
+    await show({ ...feature, changed: [], ahead: 1, defaultBranch: "main" });
+    expect(screen.getByText(/Emergency only: push directly to main/)).toBeTruthy();
+    fireEvent.click(button("Push directly to main…"));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.className).toContain("danger");
+    expect(dialog.textContent).toContain("breaks the pull request policy");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(button("Push directly to main…"));
+    expect(button("Push to main now").disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: "Type main to confirm" }), { target: { value: "master" } });
+    expect(button("Push to main now").disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: "Type main to confirm" }), { target: { value: "main" } });
+    postMock.mockResolvedValueOnce({ status: 200, body: { pushed: true, branch: "main" } });
+    await act(async () => { fireEvent.click(button("Push to main now")); });
+    expect(postMock).toHaveBeenCalledWith("/api/git/push-default", { confirm: "main" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByText(/pushed directly to main WITHOUT review/)).toBeTruthy();
   });
 
   it("discard confirms", async () => {

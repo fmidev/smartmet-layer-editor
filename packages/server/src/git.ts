@@ -5,6 +5,10 @@
 // (`--message=…`). Never: force-push, reset, rebase, clean, branch deletion or config changes
 // (push -u records the upstream, as git does).
 //
+// Policy: every change reaches the default branch through a pull request. The only exception is the
+// emergency push (pushDefault), for a critical fix that cannot wait for review: it needs the default
+// branch's name as an explicit confirmation, is a fast-forward only (never forced) and is logged.
+//
 // Commands that read or change the working tree or the index run in the writer's queue
 // (Editor.exclusive), one at a time, so a commit or a branch switch never interleaves with a save.
 // fetch, push and gh run one at a time in a queue of their own, so a slow network never holds a save.
@@ -590,6 +594,28 @@ export class GitService {
     });
   }
 
+  /**
+   * The emergency path, against the policy that every change goes through a pull request: pushes the
+   * feature branch's commits directly onto origin's default branch, bypassing review. Only for a
+   * critical fix that cannot wait. The body must name the default branch ({ confirm: "<default>" }),
+   * typed by the user. Never forced: git refuses unless it is a fast-forward. Logged on the server.
+   */
+  pushDefault(body: unknown): Promise<Outcome> {
+    if (!isObj(body) || !onlyKeys(body, ["confirm"]) || typeof body.confirm !== "string")
+      return Promise.resolve({ status: 400, body: { error: "Bad request body" } });
+    const { confirm } = body;
+    return this.networkThen(async () => {
+      await this.requireRepo();
+      const { branch, def } = await this.featureBranch();
+      if (confirm !== def)
+        answer(400, { error: "Bad confirm", message: `To push directly to ${def}, confirm with the branch name "${def}"` });
+      const head = await this.headCommit();
+      await this.must(["push", "--quiet", "origin", `refs/heads/${branch}:refs/heads/${def}`], { timeoutMs: NETWORK_MS });
+      this.opts.log(`WARNING: emergency push without a pull request: ${branch} (${head ?? "?"}) pushed directly to origin/${def}`);
+      return { status: 200, body: { pushed: true, branch: def } };
+    });
+  }
+
   /** The current branch when it is a feature/<TICKET> branch (and not the default); else answers 409. */
   private async featureBranch(): Promise<{ branch: string; def: string }> {
     const branch = await this.branch();
@@ -717,6 +743,7 @@ export function registerGitApi(app: FastifyInstance, git: GitService): void {
   app.post("/api/git/start", async (request, reply) => send(reply, await git.start(request.body)));
   app.post("/api/git/commit", async (request, reply) => send(reply, await git.commit(request.body)));
   app.post("/api/git/push", async (request, reply) => send(reply, await git.push(request.body)));
+  app.post("/api/git/push-default", async (request, reply) => send(reply, await git.pushDefault(request.body)));
   app.post("/api/git/pr", async (request, reply) => send(reply, await git.pr(request.body)));
   app.post("/api/git/discard", async (request, reply) => send(reply, await git.discard(request.body)));
 }

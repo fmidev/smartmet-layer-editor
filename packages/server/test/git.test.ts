@@ -449,6 +449,50 @@ describe("push", () => {
   });
 });
 
+describe("emergency push to the default branch", () => {
+  it("needs the default branch's name as confirmation", async () => {
+    const e = await setup();
+    expect((await e.call("POST", "/api/git/start", { ticket: "ABC-7" })).status).toBe(200);
+    write(e, TEMP_CSS, ".x {}\n");
+    expect((await e.call("POST", "/api/git/commit", { files: [TEMP_CSS], message: "[ABC-7] x", overrideLint: true })).status).toBe(200);
+    const before = e.sh(["rev-parse", "refs/heads/main"], e.origin).trim();
+    for (const body of [{}, { confirm: true }, { confirm: "main", force: true }]) expect((await e.call("POST", "/api/git/push-default", body)).status).toBe(400);
+    const r = await e.call("POST", "/api/git/push-default", { confirm: "master" });
+    expect(r.status).toBe(400);
+    expect(r.body.message).toMatch(/"main"/);
+    expect(e.sh(["rev-parse", "refs/heads/main"], e.origin).trim()).toBe(before);
+  });
+
+  it("pushes the feature branch onto main and logs it", async () => {
+    const logged: unknown[] = [];
+    const e = await setup({ app: { log: (x) => logged.push(x) } });
+    expect((await e.call("POST", "/api/git/start", { ticket: "ABC-8" })).status).toBe(200);
+    write(e, TEMP_CSS, ".x {}\n");
+    expect((await e.call("POST", "/api/git/commit", { files: [TEMP_CSS], message: "[ABC-8] x", overrideLint: true })).status).toBe(200);
+    const r = await e.call("POST", "/api/git/push-default", { confirm: "main" });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ pushed: true, branch: "main" });
+    expect(e.sh(["rev-parse", "refs/heads/main"], e.origin).trim()).toBe(e.sh(["rev-parse", "HEAD"]).trim());
+    expect(logged.some((x) => typeof x === "string" && /emergency push.*feature\/ABC-8.*origin\/main/.test(x))).toBe(true);
+  });
+
+  it("is never forced and refuses outside a feature branch", async () => {
+    const e = await setup();
+    expect((await e.call("POST", "/api/git/start", { ticket: "ABC-9" })).status).toBe(200);
+    const theirs = pushFromElsewhere(e, "wms/resources/theirs.css", ".t {}\n");
+    write(e, TEMP_CSS, ".x {}\n");
+    expect((await e.call("POST", "/api/git/commit", { files: [TEMP_CSS], message: "[ABC-9] x", overrideLint: true })).status).toBe(200);
+    const r = await e.call("POST", "/api/git/push-default", { confirm: "main" });
+    expect(r.status).toBe(409);
+    expect(r.body.message).toMatch(/rejected/);
+    expect(e.sh(["rev-parse", "refs/heads/main"], e.origin).trim()).toBe(theirs);
+    e.sh(["switch", "-q", "main"]);
+    const main = await e.call("POST", "/api/git/push-default", { confirm: "main" });
+    expect(main.status).toBe(409);
+    expect(main.body.error).toBe("not-feature-branch");
+  });
+});
+
 describe("discard", () => {
   it("discard needs confirm", async () => {
     const e = await setup();

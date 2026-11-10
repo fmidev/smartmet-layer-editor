@@ -173,6 +173,17 @@ table.diff .diff-skip td { color: var(--muted); text-align: center; }
 .git-message-field textarea { font-family: monospace; }
 .git-diff { margin-top: 6px; }
 .git-diff-head { display: flex; gap: 12px; align-items: baseline; }
+/* Pull requests are the default; the emergency push to the default branch is drawn in red. */
+button.primary { font-weight: 600; }
+button.danger { background: var(--err); color: #fff; border: 1px solid var(--err); font-weight: 600; cursor: pointer; }
+button.danger:disabled { opacity: 0.5; cursor: default; }
+.danger-text { color: var(--err); }
+.git-danger { border: 2px solid var(--err); border-radius: 4px; padding: 4px 8px; background: color-mix(in srgb, var(--err) 8%, var(--bg)); }
+.git-danger summary { color: var(--err); font-weight: 700; cursor: pointer; }
+.git-danger-body { color: var(--fg); }
+.git-danger-body p { max-width: 80ch; }
+.dialog.danger { border: 2px solid var(--err); }
+.dialog.danger h3 { color: var(--err); }
 .lint-tools { list-style: none; padding: 0; margin: 4px 0; display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
 .lint-file h4 { margin: 6px 0 2px; font-size: 13px; font-weight: normal; }
 .lint-file ul { list-style: none; margin: 0; padding-left: 12px; font-size: 13px; }

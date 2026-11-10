@@ -273,6 +273,12 @@ export interface GitCommitResponse { commit: string }
 /** POST /api/git/push (body {}): pushes the feature branch to origin; never forced. */
 export interface GitPushResponse { pushed: true; prUrl?: string }
 /** POST /api/git/pr: `gh pr create`; 409 { error: "gh-unavailable", prUrl? } when gh is missing or not logged in. */
+/**
+ * POST /api/git/push-default: the emergency path, bypassing the pull request. Pushes the feature branch
+ * onto origin's default branch; confirm must be the default branch's name. Never forced (fast-forward only).
+ */
+export interface GitPushDefaultRequest { confirm: string }
+export interface GitPushDefaultResponse { pushed: true; branch: string }
 export interface GitPrRequest { title: string; body: string }
 export interface GitPrResponse { prUrl: string }
 /** 409 from POST /api/git/pr: gh is missing or not logged in to the remote's host; prUrl (GitHub-style hosts) opens in the browser. */

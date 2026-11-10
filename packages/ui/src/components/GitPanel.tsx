@@ -1,7 +1,11 @@
 // The git panel (spec §7.2): start a change on a feature branch, review and lint the changed files,
-// commit the chosen ones, push and open a pull request. Git's own messages are shown verbatim.
+// commit the chosen ones and open a pull request. Git's own messages are shown verbatim.
+//
+// Policy: changes reach the default branch through a pull request ("Create pull request" pushes the
+// feature branch and opens one). Pushing directly to the default branch is an emergency path for a
+// critical fix only: collapsed, drawn in red, and confirmed by typing the branch name.
 import { useEffect, useRef, useState } from "react";
-import type { GhUnavailableDto, GitChangeStatus, GitErrorDto, GitPrResponse, GitPushResponse, GitStatusDto, LintResultDto } from "@smartmet-layer-editor/server/dto";
+import type { GhUnavailableDto, GitChangeStatus, GitErrorDto, GitPrResponse, GitPushDefaultResponse, GitPushResponse, GitStatusDto, LintResultDto } from "@smartmet-layer-editor/server/dto";
 import { api, post } from "../api";
 import { formatRoute } from "../route";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -64,6 +68,9 @@ export function GitPanel({ git, onGit, preset }: { git?: GitStatusDto; onGit: (s
   const [title, setTitle] = useState("");
   const [pr, setPr] = useState<{ url?: string; note?: string; error?: string }>();
   const [discarding, setDiscarding] = useState<{ file: string; status: GitChangeStatus }>();
+  /** the emergency push dialog is open; typed: the confirmation typed so far */
+  const [emergency, setEmergency] = useState<{ typed: string }>();
+  const [emergencyNote, setEmergencyNote] = useState<{ ok: boolean; text: string }>();
   const [discardError, setDiscardError] = useState<string>();
 
   // A new ticket (another branch) replaces an untouched prefix.
@@ -89,7 +96,10 @@ export function GitPanel({ git, onGit, preset }: { git?: GitStatusDto; onGit: (s
   const onlyPrefix = message.trim() === "" || message.trim() === prefix.trim();
   const feature = git.branch?.startsWith("feature/") === true && !git.detached;
   const canCommit = busy === undefined && feature && selected.length > 0 && !onlyPrefix && (!blocked || override);
-  const canPush = busy === undefined && feature && (git.ahead ?? 0) > 0;
+  // Pushed before (an upstream): a pull request can still be created (again, e.g. after gh failed).
+  const canPush = busy === undefined && feature && ((git.ahead ?? 0) > 0 || git.upstream !== undefined);
+  const titleOk = title.trim() !== "" && title.trim() !== prefix.trim();
+  const def = git.defaultBranch ?? "main";
 
   const run = async (what: string, f: () => Promise<void>) => {
     setBusy(what);
@@ -136,16 +146,8 @@ export function GitPanel({ git, onGit, preset }: { git?: GitStatusDto; onGit: (s
     } catch (e) { setCommitNote({ ok: false, text: errorText(e) }); }
   });
 
-  const push = () => run("push", async () => {
-    setPushError(undefined); setPushed(undefined); setPr(undefined);
-    try {
-      const r = await post<GitPushResponse | GitErrorDto>("/api/git/push", {});
-      if (r.status === 200) { setPushed(r.body as GitPushResponse); refreshGit(); } else setPushError(refusal(r.status, r.body));
-    } catch (e) { setPushError(errorText(e)); }
-  });
-
-  const createPr = () => run("pr", async () => {
-    setPr(undefined);
+  /** The gh step of a pull request; without gh, the browser's link. */
+  const createPr = async () => {
     try {
       const r = await post<GitPrResponse | GhUnavailableDto | GitErrorDto>("/api/git/pr", { title: title.trim(), body: "" });
       if (r.status === 200) setPr({ url: (r.body as GitPrResponse).prUrl });
@@ -154,6 +156,30 @@ export function GitPanel({ git, onGit, preset }: { git?: GitStatusDto; onGit: (s
         setPr({ note: "gh is not installed or not logged in to this host: open the pull request in the browser.", ...(url ? { url } : {}) });
       } else setPr({ error: refusal(r.status, r.body) });
     } catch (e) { setPr({ error: errorText(e) }); }
+  };
+
+  /** The default path: push the feature branch, then open the pull request. */
+  const pullRequest = () => run("pr", async () => {
+    setPushError(undefined); setPushed(undefined); setPr(undefined); setEmergencyNote(undefined);
+    try {
+      const r = await post<GitPushResponse | GitErrorDto>("/api/git/push", {});
+      if (r.status !== 200) { setPushError(refusal(r.status, r.body)); return; }
+      setPushed(r.body as GitPushResponse);
+      refreshGit();
+    } catch (e) { setPushError(errorText(e)); return; }
+    await createPr();
+  });
+
+  const pushDefault = (typed: string) => run("emergency", async () => {
+    setEmergencyNote(undefined); setPushError(undefined); setPushed(undefined); setPr(undefined);
+    try {
+      const r = await post<GitPushDefaultResponse | GitErrorDto>("/api/git/push-default", { confirm: typed });
+      setEmergency(undefined);
+      if (r.status === 200) {
+        setEmergencyNote({ ok: true, text: `${git.branch} was pushed directly to ${(r.body as GitPushDefaultResponse).branch} WITHOUT review. Tell the team, and have the change reviewed afterwards.` });
+        refreshGit();
+      } else setEmergencyNote({ ok: false, text: refusal(r.status, r.body) });
+    } catch (e) { setEmergency(undefined); setEmergencyNote({ ok: false, text: errorText(e) }); }
   });
 
   const discard = (file: string) => run("discard", async () => {
@@ -252,29 +278,54 @@ export function GitPanel({ git, onGit, preset }: { git?: GitStatusDto; onGit: (s
       </section>
 
       <section className="git-section">
-        <h3>Push</h3>
-        <button disabled={!canPush} title={!feature ? "Only a feature/<TICKET> branch is pushed" : (git.ahead ?? 0) === 0 ? "No commits to push" : undefined}
-          onClick={() => void push()}>{busy === "push" ? "Pushing…" : "Push"}</button>
+        <h3>Pull request</h3>
+        <p className="note">Changes reach {def} through a pull request: this pushes {feature ? git.branch : "the feature branch"} and opens one.</p>
+        <label>Pull request title{" "}
+          <input value={title} size={50} onChange={(e) => setTitle(e.target.value.replace(/[\r\n]/g, " "))} />
+        </label>{" "}
+        <button className="primary" disabled={!canPush || !titleOk}
+          title={!feature ? "Only a feature/<TICKET> branch is pushed" : !canPush && busy === undefined ? "No commits to push" : !titleOk ? "Enter a title" : undefined}
+          onClick={() => void pullRequest()}>{busy === "pr" ? "Creating…" : "Create pull request"}</button>
         {pushError && <pre className="error git-message" role="alert">{pushError}</pre>}
         {pushed && (
           <div className="git-pr">
             <span>Pushed {git.branch}.</span>{" "}
-            {pushed.prUrl && <NewTab href={pushed.prUrl}>Open pull request</NewTab>}
-            <div>
-              <label>Pull request title{" "}
-                <input value={title} size={50} onChange={(e) => setTitle(e.target.value.replace(/[\r\n]/g, " "))} />
-              </label>{" "}
-              <button disabled={busy !== undefined || title.trim() === "" || title.trim() === prefix.trim()} onClick={() => void createPr()}>
-                {busy === "pr" ? "Creating…" : "Create PR with gh"}
-              </button>
-            </div>
+            {pr?.url && !pr.note && <p>Pull request: <NewTab href={pr.url}>{pr.url}</NewTab></p>}
             {pr?.note && <p className="note">{pr.note}</p>}
             {pr?.error && <pre className="error git-message" role="alert">{pr.error}</pre>}
-            {pr?.url && !pr.note && <p>Pull request: <NewTab href={pr.url}>{pr.url}</NewTab></p>}
-            {pr?.note && prLink && prLink !== pushed.prUrl && <NewTab href={prLink}>Open pull request</NewTab>}
+            {(pr?.note || pr?.error) && prLink && <NewTab href={prLink}>Open pull request</NewTab>}
           </div>
         )}
       </section>
+
+      <details className="git-danger">
+        <summary>⚠ Emergency only: push directly to {def} without a pull request</summary>
+        <div className="git-danger-body">
+          <p><strong>Do not use this for normal work.</strong> It bypasses review and puts your commits on {def} at once,
+            where they are deployed as they are. Use it only for a critical fix that cannot wait for a pull request,
+            and tell the team afterwards.</p>
+          <p>The push is never forced: git refuses it unless {def} can be fast-forwarded to {feature ? git.branch : "the feature branch"}.</p>
+          <button className="danger" disabled={busy !== undefined || !feature}
+            onClick={() => { setEmergencyNote(undefined); setEmergency({ typed: "" }); }}>Push directly to {def}…</button>
+          {emergencyNote && (
+            <pre className={emergencyNote.ok ? "git-message danger-text" : "error git-message"} role="alert">{emergencyNote.text}</pre>
+          )}
+        </div>
+      </details>
+
+      {emergency && (
+        <ConfirmDialog danger title={`Push directly to ${def} without review?`} confirm={busy === "emergency" ? "Pushing…" : `Push to ${def} now`} cancel="Cancel"
+          confirmDisabled={busy !== undefined || emergency.typed !== def}
+          onConfirm={() => void pushDefault(emergency.typed)} onCancel={() => setEmergency(undefined)}>
+          <p className="danger-text"><strong>This breaks the pull request policy.</strong> The commits of {git.branch} go
+            straight to {def} with nobody reviewing them.</p>
+          <p>Only for a critical fix that has to be out now. Otherwise cancel and create a pull request.</p>
+          <label>Type <code>{def}</code> to confirm{" "}
+            <input value={emergency.typed} spellCheck={false} autoComplete="off" aria-label={`Type ${def} to confirm`}
+              onChange={(e) => setEmergency({ typed: e.target.value.trim() })} />
+          </label>
+        </ConfirmDialog>
+      )}
 
       {discarding && (
         <ConfirmDialog title="Discard changes?" confirm="Discard changes" cancel="Keep" confirmDisabled={busy !== undefined}
