@@ -50,7 +50,9 @@ export type IssueCode =
   | "smoothing-no-effect"
   | "smoothing-grid"
   // settings the WMS plugin ignores with grid engine data (validate/grid-support.ts)
-  | "grid-unsupported";
+  | "grid-unsupported"
+  // settings the WMS plugin uses with grid engine data only (validate/grid-support.ts)
+  | "querydata-unsupported";
 
 /**
  * A problem found in the configuration. `file` and `path` locate it in a file's JSON tree;

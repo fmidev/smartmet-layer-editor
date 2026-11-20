@@ -27,4 +27,11 @@ describe("checkGridSupport", () => {
     expect(check({ layer_type: "isoline", parameter: "TFP", tfp: { field: "Temperature" } }, "grid")).toEqual([["error", "grid-unsupported", "parameter"]]);
     expect(check({ layer_type: "isoline", parameter: "TFP", tfp: { field: "Temperature" } }, "querydata")).toEqual([]);
   });
+
+  it("raster interpolation other than linear is used with grid engine data only", () => {
+    expect(check({ layer_type: "raster", interpolation: "nearest" })).toEqual([["info", "querydata-unsupported", "interpolation"]]);
+    expect(check({ layer_type: "raster", interpolation: "transfer" }, "querydata")).toEqual([["info", "querydata-unsupported", "interpolation"]]);
+    expect(check({ layer_type: "raster", interpolation: "nearest" }, "grid")).toEqual([]);
+    expect(check({ layer_type: "raster", interpolation: "linear" })).toEqual([]);
+  });
 });
