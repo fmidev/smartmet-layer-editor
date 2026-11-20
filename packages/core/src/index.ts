@@ -119,4 +119,4 @@ export {
 export { productOutline, type OutlineNode } from "./outline/outline.js";
 
 // Layer schema from the plugin reference
-export { checkLayerSettings, commonSettings, layerSchema, layerSettings, layerTypes, settingDoc, type LayerSchema, type SettingDoc } from "./schema/schema.js";
+export { checkLayerSettings, commonSettings, layerSchema, layerSettings, layerTypes, settingDoc, structAt, structNames, structSchema, typeForms, type LayerSchema, type SettingDoc, type StructSchema } from "./schema/schema.js";

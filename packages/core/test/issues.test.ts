@@ -53,6 +53,7 @@ describe("IssueCode", () => {
     "css-duplicate-class": true,
     "schema-unknown-setting": true,
     "schema-type": true,
+    "schema-value": true,
   };
 
   it("lists exactly the codes the sources report", () => {

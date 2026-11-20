@@ -703,42 +703,6 @@
           "name": "dimension",
           "type": "object"
         },
-        "intermediate_tic_length": {
-          "default": "10",
-          "doc": "Length of the intermediate tics in pixels.",
-          "name": "intermediate_tic_length",
-          "type": "(int)"
-        },
-        "intermediate_tic_step": {
-          "default": "-",
-          "doc": "Step of the intermediate tics in degrees.",
-          "name": "intermediate_tic_step",
-          "type": "(double)"
-        },
-        "label_position": {
-          "default": "\"outside\"",
-          "doc": "Labels \"inside\" or \"outside\" the inner border.",
-          "name": "label_position",
-          "type": "(string)"
-        },
-        "label_step": {
-          "default": "-",
-          "doc": "Step of the labels in degrees. No labels if not set.",
-          "name": "label_step",
-          "type": "(double)"
-        },
-        "long_tic_length": {
-          "default": "10",
-          "doc": "Length of the long tics in pixels.",
-          "name": "long_tic_length",
-          "type": "(int)"
-        },
-        "long_tic_step": {
-          "default": "-",
-          "doc": "Step of the long tics in degrees. No long tics if not set.",
-          "name": "long_tic_step",
-          "type": "(double)"
-        },
         "pattern": {
           "default": "-",
           "doc": "A pattern to be included for the frame.",
@@ -762,24 +726,6 @@
           "doc": "SVG attributes for the tics and the labels (font-family, font-size etc).",
           "name": "scale_attributes",
           "type": "Attributes"
-        },
-        "small_tic_length": {
-          "default": "10",
-          "doc": "Length of the small tics in pixels.",
-          "name": "small_tic_length",
-          "type": "(int)"
-        },
-        "small_tic_step": {
-          "default": "-",
-          "doc": "Step of the small tics in degrees.",
-          "name": "small_tic_step",
-          "type": "(double)"
-        },
-        "tic_position": {
-          "default": "\"outside\"",
-          "doc": "Tics inside or outside the inner border.",
-          "name": "tic_position",
-          "type": "string"
         }
       }
     },
@@ -1738,143 +1684,17 @@
     "location": {
       "layerType": "location",
       "settings": {
-        "algorithm": {
-          "default": "\"none\"",
-          "doc": "Placement algorithm. One of `none`, `fixed`, `greedy`, `priority-greedy`, `simulated-annealing`.",
-          "name": "algorithm",
-          "type": "string"
-        },
-        "bbox_padding": {
-          "default": "0.0",
-          "doc": "Pixels of padding applied to each label bbox during overlap testing only (visual position is unchanged). Absorbs sub-pixel font-metric drift between platforms (e.g. Rocky10 vs RHEL9 fontconfig). Applied symmetrically on all four edges.",
-          "name": "bbox_padding",
-          "type": "double"
-        },
-        "bbox_quantum": {
-          "default": "0",
-          "doc": "If > 1, measured label width and height are rounded up to the next multiple of this many pixels before placement. Same purpose as `bbox_padding`: stabilises placement against tiny font-measurement variation. `0` disables quantisation.",
-          "name": "bbox_quantum",
-          "type": "int"
-        },
-        "candidates": {
-          "default": "8",
-          "doc": "Number of candidate positions tried per label: 4, 8, or 16. Positions are tried in priority order. The order applies *right beats above* on ties: `NE > SE > NW > SW > E > W > N > S`. (Imhof 1975 published this exact priority but with `NW > SE`; we follow the modern dynamic-visualisation convention used in arxiv:1209.5765 where the right-versus-left preference dominates.)",
-          "name": "candidates",
-          "type": "int"
-        },
-        "classes": {
-          "default": "[]",
-          "doc": "Population-based style overrides; see table below. First matching class wins.",
-          "name": "classes",
-          "type": "array"
-        },
-        "cooling_rate": {
-          "default": "0.99",
-          "doc": "Geometric cooling factor applied each iteration: T ← T × cooling_rate.",
-          "name": "cooling_rate",
-          "type": "double"
-        },
         "countries": {
           "default": "-",
           "doc": "One or more ISO 3166-1 alpha-2 country codes to restrict the result set.",
           "name": "countries",
           "type": "(string) or string"
         },
-        "country_constraint": {
-          "default": "false",
-          "doc": "When `true`, a candidate label position is rejected if it would render the label inside a *different* country than the location's own. Sea, no-man's-land, and the home country all stay allowed (a deliberately permissive \"negative\" rule, so coastal and small-country labels are not dropped). Prevents a label from appearing to belong to a neighbouring country across a border. Works with `greedy`, `priority-greedy` and `simulated-annealing`; `fixed` simply drops a label whose one position is foreign. Default `false` = no change. See [algorithms documentation](labeling_algorithms.md#country-constraint).",
-          "name": "country_constraint",
-          "type": "bool"
-        },
-        "country_field": {
-          "default": "\"iso_a2\"",
-          "doc": "Column holding the country code that is matched against each location's ISO-3166 alpha-2 code.",
-          "name": "country_field",
-          "type": "string"
-        },
-        "country_pgname": {
-          "default": "-",
-          "doc": "PostGIS connection name for the country query. Empty uses the GIS engine default connection.",
-          "name": "country_pgname",
-          "type": "string"
-        },
-        "country_schema": {
-          "default": "\"natural_earth\"",
-          "doc": "PostGIS schema holding the country polygons used by `country_constraint`.",
-          "name": "country_schema",
-          "type": "string"
-        },
-        "country_table": {
-          "default": "\"admin_0_countries\"",
-          "doc": "PostGIS table of country polygons. Each row is one country.",
-          "name": "country_table",
-          "type": "string"
-        },
         "features": {
           "default": "-",
           "doc": "One or more geonames feature codes (e.g. `PPLC`, `PPL`, `PPLX`) to restrict the result set. For example populated places only drop localities (`LCTY`), industrial areas, islands and golf courses which keywords such as `ajax_fi_all` also contain.",
           "name": "features",
           "type": "(string) or string"
-        },
-        "fill": {
-          "default": "\"#333333\"",
-          "doc": "Default label text colour.",
-          "name": "fill",
-          "type": "string"
-        },
-        "fixed_position": {
-          "default": "\"ne\"",
-          "doc": "One of `n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw`. Follows Imhof preference naming.",
-          "name": "fixed_position",
-          "type": "string"
-        },
-        "font_family": {
-          "default": "\"sans-serif\"",
-          "doc": "SVG `font-family` attribute.",
-          "name": "font_family",
-          "type": "string"
-        },
-        "font_size": {
-          "default": "11",
-          "doc": "Default font size in pixels.",
-          "name": "font_size",
-          "type": "double"
-        },
-        "font_weight": {
-          "default": "\"normal\"",
-          "doc": "Default font weight (`\"normal\"` or `\"bold\"`).",
-          "name": "font_weight",
-          "type": "string"
-        },
-        "free_space_radius": {
-          "default": "0.0",
-          "doc": "When `free_space_weight > 0`, neighbours beyond this image-pixel distance are ignored when computing each candidate's free direction. `0.0` means use all candidates regardless of distance. A value of `~3 × mindistance` (e.g. `120`) keeps the calculation local to each city's cluster.",
-          "name": "free_space_radius",
-          "type": "double"
-        },
-        "free_space_weight": {
-          "default": "0.0",
-          "doc": "When `> 0`, each candidate's positions are reordered (greedy) or its position-penalty is reduced (SA) to prefer directions pointing into local empty space. Coastal cities push their labels into the sea instead of covering inland features. The \"occupied\" set includes both other markers and labels already placed earlier in the run. See [algorithms documentation](labeling_algorithms.md).",
-          "name": "free_space_weight",
-          "type": "double"
-        },
-        "hilimit": {
-          "default": "-",
-          "doc": "Exclusive upper population bound for this class to apply.",
-          "name": "hilimit",
-          "type": "double"
-        },
-        "initial_temperature": {
-          "default": "1.0",
-          "doc": "Starting temperature T₀. Higher values allow more uphill moves early in the search.",
-          "name": "initial_temperature",
-          "type": "double"
-        },
-        "iterations": {
-          "default": "2000",
-          "doc": "Number of SA steps. 2000 is sufficient for maps with up to ~150 labels.",
-          "name": "iterations",
-          "type": "int"
         },
         "keyword": {
           "default": "-",
@@ -1888,40 +1708,10 @@
           "name": "label",
           "type": "[LabelConfig](#labelconfig-settings)"
         },
-        "lolimit": {
-          "default": "-",
-          "doc": "Inclusive lower population bound for this class to apply.",
-          "name": "lolimit",
-          "type": "double"
-        },
-        "marker_eviction": {
-          "default": "false",
-          "doc": "Used by `greedy` and `priority-greedy`. When a label fits nowhere, retry ignoring the markers of lower-priority locations, and drop the locations whose markers the label then covers. Without it a dense cluster of minor places can prevent the most important label in it (e.g. the capital) from being placed at all. See [algorithms documentation](labeling_algorithms.md#greedy).",
-          "name": "marker_eviction",
-          "type": "bool"
-        },
-        "max_labels": {
-          "default": "200",
-          "doc": "Hard cap on the number of labels processed. Applied before placement; the highest-priority (geonames sort order) locations are kept.",
-          "name": "max_labels",
-          "type": "int"
-        },
         "mindistance": {
           "default": "30",
           "doc": "Minimum pixel distance between symbol anchor points. Locations closer than this to an already-placed symbol are skipped (in geonames priority order).",
           "name": "mindistance",
-          "type": "double"
-        },
-        "offset": {
-          "default": "5.0",
-          "doc": "Pixel gap between the marker rectangle and the label bounding box edge.",
-          "name": "offset",
-          "type": "double"
-        },
-        "overlap_weight": {
-          "default": "1.0",
-          "doc": "Energy weight for label–label overlap area (in pixels²).",
-          "name": "overlap_weight",
           "type": "double"
         },
         "pan_invariant": {
@@ -1936,65 +1726,11 @@
           "name": "placement_margin",
           "type": "double"
         },
-        "position_weight": {
-          "default": "0.2",
-          "doc": "Energy weight for position preference (index in Imhof order). Keeps labels near NE.",
-          "name": "position_weight",
-          "type": "double"
-        },
-        "priority_bucket_ratio": {
-          "default": "1.0",
-          "doc": "Used only by `priority-greedy`. When `> 1`, populations falling within the same log-bucket compare as equal and the within-bucket tiebreak prefers shorter labels (smaller `label_w`). Eliminates strict-population sensitivity (e.g. 100,000 vs 100,010 census difference flipping placement). `1.5` ≈ 10 % buckets, `2.0` = power-of-two buckets, `100` = decade buckets.",
-          "name": "priority_bucket_ratio",
-          "type": "double"
-        },
-        "stroke": {
-          "default": "\"white\"",
-          "doc": "Halo colour rendered as a thick stroke behind the text. Set to `\"\"` to disable the halo.",
-          "name": "stroke",
-          "type": "string"
-        },
-        "stroke_opacity": {
-          "default": "0.75",
-          "doc": "Halo stroke opacity (0 = transparent, 1 = opaque).",
-          "name": "stroke_opacity",
-          "type": "double"
-        },
-        "stroke_width": {
-          "default": "2.0",
-          "doc": "Halo stroke width in pixels.",
-          "name": "stroke_width",
-          "type": "double"
-        },
         "symbol": {
           "default": "-",
           "doc": "Default symbol IRI used when `symbols` is absent.",
           "name": "symbol",
           "type": "(string)"
-        },
-        "symbol_height": {
-          "default": "8.0",
-          "doc": "Marker bounding-box height in pixels. See `symbol_width`.",
-          "name": "symbol_height",
-          "type": "double"
-        },
-        "symbol_margin": {
-          "default": "0.0",
-          "doc": "Extra margin added on every side of the marker rectangle before obstacle testing.",
-          "name": "symbol_margin",
-          "type": "double"
-        },
-        "symbol_size": {
-          "default": "-",
-          "doc": "Alias that sets both `symbol_width` and `symbol_height` to the same value. Convenient for symmetric markers (dots, circles). Not stored as a separate field; explicit width/height parsed afterwards override it.",
-          "name": "symbol_size",
-          "type": "double"
-        },
-        "symbol_width": {
-          "default": "8.0",
-          "doc": "Marker bounding-box width in pixels. The marker is assumed centered on the anchor with `overflow=visible`. The placement keeps labels off this rectangle; it acts as a hard obstacle in `greedy` and as an energy term in `simulated-annealing`. Set to `0` (together with `symbol_height`) to disable the obstacle entirely.",
-          "name": "symbol_width",
-          "type": "double"
         },
         "symbols": {
           "default": "-",
@@ -2260,23 +1996,11 @@
     "osm": {
       "layerType": "osm",
       "settings": {
-        "attributes": {
-          "default": "-",
-          "doc": "SVG attributes for the `` group containing this feature set. Use `\"class\"` here to name the CSS class from the stylesheet; other attributes (e.g. `\"opacity\"`) override or supplement the CSS.",
-          "name": "attributes",
-          "type": "Attributes"
-        },
         "attribution": {
           "default": "false",
           "doc": "Draw the data attribution (© OpenStreetMap) into the lower right corner",
           "name": "attribution",
           "type": "bool"
-        },
-        "css": {
-          "default": "-",
-          "doc": "CSS stylesheet file to load for this feature set. Combine with `attributes.class` to select which class from the file is applied to SVG elements.",
-          "name": "css",
-          "type": "string"
         },
         "dataset": {
           "default": "-",
@@ -2295,12 +2019,6 @@
           "doc": "**Required.** Array of feature set definitions (see below).",
           "name": "feature_sets",
           "type": "[FeatureSet]"
-        },
-        "fieldnames": {
-          "default": "[]",
-          "doc": "OSM tag columns to fetch and include as MVT feature attributes (e.g. `[\"name\",\"highway\"]`). `\"name\"` is added automatically when `labels` is true.",
-          "name": "fieldnames",
-          "type": "[string]"
         },
         "font_family": {
           "default": "Noto Sans, DejaVu Sans, sans-serif",
@@ -2326,41 +2044,11 @@
           "name": "labels",
           "type": "bool"
         },
-        "lines": {
-          "default": "false",
-          "doc": "`true` → apply line clipping (for road/river geometries); `false` → apply polygon clipping.",
-          "name": "lines",
-          "type": "boolean"
-        },
-        "minarea": {
-          "default": "-",
-          "doc": "Minimum polygon area (m²) filter passed to the GIS engine.",
-          "name": "minarea",
-          "type": "double"
-        },
-        "mindistance": {
-          "default": "-",
-          "doc": "Minimum distance simplification filter passed to the GIS engine.",
-          "name": "mindistance",
-          "type": "double"
-        },
-        "mvt_layer_name": {
-          "default": "table name",
-          "doc": "Name of the layer in MVT output. Defaults to the `table` value.",
-          "name": "mvt_layer_name",
-          "type": "string"
-        },
         "override": {
           "default": "none",
           "doc": "SVG attributes replacing those of the rendered paths: `stroke`, `stroke-width`, `stroke-opacity` and `stroke-dasharray` of lines and polygon outlines, `fill` and `fill-opacity` of polygon fills. Labels and point symbols are not changed.",
           "name": "override",
           "type": "object"
-        },
-        "pgname": {
-          "default": "-",
-          "doc": "**Required.** PostGIS connection name as defined in the GIS engine configuration.",
-          "name": "pgname",
-          "type": "string"
         },
         "precision": {
           "default": "1.0",
@@ -2368,34 +2056,16 @@
           "name": "precision",
           "type": "double"
         },
-        "schema": {
-          "default": "-",
-          "doc": "**Required.** Database schema (e.g. `osm_scandinavia`).",
-          "name": "schema",
-          "type": "string"
-        },
         "style": {
           "default": "-",
           "doc": "Style name in the OSM engine style directory",
           "name": "style",
           "type": "string"
         },
-        "table": {
-          "default": "-",
-          "doc": "**Required.** Table within the schema (e.g. `planet_osm_polygon`, `planet_osm_line`, `planet_osm_point`).",
-          "name": "table",
-          "type": "string"
-        },
         "timestamp_file": {
           "default": "-",
           "doc": "Path to a file whose modification time represents the OSM data age. Touch after each `osm2pgsql` import to invalidate HTTP ETags. (With `dataset` the ETag follows the files of the dataset automatically.)",
           "name": "timestamp_file",
-          "type": "string"
-        },
-        "where": {
-          "default": "-",
-          "doc": "Optional SQL WHERE clause to filter rows (e.g. `\"natural = 'water'\"`).",
-          "name": "where",
           "type": "string"
         },
         "zoom": {
@@ -3119,68 +2789,7 @@
     },
     "weather_objects": {
       "layerType": "weather_objects",
-      "settings": {
-        "css_class": {
-          "default": "e.g. \"jet-axis\"",
-          "doc": "CSS class of the objects. The defaults are jet-axis, trough-axis, convergence-line, deformation-line and vorticity-line.",
-          "name": "css_class",
-          "type": "(string)"
-        },
-        "css_file": {
-          "default": "-",
-          "doc": "An external CSS file to be included.",
-          "name": "css_file",
-          "type": "(string)"
-        },
-        "level": {
-          "default": "-",
-          "doc": "The level.",
-          "name": "level",
-          "type": "(int)"
-        },
-        "max_lines": {
-          "default": "500",
-          "doc": "Maximum number of lines.",
-          "name": "max_lines",
-          "type": "(int)"
-        },
-        "max_points": {
-          "default": "10000",
-          "doc": "Maximum number of points.",
-          "name": "max_points",
-          "type": "(int)"
-        },
-        "producer": {
-          "default": "the default model",
-          "doc": "The producer.",
-          "name": "producer",
-          "type": "(string)"
-        },
-        "smoothing_passes": {
-          "default": "library default",
-          "doc": "1-2-1 smoothing passes before the detection.",
-          "name": "smoothing_passes",
-          "type": "(int)"
-        },
-        "type": {
-          "default": "-",
-          "doc": "Required. `jet_axes`, `trough_axes`, `convergence_lines`, `deformation_lines` or `vorticity_lines`. Fronts are not supported.",
-          "name": "type",
-          "type": "string"
-        },
-        "u": {
-          "default": "\"WindUMS\"",
-          "doc": "The U-component parameter.",
-          "name": "u",
-          "type": "string"
-        },
-        "v": {
-          "default": "\"WindVMS\"",
-          "doc": "The V-component parameter.",
-          "name": "v",
-          "type": "string"
-        }
-      }
+      "settings": {}
     },
     "windrose": {
       "layerType": "windrose",
@@ -3248,6 +2857,1625 @@
           "default": "-",
           "doc": "The Well Known Text for the geometry.",
           "name": "wkt",
+          "type": "(string)"
+        }
+      }
+    }
+  },
+  "types": {
+    "AttributeSelection": {
+      "name": "AttributeSelection",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "The SVG attributes associated with the match.",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "hilimit": {
+          "default": "-",
+          "doc": "The upper limit to be matched.",
+          "name": "hilimit",
+          "type": "(double)"
+        },
+        "lolimit": {
+          "default": "-",
+          "doc": "The lower limit to be matched.",
+          "name": "lolimit",
+          "type": "(double)"
+        },
+        "symbol": {
+          "default": "-",
+          "doc": "The symbol name to be associated with the match.",
+          "name": "symbol",
+          "type": "(string)"
+        },
+        "translation": {
+          "default": "-",
+          "doc": "Translations of a text for the match, the language code is the key.",
+          "name": "translation",
+          "type": "{string:string}"
+        },
+        "value": {
+          "default": "-",
+          "doc": "The value to be matched.",
+          "name": "value",
+          "type": "(double)"
+        }
+      }
+    },
+    "Connector": {
+      "name": "Connector",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "The SVG rendering attributes for the connecting line.",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "endoffset": {
+          "default": "0",
+          "doc": "End offset for the connecting line. Usually matches the radius of the wind rose.",
+          "name": "endoffset",
+          "type": "int"
+        },
+        "startoffset": {
+          "default": "0",
+          "doc": "Start offset for the connecting line. Usually zero, unless a symbol is placed at the station.",
+          "name": "startoffset",
+          "type": "int"
+        }
+      }
+    },
+    "Defs": {
+      "name": "Defs",
+      "settings": {
+        "layers": {
+          "default": "-",
+          "doc": "An array of Layer structures which generate content to the header only. Many layers change their behavior when defined in the definitions section. For example, normally the IsobandLayer module would generate both path data into the definitions section and a respective use-tag into the body section. In the definitions section no use-tag will be generated.",
+          "name": "layers",
+          "type": "[Layer]"
+        },
+        "qid": {
+          "default": "-",
+          "doc": "An identifier for the definitions section. Usually this can be left empty, unless the query string is to be used, or some times when path data is generated into the definitions section to avoid conflicting names with the paths in the body section.",
+          "name": "qid",
+          "type": "(string)"
+        },
+        "styles": {
+          "default": "-",
+          "doc": "A map from CSS class names such as \".Temperature\" to a map of attribute name-value pairs. This is mostly useful when testing different styles before exporting the settings to a CSS file, or if the style is so particular to the current product that it is not desirable to put it into a shared external file.",
+          "name": "styles",
+          "type": "{string:string:string}"
+        }
+      }
+    },
+    "FeatureSet": {
+      "name": "FeatureSet",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "SVG attributes for the `` group containing this feature set. Use `\"class\"` here to name the CSS class from the stylesheet; other attributes (e.g. `\"opacity\"`) override or supplement the CSS.",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "css": {
+          "default": "-",
+          "doc": "CSS stylesheet file to load for this feature set. Combine with `attributes.class` to select which class from the file is applied to SVG elements.",
+          "name": "css",
+          "type": "string"
+        },
+        "fieldnames": {
+          "default": "[]",
+          "doc": "OSM tag columns to fetch and include as MVT feature attributes (e.g. `[\"name\",\"highway\"]`). `\"name\"` is added automatically when `labels` is true.",
+          "name": "fieldnames",
+          "type": "[string]"
+        },
+        "labels": {
+          "default": "false",
+          "doc": "Render the `name` attribute as SVG `` labels. Simple pixel-distance collision avoidance skips overlapping labels. In MVT output the `name` attribute is always included as a feature property for client-side label rendering.",
+          "name": "labels",
+          "type": "boolean"
+        },
+        "lines": {
+          "default": "false",
+          "doc": "`true` → apply line clipping (for road/river geometries); `false` → apply polygon clipping.",
+          "name": "lines",
+          "type": "boolean"
+        },
+        "minarea": {
+          "default": "-",
+          "doc": "Minimum polygon area (m²) filter passed to the GIS engine.",
+          "name": "minarea",
+          "type": "double"
+        },
+        "mindistance": {
+          "default": "-",
+          "doc": "Minimum distance simplification filter passed to the GIS engine.",
+          "name": "mindistance",
+          "type": "double"
+        },
+        "mvt_layer_name": {
+          "default": "table name",
+          "doc": "Name of the layer in MVT output. Defaults to the `table` value.",
+          "name": "mvt_layer_name",
+          "type": "string"
+        },
+        "pgname": {
+          "default": "-",
+          "doc": "**Required.** PostGIS connection name as defined in the GIS engine configuration.",
+          "name": "pgname",
+          "type": "string"
+        },
+        "schema": {
+          "default": "-",
+          "doc": "**Required.** Database schema (e.g. `osm_scandinavia`).",
+          "name": "schema",
+          "type": "string"
+        },
+        "table": {
+          "default": "-",
+          "doc": "**Required.** Table within the schema (e.g. `planet_osm_polygon`, `planet_osm_line`, `planet_osm_point`).",
+          "name": "table",
+          "type": "string"
+        },
+        "where": {
+          "default": "-",
+          "doc": "Optional SQL WHERE clause to filter rows (e.g. `\"natural = 'water'\"`).",
+          "name": "where",
+          "type": "string"
+        }
+      }
+    },
+    "Filters": {
+      "name": "Filters",
+      "settings": {
+        "attributes": {
+          "doc": "SVG-attributes for geometry",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "text_attributes": {
+          "doc": "SVG-attributes for text",
+          "name": "text_attributes",
+          "type": "Attributes"
+        },
+        "where": {
+          "doc": "WHERE condition to be appended to the database query",
+          "name": "where",
+          "type": "(string)"
+        }
+      }
+    },
+    "FrameLayer scale": {
+      "name": "FrameLayer scale",
+      "settings": {
+        "intermediate_tic_length": {
+          "default": "10",
+          "doc": "Length of the intermediate tics in pixels.",
+          "name": "intermediate_tic_length",
+          "type": "(int)"
+        },
+        "intermediate_tic_step": {
+          "default": "-",
+          "doc": "Step of the intermediate tics in degrees.",
+          "name": "intermediate_tic_step",
+          "type": "(double)"
+        },
+        "label_position": {
+          "default": "\"outside\"",
+          "doc": "Labels \"inside\" or \"outside\" the inner border.",
+          "name": "label_position",
+          "type": "(string)"
+        },
+        "label_step": {
+          "default": "-",
+          "doc": "Step of the labels in degrees. No labels if not set.",
+          "name": "label_step",
+          "type": "(double)"
+        },
+        "long_tic_length": {
+          "default": "10",
+          "doc": "Length of the long tics in pixels.",
+          "name": "long_tic_length",
+          "type": "(int)"
+        },
+        "long_tic_step": {
+          "default": "-",
+          "doc": "Step of the long tics in degrees. No long tics if not set.",
+          "name": "long_tic_step",
+          "type": "(double)"
+        },
+        "small_tic_length": {
+          "default": "10",
+          "doc": "Length of the small tics in pixels.",
+          "name": "small_tic_length",
+          "type": "(int)"
+        },
+        "small_tic_step": {
+          "default": "-",
+          "doc": "Step of the small tics in degrees.",
+          "name": "small_tic_step",
+          "type": "(double)"
+        },
+        "tic_position": {
+          "default": "\"outside\"",
+          "doc": "Tics inside or outside the inner border.",
+          "name": "tic_position",
+          "type": "string"
+        }
+      }
+    },
+    "Heatmap": {
+      "name": "Heatmap",
+      "settings": {
+        "deviation": {
+          "default": "10.0",
+          "doc": "Deviation for exp.",
+          "name": "deviation",
+          "type": "(double)"
+        },
+        "kernel": {
+          "default": "exp",
+          "doc": "Stamp generation: linear, sqrt or exp (standard deviation).",
+          "name": "kernel",
+          "type": "(string)"
+        },
+        "radius": {
+          "default": "-",
+          "doc": "Stamp radius.",
+          "name": "radius",
+          "type": "int"
+        },
+        "resolution": {
+          "default": "-",
+          "doc": "Heatmap resolution.",
+          "name": "resolution",
+          "type": "int"
+        }
+      }
+    },
+    "Intersection": {
+      "name": "Intersection",
+      "settings": {
+        "hilimit": {
+          "default": "-",
+          "doc": "The high limit value for the intersecting isoband. If omitted, +infinity is implied.",
+          "name": "hilimit",
+          "type": "(double)"
+        },
+        "interpolation": {
+          "default": "linear",
+          "doc": "Interpolation method: linear, nearest (or midpoint, discrete) or logarithmic.",
+          "name": "interpolation",
+          "type": "(string)"
+        },
+        "level": {
+          "default": "-",
+          "doc": "The level from which to pick the intersecting isoband.",
+          "name": "level",
+          "type": "(double)"
+        },
+        "lolimit": {
+          "default": "-",
+          "doc": "The low limit value for the intersecting isoband. If omitted, -infinity is implied.",
+          "name": "lolimit",
+          "type": "(double)"
+        },
+        "multiplier": {
+          "default": "1.0",
+          "doc": "A multiplier for valid data values for unit conversion purposes.",
+          "name": "multiplier",
+          "type": "(double)"
+        },
+        "offset": {
+          "default": "0.0",
+          "doc": "An offset for valid data for unit conversion purposes.",
+          "name": "offset",
+          "type": "(double)"
+        },
+        "parameter": {
+          "default": "-",
+          "doc": "The parameter whose isoband is used to intersect the actual isoband.",
+          "name": "parameter",
+          "type": "string"
+        },
+        "producer": {
+          "default": "-",
+          "doc": "The model from which to take the isoband, if not the same model as in the isoband itself.",
+          "name": "producer",
+          "type": "(string)"
+        },
+        "smoother": {
+          "default": "-",
+          "doc": "How to smoothen the intersecting isoband.",
+          "name": "smoother",
+          "type": "(Smoother)"
+        },
+        "unit_conversion": {
+          "default": "-",
+          "doc": "Name of desired unit conversion. Unit conversions are listed in the configuration file.",
+          "name": "unit_conversion",
+          "type": "(string)"
+        },
+        "value": {
+          "default": "-",
+          "doc": "Sets both the low and the high limit.",
+          "name": "value",
+          "type": "(double)"
+        }
+      }
+    },
+    "Isoband": {
+      "name": "Isoband",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "The SVG attributes for the isoband. Usually only a class is given.",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "hilimit": {
+          "default": "-",
+          "doc": "The high limit value for the isoband. If omitted, +infinity is implied.",
+          "name": "hilimit",
+          "type": "(double)"
+        },
+        "label": {
+          "default": "-",
+          "doc": "Translatable label for the isoband.",
+          "name": "label",
+          "type": "(_Text_)"
+        },
+        "lolimit": {
+          "default": "-",
+          "doc": "The low limit value for the isoband. If omitted, -infinity is implied.",
+          "name": "lolimit",
+          "type": "(double)"
+        },
+        "qid": {
+          "default": "-",
+          "doc": "The identifier for the isoband.",
+          "name": "qid",
+          "type": "string"
+        },
+        "value": {
+          "default": "-",
+          "doc": "Set both low and high limits for the isoband. Usually used for discrete data with nearest neighbour interpolation.",
+          "name": "value",
+          "type": "(double)"
+        }
+      }
+    },
+    "Isofilter": {
+      "name": "Isofilter",
+      "settings": {
+        "bezier": {
+          "default": "0",
+          "doc": "Cubic Bezier fitting of the contours: the maximum deviation in pixels (2-100, 0 disables), or an object with `accuracy` and `maxdepth` (recursion depth 1-20, default 10). Not applied to GeoJSON, TopoJSON or KML output. See the [Bezier examples](examples/dali.md).",
+          "name": "bezier",
+          "type": "double or object"
+        },
+        "iterations": {
+          "default": "1",
+          "doc": "Number of passes. Zero disables filtering. Using 2-3 passes tends to remove small details better than simply increasing the radius.",
+          "name": "iterations",
+          "type": "integer"
+        },
+        "lambda": {
+          "default": "0.5",
+          "doc": "Taubin shrinking-pass factor, in the open interval (0,1). Only used when type=taubin.",
+          "name": "lambda",
+          "type": "double"
+        },
+        "mu": {
+          "default": "-0.53",
+          "doc": "Taubin inflating-pass factor. Must be negative with magnitude greater than `lambda`. Only used when type=taubin.",
+          "name": "mu",
+          "type": "double"
+        },
+        "radius": {
+          "default": "0",
+          "doc": "Filtering distance along the isoline in pixels. Zero disables filtering. Depending on the roughness of the data good values tend to be in the range 10-30 pixels.",
+          "name": "radius",
+          "type": "double"
+        },
+        "type": {
+          "default": "none",
+          "doc": "Smoother type: none, average, linear, gaussian, tukey, taubin. Gaussian filtering seems to work best for plain smoothing; taubin additionally preserves feature sizes (see below).",
+          "name": "type",
+          "type": "string"
+        },
+        "validate": {
+          "default": "true",
+          "doc": "Adaptive validity backoff (enabled by default; set to `false` to disable). With wide radii the smoother can pull a narrow isoband across itself, producing a self-intersecting polygon that is invalid for clipping. The whole set of geometries is re-smoothed at a halved radius until every polygon is valid; this keeps the shared edges between adjacent isobands coherent (gap-free), unlike repairing a single band. Only active when a smoothing filter is configured (`type`/`radius` set), so unsmoothed geometry is never validity-checked. See below.",
+          "name": "validate",
+          "type": "bool or object"
+        }
+      }
+    },
+    "Isofilter validate": {
+      "name": "Isofilter validate",
+      "settings": {
+        "bisect": {
+          "default": "true",
+          "doc": "After halving finds a valid radius, take one bisection step back towards the previous (larger, invalid) radius to retain as much smoothing as possible while staying valid.",
+          "name": "bisect",
+          "type": "bool"
+        },
+        "debug": {
+          "default": "false",
+          "doc": "Log a line whenever a backoff fires, reporting the initial and final smoothing radius.",
+          "name": "debug",
+          "type": "bool"
+        },
+        "enabled": {
+          "default": "true",
+          "doc": "Whether the backoff is active. The backoff is enabled by default; pass `\"validate\": false` (or `{\"enabled\": false}`) to turn it off.",
+          "name": "enabled",
+          "type": "bool"
+        },
+        "tries": {
+          "default": "4",
+          "doc": "Maximum number of radius halvings before giving up. After exhausting the budget the geometry is left unsmoothed (which is always valid) rather than emitted invalid. Allowed range 1–10.",
+          "name": "tries",
+          "type": "int"
+        }
+      }
+    },
+    "Isoline": {
+      "name": "Isoline",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "The SVG attributes for the isoline. Often omitted completely, and the _IsolineLayer_ level attributes are used instead commonly for all isolines.",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "label": {
+          "default": "-",
+          "doc": "Translatable label for the isoline.",
+          "name": "label",
+          "type": "(_Text_)"
+        },
+        "qid": {
+          "default": "-",
+          "doc": "The identifier for the isoline.",
+          "name": "qid",
+          "type": "string"
+        },
+        "value": {
+          "default": "-",
+          "doc": "The isoline value. The default is NaN, which means calculating the line between missing and valid data.",
+          "name": "value",
+          "type": "double"
+        }
+      }
+    },
+    "Label": {
+      "name": "Label",
+      "settings": {
+        "dx": {
+          "default": "0",
+          "doc": "X-coordinate offset of the number from the actual coordinate.",
+          "name": "dx",
+          "type": "int"
+        },
+        "dy": {
+          "default": "0",
+          "doc": "Y-coordinate offset of the number from the actual coordinate.",
+          "name": "dy",
+          "type": "int"
+        },
+        "locale": {
+          "default": "-",
+          "doc": "Locale for printing the number, for example fi_FI.",
+          "name": "locale",
+          "type": "string"
+        },
+        "minusprefix": {
+          "default": "\"\"",
+          "doc": "Prefix replacing the sign for negative numbers.",
+          "name": "minusprefix",
+          "type": "string"
+        },
+        "missing": {
+          "default": "\"-\"",
+          "doc": "Label for missing values. No text is output if the value is empty.",
+          "name": "missing",
+          "type": "string"
+        },
+        "multiple": {
+          "default": "0",
+          "doc": "If nonzero, round value to multiple of set value",
+          "name": "multiple",
+          "type": "double"
+        },
+        "multiplier": {
+          "default": "1",
+          "doc": "Multiplier for the number for unit conversion purposes.",
+          "name": "multiplier",
+          "type": "double"
+        },
+        "offset": {
+          "default": "0",
+          "doc": "Offset for the number for unit conversion purposes.",
+          "name": "offset",
+          "type": "double"
+        },
+        "orientation": {
+          "default": "\"horizontal\"",
+          "doc": "Horizontal or auto. Currently used only by IsolabelLayer",
+          "name": "orientation",
+          "type": "string"
+        },
+        "padding_char": {
+          "default": "-",
+          "doc": "Padding character for numbers.",
+          "name": "padding_char",
+          "type": "string"
+        },
+        "padding_length": {
+          "default": "-",
+          "doc": "Padding length for numbers. Padding is done if length of number is shorter than padding_length.",
+          "name": "padding_length",
+          "type": "int"
+        },
+        "plusprefix": {
+          "default": "\"\"",
+          "doc": "Prefix replacing the sign for non-negative numbers.",
+          "name": "plusprefix",
+          "type": "string"
+        },
+        "precision": {
+          "default": "0",
+          "doc": "Number of decimals.",
+          "name": "precision",
+          "type": "int"
+        },
+        "prefix": {
+          "default": "\"\"",
+          "doc": "Prefix for the number.",
+          "name": "prefix",
+          "type": "string"
+        },
+        "rounding": {
+          "default": "\"tonearest\"",
+          "doc": "Rounding mode: tonearest, towardzero, upward or downward.",
+          "name": "rounding",
+          "type": "string"
+        },
+        "suffix": {
+          "default": "\"\"",
+          "doc": "Suffix for the number, usually for units.",
+          "name": "suffix",
+          "type": "string"
+        },
+        "unit_conversion": {
+          "default": "-",
+          "doc": "Name of desired unit conversion. Unit conversions are listed in the configuration file.",
+          "name": "unit_conversion",
+          "type": "(string)"
+        }
+      }
+    },
+    "LabelConfig": {
+      "name": "LabelConfig",
+      "settings": {
+        "algorithm": {
+          "default": "\"none\"",
+          "doc": "Placement algorithm. One of `none`, `fixed`, `greedy`, `priority-greedy`, `simulated-annealing`.",
+          "name": "algorithm",
+          "type": "string"
+        },
+        "bbox_padding": {
+          "default": "0.0",
+          "doc": "Pixels of padding applied to each label bbox during overlap testing only (visual position is unchanged). Absorbs sub-pixel font-metric drift between platforms (e.g. Rocky10 vs RHEL9 fontconfig). Applied symmetrically on all four edges.",
+          "name": "bbox_padding",
+          "type": "double"
+        },
+        "bbox_quantum": {
+          "default": "0",
+          "doc": "If > 1, measured label width and height are rounded up to the next multiple of this many pixels before placement. Same purpose as `bbox_padding`: stabilises placement against tiny font-measurement variation. `0` disables quantisation.",
+          "name": "bbox_quantum",
+          "type": "int"
+        },
+        "candidates": {
+          "default": "8",
+          "doc": "Number of candidate positions tried per label: 4, 8, or 16. Positions are tried in priority order. The order applies *right beats above* on ties: `NE > SE > NW > SW > E > W > N > S`. (Imhof 1975 published this exact priority but with `NW > SE`; we follow the modern dynamic-visualisation convention used in arxiv:1209.5765 where the right-versus-left preference dominates.)",
+          "name": "candidates",
+          "type": "int"
+        },
+        "classes": {
+          "default": "[]",
+          "doc": "Population-based style overrides; see table below. First matching class wins.",
+          "name": "classes",
+          "type": "array"
+        },
+        "country_constraint": {
+          "default": "false",
+          "doc": "When `true`, a candidate label position is rejected if it would render the label inside a *different* country than the location's own. Sea, no-man's-land, and the home country all stay allowed (a deliberately permissive \"negative\" rule, so coastal and small-country labels are not dropped). Prevents a label from appearing to belong to a neighbouring country across a border. Works with `greedy`, `priority-greedy` and `simulated-annealing`; `fixed` simply drops a label whose one position is foreign. Default `false` = no change. See [algorithms documentation](labeling_algorithms.md#country-constraint).",
+          "name": "country_constraint",
+          "type": "bool"
+        },
+        "country_field": {
+          "default": "\"iso_a2\"",
+          "doc": "Column holding the country code that is matched against each location's ISO-3166 alpha-2 code.",
+          "name": "country_field",
+          "type": "string"
+        },
+        "country_pgname": {
+          "default": "-",
+          "doc": "PostGIS connection name for the country query. Empty uses the GIS engine default connection.",
+          "name": "country_pgname",
+          "type": "string"
+        },
+        "country_schema": {
+          "default": "\"natural_earth\"",
+          "doc": "PostGIS schema holding the country polygons used by `country_constraint`.",
+          "name": "country_schema",
+          "type": "string"
+        },
+        "country_table": {
+          "default": "\"admin_0_countries\"",
+          "doc": "PostGIS table of country polygons. Each row is one country.",
+          "name": "country_table",
+          "type": "string"
+        },
+        "fill": {
+          "default": "\"#333333\"",
+          "doc": "Default label text colour.",
+          "name": "fill",
+          "type": "string"
+        },
+        "fixed_position": {
+          "default": "\"ne\"",
+          "doc": "One of `n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw`. Follows Imhof preference naming.",
+          "name": "fixed_position",
+          "type": "string"
+        },
+        "font_family": {
+          "default": "\"sans-serif\"",
+          "doc": "SVG `font-family` attribute.",
+          "name": "font_family",
+          "type": "string"
+        },
+        "font_size": {
+          "default": "11",
+          "doc": "Default font size in pixels.",
+          "name": "font_size",
+          "type": "double"
+        },
+        "font_weight": {
+          "default": "\"normal\"",
+          "doc": "Default font weight (`\"normal\"` or `\"bold\"`).",
+          "name": "font_weight",
+          "type": "string"
+        },
+        "free_space_radius": {
+          "default": "0.0",
+          "doc": "When `free_space_weight > 0`, neighbours beyond this image-pixel distance are ignored when computing each candidate's free direction. `0.0` means use all candidates regardless of distance. A value of `~3 × mindistance` (e.g. `120`) keeps the calculation local to each city's cluster.",
+          "name": "free_space_radius",
+          "type": "double"
+        },
+        "free_space_weight": {
+          "default": "0.0",
+          "doc": "When `> 0`, each candidate's positions are reordered (greedy) or its position-penalty is reduced (SA) to prefer directions pointing into local empty space. Coastal cities push their labels into the sea instead of covering inland features. The \"occupied\" set includes both other markers and labels already placed earlier in the run. See [algorithms documentation](labeling_algorithms.md).",
+          "name": "free_space_weight",
+          "type": "double"
+        },
+        "hilimit": {
+          "default": "-",
+          "doc": "Exclusive upper population bound for this class to apply.",
+          "name": "hilimit",
+          "type": "double"
+        },
+        "lolimit": {
+          "default": "-",
+          "doc": "Inclusive lower population bound for this class to apply.",
+          "name": "lolimit",
+          "type": "double"
+        },
+        "marker_eviction": {
+          "default": "false",
+          "doc": "Used by `greedy` and `priority-greedy`. When a label fits nowhere, retry ignoring the markers of lower-priority locations, and drop the locations whose markers the label then covers. Without it a dense cluster of minor places can prevent the most important label in it (e.g. the capital) from being placed at all. See [algorithms documentation](labeling_algorithms.md#greedy).",
+          "name": "marker_eviction",
+          "type": "bool"
+        },
+        "max_labels": {
+          "default": "200",
+          "doc": "Hard cap on the number of labels processed. Applied before placement; the highest-priority (geonames sort order) locations are kept.",
+          "name": "max_labels",
+          "type": "int"
+        },
+        "offset": {
+          "default": "5.0",
+          "doc": "Pixel gap between the marker rectangle and the label bounding box edge.",
+          "name": "offset",
+          "type": "double"
+        },
+        "priority_bucket_ratio": {
+          "default": "1.0",
+          "doc": "Used only by `priority-greedy`. When `> 1`, populations falling within the same log-bucket compare as equal and the within-bucket tiebreak prefers shorter labels (smaller `label_w`). Eliminates strict-population sensitivity (e.g. 100,000 vs 100,010 census difference flipping placement). `1.5` ≈ 10 % buckets, `2.0` = power-of-two buckets, `100` = decade buckets.",
+          "name": "priority_bucket_ratio",
+          "type": "double"
+        },
+        "simulated_annealing": {
+          "default": "-",
+          "doc": "SA sub-object: `iterations`, `initial_temperature`, `cooling_rate`, `overlap_weight`, `position_weight`.",
+          "name": "simulated_annealing",
+          "type": "object"
+        },
+        "stroke": {
+          "default": "\"white\"",
+          "doc": "Halo colour rendered as a thick stroke behind the text. Set to `\"\"` to disable the halo.",
+          "name": "stroke",
+          "type": "string"
+        },
+        "stroke_opacity": {
+          "default": "0.75",
+          "doc": "Halo stroke opacity (0 = transparent, 1 = opaque).",
+          "name": "stroke_opacity",
+          "type": "double"
+        },
+        "stroke_width": {
+          "default": "2.0",
+          "doc": "Halo stroke width in pixels.",
+          "name": "stroke_width",
+          "type": "double"
+        },
+        "symbol_height": {
+          "default": "8.0",
+          "doc": "Marker bounding-box height in pixels. See `symbol_width`.",
+          "name": "symbol_height",
+          "type": "double"
+        },
+        "symbol_margin": {
+          "default": "0.0",
+          "doc": "Extra margin added on every side of the marker rectangle before obstacle testing.",
+          "name": "symbol_margin",
+          "type": "double"
+        },
+        "symbol_size": {
+          "default": "-",
+          "doc": "Alias that sets both `symbol_width` and `symbol_height` to the same value. Convenient for symmetric markers (dots, circles). Not stored as a separate field; explicit width/height parsed afterwards override it.",
+          "name": "symbol_size",
+          "type": "double"
+        },
+        "symbol_width": {
+          "default": "8.0",
+          "doc": "Marker bounding-box width in pixels. The marker is assumed centered on the anchor with `overflow=visible`. The placement keeps labels off this rectangle; it acts as a hard obstacle in `greedy` and as an energy term in `simulated-annealing`. Set to `0` (together with `symbol_height`) to disable the obstacle entirely.",
+          "name": "symbol_width",
+          "type": "double"
+        }
+      }
+    },
+    "LabelConfig simulated_annealing": {
+      "name": "LabelConfig simulated_annealing",
+      "settings": {
+        "cooling_rate": {
+          "default": "0.99",
+          "doc": "Geometric cooling factor applied each iteration: T ← T × cooling_rate.",
+          "name": "cooling_rate",
+          "type": "double"
+        },
+        "initial_temperature": {
+          "default": "1.0",
+          "doc": "Starting temperature T₀. Higher values allow more uphill moves early in the search.",
+          "name": "initial_temperature",
+          "type": "double"
+        },
+        "iterations": {
+          "default": "2000",
+          "doc": "Number of SA steps. 2000 is sufficient for maps with up to ~150 labels.",
+          "name": "iterations",
+          "type": "int"
+        },
+        "overlap_weight": {
+          "default": "1.0",
+          "doc": "Energy weight for label–label overlap area (in pixels²).",
+          "name": "overlap_weight",
+          "type": "double"
+        },
+        "position_weight": {
+          "default": "0.2",
+          "doc": "Energy weight for position preference (index in Imhof order). Keeps labels near NE.",
+          "name": "position_weight",
+          "type": "double"
+        }
+      }
+    },
+    "LegendLabels": {
+      "name": "LegendLabels",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "The SVG attributes for the labels.",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "conversions": {
+          "default": "-",
+          "doc": "Conversions from automatically generated labels to alternate strings. Typically one may wish to change the values at the bottom and at the top of the legend to strings such as \"< lolimit\" or \"> hilimit\". The value may also be a map from language codes to translations.",
+          "name": "conversions",
+          "type": "{string:string}"
+        },
+        "dx": {
+          "default": "30",
+          "doc": "X-coordinate offset from the respective legend symbol.",
+          "name": "dx",
+          "type": "int"
+        },
+        "dy": {
+          "default": "0",
+          "doc": "Y-coordinate offset from the respective legend symbol. Depending on the type of the legend, one may often have to define this value to be the height of the respective symbol plus possibly half of the used font size.",
+          "name": "dy",
+          "type": "int"
+        },
+        "format": {
+          "default": "-",
+          "doc": "printf-type format for the labels. Normally not needed, but if decimals are involved it may be best to define a format such as \"%.1f\" since not all numbers (such as 0.1) can be represented exactly as IEEE-754 numbers.",
+          "name": "format",
+          "type": "(string)"
+        },
+        "separator": {
+          "default": "\"\\u2013\" (endash)",
+          "doc": "The string separating the isoband lolimit and hilimit when type=range is used.",
+          "name": "separator",
+          "type": "(string)"
+        },
+        "type": {
+          "default": "\"range\"",
+          "doc": "Legend label type.",
+          "name": "type",
+          "type": "(string)"
+        }
+      }
+    },
+    "LegendSymbols": {
+      "name": "LegendSymbols",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "The extra SVG attributes for the symbol beyond the ones defined in the isoband.",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "css": {
+          "default": "-",
+          "doc": "External CSS file to be included for the symbols.",
+          "name": "css",
+          "type": "(string)"
+        },
+        "end": {
+          "default": "-",
+          "doc": "The optional symbol to be used for the end of the legend.",
+          "name": "end",
+          "type": "(string)"
+        },
+        "missing": {
+          "default": "-",
+          "doc": "The optional symbol to be used for missing values. If not defined, no symbol will be generated for the isoband nor the respective label, meaning no translation will be necessary for the \"MISSING\" label.",
+          "name": "missing",
+          "type": "(string)"
+        },
+        "start": {
+          "default": "-",
+          "doc": "The optional symbol to be used for the start of the legend.",
+          "name": "start",
+          "type": "(string)"
+        },
+        "symbol": {
+          "default": "-",
+          "doc": "The default symbol for the legend.",
+          "name": "symbol",
+          "type": "(string)"
+        }
+      }
+    },
+    "Location": {
+      "name": "Location",
+      "settings": {
+        "dx": {
+          "default": "-",
+          "doc": "X-coordinate adjustment for the location.",
+          "name": "dx",
+          "type": "int"
+        },
+        "dy": {
+          "default": "-",
+          "doc": "Y-coordinate adjustment for the location.",
+          "name": "dy",
+          "type": "int"
+        },
+        "latitude": {
+          "default": "-",
+          "doc": "The latitude of the coordinate.",
+          "name": "latitude",
+          "type": "double"
+        },
+        "longitude": {
+          "default": "-",
+          "doc": "The longitude of the coordinate.",
+          "name": "longitude",
+          "type": "double"
+        }
+      }
+    },
+    "Map": {
+      "name": "Map",
+      "settings": {
+        "amalgamation_area": {
+          "default": "-",
+          "doc": "After amalgamation, drop polygons whose area is below this threshold. **In CRS coordinate units squared** — for `EPSG:4326` at 60° N, 0.0005°² ≈ 1.5 km².",
+          "name": "amalgamation_area",
+          "type": "double"
+        },
+        "amalgamation_length": {
+          "default": "-",
+          "doc": "Maximum gap length the polygon amalgamator may bridge to merge nearby polygons (e.g. archipelago islands). **In CRS coordinate units** — for `EPSG:4326` that means decimal degrees, not metres or kilometres. At 60° N, 0.05° ≈ 3 km. See [Map amalgamation and simplification](#map-amalgamation-and-simplification).",
+          "name": "amalgamation_length",
+          "type": "double"
+        },
+        "amalgamation_mainland_amalgamate": {
+          "default": "false",
+          "doc": "When true, mainland polygons identified by `amalgamation_mainland_area` are individually run through the constrained Delaunay triangulation instead of being emitted unchanged. The single-polygon CDT pass closes concavities — small bays and inlets whose gap triangles all have edges shorter than `amalgamation_length` — producing a visibly more solid coastline that recognisably matches what residents would expect. Pays the per-mainland CDT cost (≈ 220 ms extra on the gshhg-h Northern-Baltic test) but is still much cheaper than putting the mainland into the global cluster CDT, since there is no clustering or neighbour search. Has no effect unless `amalgamation_mainland_area` is also set.",
+          "name": "amalgamation_mainland_amalgamate",
+          "type": "boolean"
+        },
+        "amalgamation_mainland_area": {
+          "default": "-",
+          "doc": "Optional speedup: polygons whose individual geographic area (km²) is at or above this threshold bypass the amalgamation triangulation entirely and are emitted unchanged. The intent is \"the mainland\" — a few huge polygons that would otherwise dominate the CDT input vertex count without benefiting from amalgamation. Typical archipelago value: 1000 km². The amalgamated island outlines may slightly overlap the mainland coastline — visually they abut at the coastline anyway.",
+          "name": "amalgamation_mainland_area",
+          "type": "double"
+        },
+        "lines": {
+          "default": "false",
+          "doc": "Should the data be handled as if it would be stroked or filled. This will alter how the data will be clipped to the view - polygons will either be preserved for filling or cut into polylines for stroking.",
+          "name": "lines",
+          "type": "boolean"
+        },
+        "minarea": {
+          "default": "-",
+          "doc": "Minimum area for polygons in square kilometers. For Finland useful values are around 10-100.",
+          "name": "minarea",
+          "type": "double"
+        },
+        "mindistance": {
+          "default": "-",
+          "doc": "Feature generalization tolerance in kilometers. For Finland useful values are around 1-4.",
+          "name": "mindistance",
+          "type": "double"
+        },
+        "pgname": {
+          "default": "\"\"",
+          "doc": "The PostGIS connection name defined in the GIS engine configuration. Empty uses the GIS engine default connection.",
+          "name": "pgname",
+          "type": "string"
+        },
+        "schema": {
+          "default": "\"\"",
+          "doc": "The database schema.",
+          "name": "schema",
+          "type": "string"
+        },
+        "simplifier": {
+          "default": "-",
+          "doc": "Polygon/line simplification algorithm. Only `visvalingam_whyatt` (area-based vertex removal) is supported; `none` disables simplification.",
+          "name": "simplifier",
+          "type": "string"
+        },
+        "table": {
+          "default": "\"\"",
+          "doc": "The database table.",
+          "name": "table",
+          "type": "string"
+        },
+        "tolerance": {
+          "default": "-",
+          "doc": "Simplification tolerance in **pixels**. Converted to a CRS coordinate-unit² area threshold using the projection box before being applied (Visvalingam-Whyatt removes vertices whose triangle-with-neighbours area is below this). Typical useful values are 1–3 px.",
+          "name": "tolerance",
+          "type": "double"
+        },
+        "where": {
+          "default": "\"\"",
+          "doc": "The optional where clause for the PostGIS query. For example \"cntryname='Finland'\"",
+          "name": "where",
+          "type": "string"
+        }
+      }
+    },
+    "MapFeature": {
+      "name": "MapFeature",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "Region specific presentation attributes",
+          "name": "attributes",
+          "type": "[Attributes]"
+        },
+        "number": {
+          "default": "-",
+          "doc": "The region number to be picked from the forecast.",
+          "name": "number",
+          "type": "int"
+        },
+        "value": {
+          "default": "-",
+          "doc": "The value of the database field to be mapped to a region number, typically the name of the region",
+          "name": "value",
+          "type": "string"
+        }
+      }
+    },
+    "MapStyles": {
+      "name": "MapStyles",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "Mapping from forecast value to presentation attributes",
+          "name": "attributes",
+          "type": "AttributeSelection"
+        },
+        "features": {
+          "default": "-",
+          "doc": "Optional mapping from field names to station numbers. If omitted, database field must be a region number",
+          "name": "features",
+          "type": "[MapFeature]"
+        },
+        "field": {
+          "default": "\"\"",
+          "doc": "The database field used to identify the region (region number or name).",
+          "name": "field",
+          "type": "string"
+        },
+        "parameter": {
+          "default": "\"\"",
+          "doc": "The forecast parameter name.",
+          "name": "parameter",
+          "type": "string"
+        }
+      }
+    },
+    "Observation": {
+      "name": "Observation",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "SVG rendering attributes for the generated text.",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "label": {
+          "default": "-",
+          "doc": "How to render the observed value.",
+          "name": "label",
+          "type": "Label"
+        },
+        "parameter": {
+          "default": "-",
+          "doc": "The parameter name of the observation.",
+          "name": "parameter",
+          "type": "string"
+        }
+      }
+    },
+    "Positions": {
+      "name": "Positions",
+      "settings": {
+        "ddx": {
+          "default": "0",
+          "doc": "Grid layout: X-coordinate adjustment for the next row in grid layout",
+          "name": "ddx",
+          "type": "uint"
+        },
+        "direction": {
+          "default": "-",
+          "doc": "Direction parameter. Specify a direction parameter or both \"u\" and \"v\" attributes",
+          "name": "direction",
+          "type": "string"
+        },
+        "directionoffset": {
+          "default": "0",
+          "doc": "Extra displacement in the direction of the specified parameter",
+          "name": "directionoffset",
+          "type": "int"
+        },
+        "dx": {
+          "default": "20",
+          "doc": "Grid layout: X-coordinate offset to the next number on the same row",
+          "name": "dx",
+          "type": "uint"
+        },
+        "dy": {
+          "default": "20",
+          "doc": "Grid layout: Y-coordinate offset to the next number on the next row",
+          "name": "dy",
+          "type": "uint"
+        },
+        "inside": {
+          "default": "-",
+          "doc": "Only coordinates inside this shape will generate output",
+          "name": "inside",
+          "type": "Map"
+        },
+        "intersect": {
+          "default": "-",
+          "doc": "Isobands in which the positions must be",
+          "name": "intersect",
+          "type": "[Intersection] or Intersection"
+        },
+        "keyword": {
+          "default": "-",
+          "doc": "Keyword layout: the database keyword",
+          "name": "keyword",
+          "type": "string"
+        },
+        "layout": {
+          "default": "grid",
+          "doc": "Layout type. If can have one of the following values:",
+          "name": "layout",
+          "type": "(string)"
+        },
+        "locations": {
+          "default": "-",
+          "doc": "LatLon layout: the user listed locations",
+          "name": "locations",
+          "type": "[Location]"
+        },
+        "mindistance": {
+          "default": "50",
+          "doc": "GraticuleFill layout: minimum distance between parallel and meridian symbols in pixels",
+          "name": "mindistance",
+          "type": "double"
+        },
+        "outside": {
+          "default": "-",
+          "doc": "Only coordinates outside this shape will generate output",
+          "name": "outside",
+          "type": "Map"
+        },
+        "rotate": {
+          "default": "0",
+          "doc": "Extra rotational displacement",
+          "name": "rotate",
+          "type": "int"
+        },
+        "size": {
+          "default": "10",
+          "doc": "Graticule/GraticuleFill layout: size of the graticule cell in degrees",
+          "name": "size",
+          "type": "uint"
+        },
+        "stations": {
+          "default": "-",
+          "doc": "Station layout: the user listed stations",
+          "name": "stations",
+          "type": "[Station]"
+        },
+        "step": {
+          "default": "1",
+          "doc": "Graticule layout: step size for the graticule in degrees",
+          "name": "step",
+          "type": "uint"
+        },
+        "u": {
+          "default": "-",
+          "doc": "U-component of the direction parameter",
+          "name": "u",
+          "type": "string"
+        },
+        "v": {
+          "default": "-",
+          "doc": "V-component of the direction parameter",
+          "name": "v",
+          "type": "string"
+        },
+        "x": {
+          "default": "5",
+          "doc": "Grid layout: X-coordinate of the first number",
+          "name": "x",
+          "type": "uint"
+        },
+        "xmargin": {
+          "default": "0",
+          "doc": "Extra margin for coordinate generation",
+          "name": "xmargin",
+          "type": "uint"
+        },
+        "y": {
+          "default": "5",
+          "doc": "Grid layout: Y-coordinate of the first number",
+          "name": "y",
+          "type": "uint"
+        },
+        "ymargin": {
+          "default": "0",
+          "doc": "Extra margin for coordinate generation",
+          "name": "ymargin",
+          "type": "uint"
+        }
+      }
+    },
+    "Projection": {
+      "name": "Projection",
+      "settings": {
+        "bbox": {
+          "default": "-",
+          "doc": "The bounding box as \"x1,y1,x2,y2\" in bboxcrs (or crs) coordinates. The axis order follows the EPSG definition of the CRS, for example latitude first for EPSG:4326.",
+          "name": "bbox",
+          "type": "(string)"
+        },
+        "bboxcrs": {
+          "default": "-",
+          "doc": "The projection description for defining the bounding box coordinates only. If not defined, the bounding box coordinates are expected to be in the same projection as the image.",
+          "name": "bboxcrs",
+          "type": "(string)"
+        },
+        "crs": {
+          "default": "-",
+          "doc": "The projection description as understood by GDAL, or \"data\" implying the projection of the selected producer.",
+          "name": "crs",
+          "type": "(string)"
+        },
+        "cx": {
+          "default": "-",
+          "doc": "Center coordinate of the bounding box.",
+          "name": "cx",
+          "type": "(double)"
+        },
+        "cy": {
+          "default": "-",
+          "doc": "Center coordinate of the bounding box.",
+          "name": "cy",
+          "type": "(double)"
+        },
+        "geoid": {
+          "default": "-",
+          "doc": "A geonames id whose coordinates are used as the center point, overriding cx and cy.",
+          "name": "geoid",
+          "type": "(int)"
+        },
+        "place": {
+          "default": "-",
+          "doc": "A location name whose coordinates are used as the center point, overriding cx and cy.",
+          "name": "place",
+          "type": "(string)"
+        },
+        "resolution": {
+          "default": "-",
+          "doc": "The resolution of the image in kilometers. A resolution of 2.5 means one pixel is approximately 2.5 kilometers in the projection used. The description is not valid if the projection is geographic (latlon) instead of geometric.",
+          "name": "resolution",
+          "type": "(double)"
+        },
+        "size": {
+          "default": "-",
+          "doc": "With crs=\"data\" only: a size multiplier for the data grid size used instead of xsize and ysize. The \"size\" request parameter overrides the value.",
+          "name": "size",
+          "type": "(double)"
+        },
+        "x1": {
+          "default": "-",
+          "doc": "Bottom left X-coordinate of the bounding box.",
+          "name": "x1",
+          "type": "(double)"
+        },
+        "x2": {
+          "default": "-",
+          "doc": "Top right X-coordinate of the bounding box.",
+          "name": "x2",
+          "type": "(double)"
+        },
+        "xsize": {
+          "default": "-",
+          "doc": "Width of the projection in pixels, 2-10000. The \"xsize\" request parameter overrides the value.",
+          "name": "xsize",
+          "type": "(int)"
+        },
+        "y1": {
+          "default": "-",
+          "doc": "Bottom left Y-coordinate of the bounding box.",
+          "name": "y1",
+          "type": "(double)"
+        },
+        "y2": {
+          "default": "-",
+          "doc": "Top right Y-coordinate of the bounding box.",
+          "name": "y2",
+          "type": "(double)"
+        },
+        "ysize": {
+          "default": "-",
+          "doc": "Height of the projection in pixels, 2-10000. The \"ysize\" request parameter overrides the value.",
+          "name": "ysize",
+          "type": "(int)"
+        }
+      }
+    },
+    "Sampling": {
+      "name": "Sampling",
+      "settings": {
+        "maxresolution": {
+          "default": "-",
+          "doc": "Sampling is applied only if the image resolution (km/pixel) is less than this",
+          "name": "maxresolution",
+          "type": "double"
+        },
+        "minresolution": {
+          "default": "-",
+          "doc": "Sampling is applied only if the image resolution (km/pixel) is at least this",
+          "name": "minresolution",
+          "type": "double"
+        },
+        "relativeresolution": {
+          "default": "-",
+          "doc": "Desired relative resolution with respect to the resolution of the image resolution.",
+          "name": "relativeresolution",
+          "type": "double"
+        },
+        "resolution": {
+          "default": "-",
+          "doc": "Desired resolution in kilometers per pixel",
+          "name": "resolution",
+          "type": "double"
+        }
+      }
+    },
+    "Smoother": {
+      "name": "Smoother",
+      "settings": {
+        "boundary": {
+          "default": "normalized",
+          "doc": "Trax smoother: edge handling — `normalized`, `replicate` or `reflect`.",
+          "name": "boundary",
+          "type": "string"
+        },
+        "degree": {
+          "default": "-",
+          "doc": "Savitzky-Golay: degree of the polynomial to fit to the data.",
+          "name": "degree",
+          "type": "int"
+        },
+        "method": {
+          "default": "-",
+          "doc": "Trax smoother: `box`, `median` or `morphology` (also `pyramid` for very large radii, `savitzky-golay` and `none`). Enables the Trax smoother path.",
+          "name": "method",
+          "type": "string"
+        },
+        "morphology": {
+          "default": "openclose",
+          "doc": "Morphology only: `open`, `close` or `openclose`.",
+          "name": "morphology",
+          "type": "string"
+        },
+        "passes": {
+          "default": "3",
+          "doc": "Trax smoother: number of repeats (box: passes>=3 approximates a Gaussian).",
+          "name": "passes",
+          "type": "int"
+        },
+        "preserve_missing": {
+          "default": "true",
+          "doc": "Trax smoother: keep input NaN cells missing instead of filling from neighbours.",
+          "name": "preserve_missing",
+          "type": "bool"
+        },
+        "radius": {
+          "default": "0",
+          "doc": "Trax smoother: window/element half-width in grid cells (2*radius+1 wide).",
+          "name": "radius",
+          "type": "int"
+        },
+        "size": {
+          "default": "-",
+          "doc": "Savitzky-Golay: implies 2*N+1 adjacent points are used in the weighted mean.",
+          "name": "size",
+          "type": "int"
+        }
+      }
+    },
+    "Station": {
+      "name": "Station",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "The SVG rendering attributes for the symbol",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "dx": {
+          "default": "-",
+          "doc": "Station specific positional adjustment for the symbol attached to the station.",
+          "name": "dx",
+          "type": "(int)"
+        },
+        "dy": {
+          "default": "-",
+          "doc": "Station specific positional adjustment for the symbol attached to the station.",
+          "name": "dy",
+          "type": "(int)"
+        },
+        "fmisid": {
+          "default": "-",
+          "doc": "fmisid of the station.",
+          "name": "fmisid",
+          "type": "(int)"
+        },
+        "geoid": {
+          "default": "-",
+          "doc": "geonames database identifier for the station",
+          "name": "geoid",
+          "type": "(int)"
+        },
+        "latitude": {
+          "default": "-",
+          "doc": "The latitude for the location of the wind rose. Default is to place the wind rose at the station coordinates.",
+          "name": "latitude",
+          "type": "(double)"
+        },
+        "longitude": {
+          "default": "-",
+          "doc": "The longitude for the location of the wind rose. Default is to place the wind rose at the station coordinates.",
+          "name": "longitude",
+          "type": "(double)"
+        },
+        "lpnn": {
+          "default": "-",
+          "doc": "LPNN-number of the station (Finland only)",
+          "name": "lpnn",
+          "type": "(int)"
+        },
+        "symbol": {
+          "default": "-",
+          "doc": "An optional symbol to be placed at the station.",
+          "name": "symbol",
+          "type": "(string)"
+        },
+        "title": {
+          "default": "-",
+          "doc": "The title for the wind rose.",
+          "name": "title",
+          "type": "Title"
+        },
+        "wmo": {
+          "default": "-",
+          "doc": "wmo-number of the station.",
+          "name": "wmo",
+          "type": "(int)"
+        }
+      }
+    },
+    "Text": {
+      "name": "Text",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "The extra SVG attributes for the translation",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "default": {
+          "default": "-",
+          "doc": "The default translation",
+          "name": "default",
+          "type": "(string)"
+        }
+      }
+    },
+    "WeatherObjectsLayer objects": {
+      "name": "WeatherObjectsLayer objects",
+      "settings": {
+        "css_class": {
+          "default": "e.g. \"jet-axis\"",
+          "doc": "CSS class of the objects. The defaults are jet-axis, trough-axis, convergence-line, deformation-line and vorticity-line.",
+          "name": "css_class",
+          "type": "(string)"
+        },
+        "css_file": {
+          "default": "-",
+          "doc": "An external CSS file to be included.",
+          "name": "css_file",
+          "type": "(string)"
+        },
+        "level": {
+          "default": "-",
+          "doc": "The level.",
+          "name": "level",
+          "type": "(int)"
+        },
+        "max_lines": {
+          "default": "500",
+          "doc": "Maximum number of lines.",
+          "name": "max_lines",
+          "type": "(int)"
+        },
+        "max_points": {
+          "default": "10000",
+          "doc": "Maximum number of points.",
+          "name": "max_points",
+          "type": "(int)"
+        },
+        "producer": {
+          "default": "the default model",
+          "doc": "The producer.",
+          "name": "producer",
+          "type": "(string)"
+        },
+        "smoothing_passes": {
+          "default": "library default",
+          "doc": "1-2-1 smoothing passes before the detection.",
+          "name": "smoothing_passes",
+          "type": "(int)"
+        },
+        "type": {
+          "default": "-",
+          "doc": "Required. `jet_axes`, `trough_axes`, `convergence_lines`, `deformation_lines` or `vorticity_lines`. Fronts are not supported.",
+          "name": "type",
+          "type": "string"
+        },
+        "u": {
+          "default": "\"WindUMS\"",
+          "doc": "The U-component parameter.",
+          "name": "u",
+          "type": "string"
+        },
+        "v": {
+          "default": "\"WindVMS\"",
+          "doc": "The V-component parameter.",
+          "name": "v",
+          "type": "string"
+        }
+      }
+    },
+    "WindRose": {
+      "name": "WindRose",
+      "settings": {
+        "attributes": {
+          "default": "-",
+          "doc": "The SVG attributes for the symbol.",
+          "name": "attributes",
+          "type": "Attributes"
+        },
+        "connector": {
+          "default": "-",
+          "doc": "How to connect the wind rose to the location of the station.",
+          "name": "connector",
+          "type": "(Connector)"
+        },
+        "limits": {
+          "default": "-",
+          "doc": "SVG styling based on the average wind speed in the sector.",
+          "name": "limits",
+          "type": "AttributeSelection"
+        },
+        "minpercentage": {
+          "default": "0",
+          "doc": "Required percentage of observations for a sector to be shown. This can be used to prevent very small sectors which are irrelevant.",
+          "name": "minpercentage",
+          "type": "int"
+        },
+        "parameter": {
+          "default": "-",
+          "doc": "The wind direction parameter name.",
+          "name": "parameter",
+          "type": "(string)"
+        },
+        "radius": {
+          "default": "20",
+          "doc": "The radius of the wind rose.",
+          "name": "radius",
+          "type": "int"
+        },
+        "sectors": {
+          "default": "8",
+          "doc": "The number of wind direction sectors in the wind rose",
+          "name": "sectors",
+          "type": "int"
+        },
+        "symbol": {
+          "default": "-",
+          "doc": "The symbol for the wind rose, usually either a circle or omitted.",
+          "name": "symbol",
           "type": "(string)"
         }
       }

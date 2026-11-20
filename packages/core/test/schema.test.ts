@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildSchema, referencePath, serializeSchema } from "../scripts/gen-schema.js";
 import layersJson from "../src/schema/layers.json" with { type: "json" };
 import { fromJson, type RObject } from "../src/resolve/rnode.js";
-import { checkLayerSettings, commonSettings, layerSchema, layerSettings, layerTypes, settingDoc } from "../src/schema/schema.js";
+import { checkLayerSettings, commonSettings, layerSchema, layerSettings, layerTypes, settingDoc, structAt, structSchema, typeForms } from "../src/schema/schema.js";
 import type { JsonValue } from "../src/types.js";
 
 const layer = (v: object): RObject => fromJson(v as JsonValue, { file: "/p.json", path: [] }) as RObject;
@@ -40,6 +40,111 @@ describe("generator", () => {
     expect(Object.keys(f)).toEqual(["alpha", "beta", "gamma"]);
     expect(s.layers.isolabel.settings.epsilon).toEqual({ name: "epsilon", type: "string", default: "a, b", doc: "Written as code." });
     expect(Object.keys(s.layers.isolabel.settings)).toEqual(["delta", "epsilon"]);
+  });
+});
+
+describe("generator: structures", () => {
+  it("reads the Structure definitions section, its titled tables and the sub-tables of layer sections", () => {
+    const md = [
+      "<tr><td>loc</td><td>LocLayer</td></tr>",
+      "#### LocLayer",
+      "<pre><b>LocLayer</b></pre>",
+      "| keyword | string | - | Own setting. |",
+      "<pre><b>Allowed priority values</b></pre>",
+      "| symbol_x | string | - | Still the layer's. |",
+      "<pre><b>LabelConfig — common settings</b></pre>",
+      "| algorithm | string | none | Sub-table setting. |",
+      "<pre><b>LocLayer</b></pre>",
+      "| symbol_y | string | - | Back to the layer. |",
+      "### Structure definitions",
+      "#### Smoother structure",
+      "<pre><b>Smoother</b></pre>",
+      "| size | int | - | Points. |",
+      "#### Isofilter structure",
+      "| type | string | none | Type. |",
+      "<pre><b>Isofilter validate</b></pre>",
+      "| tries | int | 4 | Tries. |",
+      "### Sampling structure",
+      "| resolution | double | - | km. |",
+      "### Introduction",
+      "| after | int | - | Not a structure. |",
+    ].join("\n");
+    const s = buildSchema(md);
+    expect(Object.keys(s.layers.loc.settings)).toEqual(["keyword", "symbol_x", "symbol_y"]);
+    expect(Object.keys(s.types).sort()).toEqual(["Isofilter", "Isofilter validate", "LabelConfig", "Sampling", "Smoother"]);
+    expect(Object.keys(s.types.LabelConfig.settings)).toEqual(["algorithm"]);
+    expect(Object.keys(s.types["Isofilter validate"].settings)).toEqual(["tries"]);
+  });
+});
+
+describe("structures", () => {
+  it("resolves type strings to their object and array forms", () => {
+    expect(typeForms("Smoother")).toEqual({ object: "Smoother" });
+    expect(typeForms("_Isofilter_")).toEqual({ object: "Isofilter" });
+    expect(typeForms("[Isoband]")).toEqual({ array: "Isoband" });
+    expect(typeForms("[Intersect]_ or _Intersect")).toEqual({ object: "Intersection", array: "Intersection" });
+    expect(typeForms("[LabelConfig](#labelconfig-settings)")).toEqual({ object: "LabelConfig" });
+    expect(typeForms("(string)")).toEqual({});
+    expect(typeForms(undefined)).toEqual({});
+  });
+
+  it("finds the structure at a path below a layer", () => {
+    expect(structAt("isoband", ["smoother"])?.name).toBe("Smoother");
+    expect(structAt("isoband", ["filter", "validate"])?.name).toBe("Isofilter validate");
+    expect(structAt("isoband", ["filter", "bezier"])?.name).toBe("Isofilter bezier");
+    expect(structAt("isoband", ["isobands", 3])?.name).toBe("Isoband");
+    expect(structAt("isoband", ["isobands", 3, "label"])?.name).toBe("Text");
+    expect(structAt("isoband", ["intersect", 0, "smoother"])?.name).toBe("Smoother");
+    expect(structAt("location", ["label", "simulated_annealing"])?.name).toBe("LabelConfig simulated_annealing");
+    expect(structAt("weather_objects", ["objects", 0])?.name).toBe("WeatherObjectsLayer objects");
+    expect(structAt("isoband", ["attributes"])).toBeUndefined();
+    expect(structAt("isoband", ["nonsense"])).toBeUndefined();
+    expect(structAt("isoband", [])).toBeUndefined();
+  });
+
+  it("adds the members the readers accept beyond the tables", () => {
+    expect(structSchema("AttributeSelection")?.settings.qid).toBeDefined();
+    expect(structSchema("Positions")?.settings.margin).toBeDefined();
+    expect(structSchema("Intersect")?.name).toBe("Intersection");
+  });
+});
+
+describe("nested checks", () => {
+  const codes = (v: object) => checkLayerSettings(layer(v)).map((i) => [i.severity, i.code, (i.path ?? []).join(".")]);
+
+  it("unknown members of strict structures are errors, of ignoring ones warnings", () => {
+    expect(codes({ layer_type: "isoband", smoother: { method: "box", radius: 2, sigma: 3 } })).toEqual([["error", "schema-unknown-setting", "smoother.sigma"]]);
+    expect(codes({ layer_type: "isoband", filter: { type: "gaussian", radius: 10, iteration: 2 } })).toEqual([["warning", "schema-unknown-setting", "filter.iteration"]]);
+    expect(codes({ layer_type: "isoband", isobands: [{ lolimit: 0, hilimit: 1, qid: "a" }, { lolimt: 1 }] })).toEqual([["error", "schema-unknown-setting", "isobands.1.lolimt"]]);
+  });
+
+  it("allowed values and ranges follow the readers", () => {
+    expect(codes({ layer_type: "isoband", smoother: { method: "gauss" } })).toEqual([["error", "schema-value", "smoother.method"]]);
+    expect(codes({ layer_type: "isoband", smoother: { method: "pyramid" } })).toEqual([["error", "schema-value", "smoother.method"]]);
+    expect(codes({ layer_type: "isoband", smoother: { method: "savgol", boundary: "mirror", morphology: "opening" } })).toEqual([]);
+    expect(codes({ layer_type: "isoband", smoother: { method: "median", radius: 51, passes: 11 } })).toEqual([
+      ["error", "schema-value", "smoother.radius"],
+      ["error", "schema-value", "smoother.passes"],
+    ]);
+    expect(codes({ layer_type: "isoline", filter: { type: "taubin", radius: 101 } })).toEqual([["error", "schema-value", "filter.radius"]]);
+    expect(codes({ layer_type: "isoline", filter: { type: "spline" } })).toEqual([["error", "schema-value", "filter.type"]]);
+    expect(codes({ layer_type: "isoband", subdivide: 12 })).toEqual([["warning", "schema-value", "subdivide"]]);
+  });
+
+  it("bezier and validate take a number or boolean, or an object", () => {
+    expect(codes({ layer_type: "isoband", filter: { bezier: 1 } })).toEqual([["error", "schema-value", "filter.bezier"]]);
+    expect(codes({ layer_type: "isoband", filter: { bezier: 5, validate: false } })).toEqual([]);
+    expect(codes({ layer_type: "isoband", filter: { bezier: { accuracy: 150, maxdepth: 30 }, validate: { tries: 0, debug: true } } })).toEqual([
+      ["error", "schema-value", "filter.bezier.accuracy"],
+      ["warning", "schema-value", "filter.bezier.maxdepth"],
+      ["error", "schema-value", "filter.validate.tries"],
+    ]);
+  });
+
+  it("Text takes translations by language; deprecated members warn", () => {
+    expect(codes({ layer_type: "isoband", isobands: [{ lolimit: 0, label: { fi: "a", en: "b", default: "c" } }] })).toEqual([]);
+    expect(codes({ layer_type: "isoband", isobands: [{ lolimit: 0, label: { fi: 3 } }] })).toEqual([["error", "schema-type", "isobands.0.label.fi"]]);
+    expect(codes({ layer_type: "number", label: { format: "%.1f" } })).toEqual([["warning", "schema-value", "label.format"]]);
   });
 });
 
@@ -99,7 +204,7 @@ describe("layer schema", () => {
       ["schema-type", ["multiplier"]],
       ["schema-type", ["precision"]],
     ]);
-    expect(checkLayerSettings(layer({ layer_type: "isoband", multiplier: 2, projection: { a: 1 } }))).toEqual([]);
+    expect(checkLayerSettings(layer({ layer_type: "isoband", multiplier: 2, projection: { crs: "EPSG:4326", xsize: 400 } }))).toEqual([]);
   });
 });
 

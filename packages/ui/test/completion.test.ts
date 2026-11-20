@@ -41,6 +41,31 @@ describe("member completion for isoband", () => {
   });
 });
 
+describe("member completion inside structures", () => {
+  const labels = (t: string) => completeMembers(strip(t), at(t))?.options.map((o) => o.label);
+
+  it("offers the members of the structure a setting holds", () => {
+    expect(labels('{"layer_type":"isoband","smoother":{"m|"}}')).toEqual(expect.arrayContaining(["method", "radius", "passes", "size", "degree"]));
+    expect(labels('{"layer_type":"isoline","filter":{"type":"taubin","validate":{"t|"}}}')).toEqual(["bisect", "debug", "enabled", "tries"]);
+    expect(labels('{"layer_type":"isoband","isobands":[{"lolimit":0},{"h|"}]}')).toContain("hilimit");
+    expect(labels('{"smoother":{"r|"},"layer_type":"isoband"}')).toContain("radius");
+  });
+
+  it("finds the layer through views and arrays, and stops at free-form objects", () => {
+    expect(labels('{"views":[{"layers":[{"layer_type":"isoband","filter":{"|"}}]}]}')).toContain("bezier");
+    expect(labels('{"layer_type":"isoband","attributes":{"f|"}}')).toBeUndefined();
+    expect(labels('{"views":[{"q|"}]}')).toBeUndefined();
+  });
+
+  it("documents members of structures in the hover", () => {
+    const t = '{"layer_type":"isoband","smoother":{"method":"box"}}';
+    const d = docAt(t, t.indexOf("method") + 1)!;
+    expect(d.doc.name).toBe("method");
+    expect(docText(d.doc)).toContain("box");
+    expect(docAt(t, t.indexOf("smoother") + 1)!.doc.name).toBe("smoother");
+  });
+});
+
 describe("doc tooltip", () => {
   it("documents a member name of a layer, and nothing else", () => {
     const text = '{"layer_type":"isoband","parameter":"Temperature","foo":1}';
@@ -97,5 +122,14 @@ describe("spotAt", () => {
     const s = spotAt(strip(t), at(t))!;
     expect(s.role).toBe("value");
     expect(s.key).toBe("a");
+  });
+
+  it("gives the path from the nearest layer", () => {
+    const t = '{"layer_type":"isoband","isobands":[{},{"label":{"f|"}}]}';
+    const s = spotAt(strip(t), at(t))!;
+    expect(s.layerType).toBe("isoband");
+    expect(s.path).toEqual(["isobands", 1, "label"]);
+    const u = '{"layer_type":"isoband","p|"}';
+    expect(spotAt(strip(u), at(u))!.path).toEqual([]);
   });
 });

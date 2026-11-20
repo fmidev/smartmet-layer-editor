@@ -44,7 +44,8 @@ export type IssueCode =
   | "css-duplicate-class"
   // the plugin reference (layer schema)
   | "schema-unknown-setting"
-  | "schema-type";
+  | "schema-type"
+  | "schema-value";
 
 /**
  * A problem found in the configuration. `file` and `path` locate it in a file's JSON tree;
