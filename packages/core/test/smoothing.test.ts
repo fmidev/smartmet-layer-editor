@@ -17,10 +17,19 @@ describe("checkSmoothing: grid smoother", () => {
     expect(rules({ layer_type: "isoband", smoother: { size: 2, degree: 2 } })).toEqual([]);
   });
 
-  it("savitzky-golay as a method never smooths through the plugin", () => {
-    const r = checkSmoothing(layer({ layer_type: "isoline", smoother: { method: "savgol", radius: 2 } }));
-    expect(r.map((i) => i.code)).toEqual(["smoothing-no-effect"]);
-    expect(r[0].message).toContain("size and degree");
+  it("savitzky-golay as a method needs radius and degree, and uses neither passes nor size", () => {
+    expect(rules({ layer_type: "isoline", smoother: { method: "savgol", radius: 2 } })).toEqual([["warning", "smoothing-no-effect", "smoother.method"]]);
+    expect(rules({ layer_type: "isoline", smoother: { method: "savitzky-golay", radius: 2, degree: 2 } })).toEqual([["info", "smoothing-no-effect", "smoother.method"]]);
+    expect(rules({ layer_type: "isoline", smoother: { method: "savitzky-golay", radius: 8, degree: 2, size: 2, passes: 3 } })).toEqual([
+      ["info", "smoothing-no-effect", "smoother.method"],
+      ["warning", "smoothing-no-effect", "smoother.size"],
+      ["warning", "smoothing-no-effect", "smoother.passes"],
+      ["warning", "smoothing-no-effect", "smoother.radius"],
+    ]);
+    expect(rules({ layer_type: "isoline", smoother: { method: "savitzky-golay", radius: 2, degree: 2 } }, "grid")).toEqual([
+      ["info", "smoothing-no-effect", "smoother.method"],
+      ["warning", "smoothing-grid", "smoother.method"],
+    ]);
   });
 
   it("members of the other path are flagged, sizes out of the clamp range too", () => {

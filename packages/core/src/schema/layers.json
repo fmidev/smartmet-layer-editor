@@ -4232,7 +4232,7 @@
         },
         "degree": {
           "default": "-",
-          "doc": "Savitzky-Golay: degree of the polynomial to fit to the data.",
+          "doc": "Savitzky-Golay: degree of the polynomial to fit to the data, 1-5. Used both with `size` and with method `savitzky-golay`.",
           "name": "degree",
           "type": "int"
         },
@@ -4262,7 +4262,7 @@
         },
         "radius": {
           "default": "0",
-          "doc": "Trax smoother: window/element half-width in grid cells (2*radius+1 wide).",
+          "doc": "Trax smoother: window/element half-width in grid cells (2*radius+1 wide). For `savitzky-golay` 1-6, like `size`.",
           "name": "radius",
           "type": "int"
         },

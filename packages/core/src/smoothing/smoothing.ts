@@ -10,8 +10,11 @@
 // - contour/Engine.cpp smooth_grid: the trax smoother (`method`) is used only when it is active
 //   (trax/SmoothOptions.h active(): box, median and morphology need radius > 0 and passes > 0);
 //   otherwise `size` / `degree` run a Savitzky-Golay filter (size clamped to 1..6, degree to 1..5).
-// - Smoother.cpp never passes `degree` to the trax options, so `method: "savitzky-golay"` is never
-//   active through the plugin: `size` / `degree` are the way to get Savitzky-Golay.
+// - `method: "savitzky-golay"` is active with radius > 0 and degree > 0 (radius is the window
+//   half-width, like size). WMS plugin versions before the fix of Smoother.cpp did not pass `degree`
+//   to the trax options and never smoothed with it; `size` / `degree` work in every version.
+// - GridQueryTools.cpp add_trax_smoother_attributes sends only box, median and morphology to the
+//   grid engine, and grid-content ignores size / degree: no Savitzky-Golay for grid engine data.
 // - IsolineFilter.cpp: a type without a radius, a radius without a type, or zero iterations filter
 //   nothing; lambda and mu are used only by taubin, which requires 0 < lambda < 1 and mu < -lambda.
 // - Sampling.cpp getResolution: nothing without resolution or relativeresolution; resolution wins over
@@ -89,28 +92,40 @@ export function checkSmoothing(layer: RNode, ctx: SmoothingContext = {}): Issue[
     const size = e.get("size");
     const degree = e.get("degree");
     const legacy = size !== undefined || degree !== undefined;
-    const active = method !== undefined && RADIUS_METHODS.has(method) && radius > 0 && passes > 0;
-    if (method !== undefined && SAVITZKY_GOLAY.has(method))
-      add("warning", { code: "smoothing-no-effect" }, `method "${method}" never smooths through the WMS plugin (it does not pass degree to the smoother); use size and degree for Savitzky-Golay${legacy ? ", which run here instead" : ""}`, e.get("method")!);
+    const sg = method !== undefined && SAVITZKY_GOLAY.has(method);
+    const d0 = num(degree) ?? 0;
+    const active = method !== undefined && ((RADIUS_METHODS.has(method) && radius > 0 && passes > 0) || (sg && radius > 0 && d0 > 0));
+    if (sg && !active)
+      add("warning", { code: "smoothing-no-effect" }, `method "${method}" needs a radius (the window half-width, 1..6) and a degree (1..5)${size !== undefined ? "; size and degree run instead" : ""}`, e.get("method")!);
+    else if (sg)
+      add("info", { code: "smoothing-no-effect" }, `method "${method}" smooths only with WMS plugin versions that pass degree to the smoother; size and degree work in every version`, e.get("method")!);
     else if (method !== undefined && RADIUS_METHODS.has(method) && !active)
       add("warning", { code: "smoothing-no-effect" }, `method "${method}" does nothing with ${radius <= 0 ? "radius 0 (the default); give a radius in grid cells" : "passes 0"}${legacy ? "; size and degree run instead" : ""}`, e.get(radius <= 0 ? "method" : "passes")!);
-    if (active && legacy)
-      add("warning", { code: "smoothing-no-effect" }, `size and degree are ignored: method "${method}" takes precedence`, (size ?? degree)!);
+    if (active && size !== undefined)
+      add("warning", { code: "smoothing-no-effect" }, `size is ignored: method "${method}" takes precedence`, size);
+    else if (active && !sg && degree !== undefined)
+      add("warning", { code: "smoothing-no-effect" }, `degree is ignored: method "${method}" takes precedence`, degree);
     const m = e.get("morphology");
     if (m !== undefined && method !== "morphology" && method !== "morphological")
       add("warning", { code: "smoothing-no-effect" }, "morphology is used only with method \"morphology\"", m);
+    if (sg)
+      for (const k of ["passes", "boundary", "preserve_missing"]) {
+        const n = e.get(k);
+        if (n !== undefined) add("warning", { code: "smoothing-no-effect" }, `${k} is not used by Savitzky-Golay`, n);
+      }
     if (method === undefined)
       for (const k of ["radius", "passes", "boundary", "preserve_missing"]) {
         const n = e.get(k);
         if (n !== undefined) add("warning", { code: "smoothing-no-effect" }, `${k} is used only with a method; size and degree ignore it`, n);
       }
     const s = num(size);
+    if (sg && active && (radius < 1 || radius > 6)) add("warning", { code: "smoothing-no-effect" }, `radius ${radius} is clamped to 1..6 for Savitzky-Golay`, e.get("radius")!);
     if (s !== undefined && !active && (s < 1 || s > 6)) add("warning", { code: "smoothing-no-effect" }, `size ${s} is clamped to 1..6 (the window half-width)`, size!);
     const d = num(degree);
-    if (d !== undefined && !active && (d < 1 || d > 5)) add("warning", { code: "smoothing-no-effect" }, `degree ${d} is clamped to 1..5`, degree!);
+    if (d !== undefined && (!active || sg) && (d < 1 || d > 5)) add("warning", { code: "smoothing-no-effect" }, `degree ${d} is clamped to 1..5`, degree!);
     if (ctx.source === "grid") {
-      if (legacy && !active) add("warning", { code: "smoothing-grid" }, "Savitzky-Golay (size, degree) is not applied to grid engine data", (size ?? degree)!);
-      if (active) add("info", { code: "smoothing-grid" }, "with grid engine data the grid engine applies this smoother only to function and metric level parameters; other parameters are contoured unsmoothed", e.get("method")!);
+      if (sg || (legacy && !active)) add("warning", { code: "smoothing-grid" }, "Savitzky-Golay is not applied to grid engine data", (sg ? e.get("method") : size ?? degree)!);
+      else if (active) add("info", { code: "smoothing-grid" }, "with grid engine data the grid engine applies this smoother only to function and metric level parameters; other parameters are contoured unsmoothed", e.get("method")!);
     }
   }
 
