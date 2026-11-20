@@ -15,6 +15,8 @@
 //   to the trax options and never smoothed with it; `size` / `degree` work in every version.
 // - GridQueryTools.cpp add_trax_smoother_attributes sends only box, median and morphology to the
 //   grid engine, and grid-content ignores size / degree: no Savitzky-Golay for grid engine data.
+// - Grid engine data: sampling and subdivide_min_cell_pixels are not applied, and subdivide only
+//   for function and metric level parameters (GridQueryTools.cpp, grid-files Message*.cpp).
 // - IsolineFilter.cpp: a type without a radius, a radius without a type, or zero iterations filter
 //   nothing; lambda and mu are used only by taubin, which requires 0 < lambda < 1 and mu < -lambda.
 // - Sampling.cpp getResolution: nothing without resolution or relativeresolution; resolution wins over
@@ -130,6 +132,8 @@ export function checkSmoothing(layer: RNode, ctx: SmoothingContext = {}): Issue[
   }
 
   const sampling = layer.entries.get("sampling");
+  if (sampling !== undefined && ctx.source === "grid")
+    add("warning", { code: "smoothing-grid" }, "sampling is not applied to grid engine data", sampling);
   if (isObj(sampling)) {
     const e = sampling.entries;
     if (e.get("resolution") === undefined && e.get("relativeresolution") === undefined)
@@ -144,6 +148,14 @@ export function checkSmoothing(layer: RNode, ctx: SmoothingContext = {}): Issue[
 
   const sub = layer.entries.get("subdivide");
   if (num(sub) === 1) add("info", { code: "smoothing-no-effect" }, "subdivide 1 does nothing; use 2..10 or 0", sub!);
+  if (ctx.source === "grid") {
+    // grid-files Message.cpp / MessageProcessing.cpp contour ordinary parameters with subdivide 0;
+    // only grid-content's function and metric level path passes contour.subdivide on
+    if ((num(sub) ?? 0) > 1)
+      add("info", { code: "smoothing-grid" }, "with grid engine data subdivide applies only to function and metric level parameters", sub!);
+    const minpx = layer.entries.get("subdivide_min_cell_pixels");
+    if (minpx !== undefined) add("info", { code: "smoothing-grid" }, "subdivide_min_cell_pixels is not applied to grid engine data", minpx);
+  }
 
   const filter = layer.entries.get("filter");
   if (isObj(filter)) {

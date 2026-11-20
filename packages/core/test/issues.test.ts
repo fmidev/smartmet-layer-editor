@@ -56,6 +56,7 @@ describe("IssueCode", () => {
     "schema-value": true,
     "smoothing-no-effect": true,
     "smoothing-grid": true,
+    "grid-unsupported": true,
   };
 
   it("lists exactly the codes the sources report", () => {

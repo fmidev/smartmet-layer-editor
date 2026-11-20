@@ -54,6 +54,15 @@ describe("checkSmoothing: sampling, subdivision and the contour filter", () => {
     expect(rules({ layer_type: "isoband", sampling: { resolution: 1, minresolution: 5, maxresolution: 5 } })).toEqual([["warning", "smoothing-no-effect", "sampling.minresolution"]]);
   });
 
+  it("grid engine data: no sampling, subdivision only for function and metric level parameters", () => {
+    expect(rules({ layer_type: "isoband", sampling: { resolution: 1 } }, "grid")).toEqual([["warning", "smoothing-grid", "sampling"]]);
+    expect(rules({ layer_type: "isoband", subdivide: 4, subdivide_min_cell_pixels: 3 }, "grid")).toEqual([
+      ["info", "smoothing-grid", "subdivide"],
+      ["info", "smoothing-grid", "subdivide_min_cell_pixels"],
+    ]);
+    expect(rules({ layer_type: "isoband", subdivide: 4, sampling: { resolution: 1 } }, "querydata")).toEqual([]);
+  });
+
   it("subdivide 1 does nothing", () => {
     expect(rules({ layer_type: "isoband", subdivide: 1 })).toEqual([["info", "smoothing-no-effect", "subdivide"]]);
     expect(rules({ layer_type: "isoband", subdivide: 4 })).toEqual([]);

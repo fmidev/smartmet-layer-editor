@@ -6,6 +6,7 @@ import { resolveProduct } from "../resolve/product.js";
 import { toJson, type RNode, type RObject } from "../resolve/rnode.js";
 import { checkLayerSettings } from "../schema/schema.js";
 import { checkSmoothing } from "../smoothing/smoothing.js";
+import { checkGridSupport } from "./grid-support.js";
 import { checkScale, readScale } from "../scale/scale.js";
 import { rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { compareBytes } from "../util/compare.js";
@@ -129,6 +130,7 @@ function checkLayer(ctx: Ctx, layer: RObject, source?: string): void {
   checkSvg(ctx, layer);
   issues.push(...checkLayerSettings(layer));
   issues.push(...checkSmoothing(layer, source !== undefined ? { source } : {}));
+  issues.push(...checkGridSupport(layer, source));
 }
 
 /** Plugin::getStyle: an empty customer or css means no style sheet; a missing file throws. */

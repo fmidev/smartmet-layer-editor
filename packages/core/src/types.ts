@@ -48,7 +48,9 @@ export type IssueCode =
   | "schema-value"
   // smoothing settings that do not do what they seem to (smoothing/smoothing.ts)
   | "smoothing-no-effect"
-  | "smoothing-grid";
+  | "smoothing-grid"
+  // settings the WMS plugin ignores with grid engine data (validate/grid-support.ts)
+  | "grid-unsupported";
 
 /**
  * A problem found in the configuration. `file` and `path` locate it in a file's JSON tree;
