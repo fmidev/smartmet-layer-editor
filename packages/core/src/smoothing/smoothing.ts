@@ -15,8 +15,8 @@
 //   to the trax options and never smoothed with it; `size` / `degree` work in every version.
 // - GridQueryTools.cpp add_trax_smoother_attributes sends only box, median and morphology to the
 //   grid engine, and grid-content ignores size / degree: no Savitzky-Golay for grid engine data.
-// - Grid engine data: sampling and subdivide_min_cell_pixels are not applied, and subdivide only
-//   for function and metric level parameters (GridQueryTools.cpp, grid-files Message*.cpp).
+// - Grid engine data: sampling and subdivide_min_cell_pixels are not applied. The Trax smoother and
+//   subdivide are applied to all parameters with grid-files 26.11.20 or later.
 // - IsolineFilter.cpp: a type without a radius, a radius without a type, or zero iterations filter
 //   nothing; lambda and mu are used only by taubin, which requires 0 < lambda < 1 and mu < -lambda.
 // - Sampling.cpp getResolution: nothing without resolution or relativeresolution; resolution wins over
@@ -127,7 +127,6 @@ export function checkSmoothing(layer: RNode, ctx: SmoothingContext = {}): Issue[
     if (d !== undefined && (!active || sg) && (d < 1 || d > 5)) add("warning", { code: "smoothing-no-effect" }, `degree ${d} is clamped to 1..5`, degree!);
     if (ctx.source === "grid") {
       if (sg || (legacy && !active)) add("warning", { code: "smoothing-grid" }, "Savitzky-Golay is not applied to grid engine data", (sg ? e.get("method") : size ?? degree)!);
-      else if (active) add("info", { code: "smoothing-grid" }, "with grid engine data the grid engine applies this smoother only to function and metric level parameters; other parameters are contoured unsmoothed", e.get("method")!);
     }
   }
 
@@ -149,10 +148,6 @@ export function checkSmoothing(layer: RNode, ctx: SmoothingContext = {}): Issue[
   const sub = layer.entries.get("subdivide");
   if (num(sub) === 1) add("info", { code: "smoothing-no-effect" }, "subdivide 1 does nothing; use 2..10 or 0", sub!);
   if (ctx.source === "grid") {
-    // grid-files Message.cpp / MessageProcessing.cpp contour ordinary parameters with subdivide 0;
-    // only grid-content's function and metric level path passes contour.subdivide on
-    if ((num(sub) ?? 0) > 1)
-      add("info", { code: "smoothing-grid" }, "with grid engine data subdivide applies only to function and metric level parameters", sub!);
     const minpx = layer.entries.get("subdivide_min_cell_pixels");
     if (minpx !== undefined) add("info", { code: "smoothing-grid" }, "subdivide_min_cell_pixels is not applied to grid engine data", minpx);
   }

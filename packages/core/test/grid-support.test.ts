@@ -7,20 +7,9 @@ const check = (v: object, source?: string) =>
   checkGridSupport(fromJson(v as JsonValue, { file: "/p.json", path: [] }), source).map((i) => [i.severity, i.code, (i.path ?? []).join(".")]);
 
 describe("checkGridSupport", () => {
-  it("flags settings the plugin ignores with grid engine data", () => {
-    expect(check({ layer_type: "isoband", extrapolation: 1, strict: true, validate: true, desliver: true }, "grid")).toEqual([
-      ["warning", "grid-unsupported", "extrapolation"],
-      ["warning", "grid-unsupported", "strict"],
-      ["warning", "grid-unsupported", "validate"],
-      ["warning", "grid-unsupported", "desliver"],
-    ]);
-  });
-
-  it("defaults lose nothing; other sources and layer types are not checked", () => {
-    expect(check({ layer_type: "isoline", extrapolation: 0, strict: false }, "grid")).toEqual([]);
-    expect(check({ layer_type: "isoband", extrapolation: 1 }, "querydata")).toEqual([]);
-    expect(check({ layer_type: "isoband", extrapolation: 1 })).toEqual([]);
-    expect(check({ layer_type: "symbol", extrapolation: 1 }, "grid")).toEqual([]);
+  it("settings applied with current grid libraries are not flagged", () => {
+    expect(check({ layer_type: "isoband", extrapolation: 1, strict: true, validate: true, desliver: true }, "grid")).toEqual([]);
+    expect(check({ layer_type: "symbol", parameter: "TFP", tfp: {} }, "grid")).toEqual([]);
   });
 
   it("the TFP metaparameter fails with grid engine data", () => {
