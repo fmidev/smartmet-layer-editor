@@ -343,11 +343,33 @@ A panel on a gridding file and on "Add parameter...":
    settings (e.g. `terrain`), makes it the `default` and adds a second, named variant with
    the change. Production output is unchanged until someone edits `default`. On a file with
    variants it adds one more; the advisor can fill the override.
-3. **Compare:** the preview shows the product twice, with the layer producers replaced by
-   `obs_europe@<a>` and `obs_europe@<b>` in the preview request only; the product file is not
-   edited. (To check: the request mechanism, a Dali producer override or a temporary product
-   copy.) Both share one observation read. A difference view (a − b as an isoband layer) is a
-   later option.
+3. **Compare with a Dali comparison product.** Dali draws several views into one image, each
+   view with its own layers, so a comparison needs no new preview machinery and no server
+   change:
+   - Slayer generates a temporary Dali product: one view per compared variant, side by side
+     (`attributes.transform` translates each view, product `width` is the sum), each view a
+     copy of the layers of the product being edited, fully resolved, with every producer of
+     the gridding file replaced by `obs_europe@<variant>`. A title tag over each view names
+     the variant. All views share the product's projection, so the panels line up.
+   - The source product may be WMS or Dali. For a multi-view Dali product, the comparison
+     uses the view the user is looking at.
+   - The file is written like the existing root-check probe (`rootcheck.ts`): into
+     `dali/customers/<customer>/products/` under a probe file name (`isProbeFilename`), so the
+     tree, the index, the file watcher and git status never show it, and it is deleted when
+     the comparison closes (and at startup, if left behind). The preview requests it as an
+     ordinary Dali product at the chosen time. Any server that reads the checkout can draw
+     it: the managed one or the user's own.
+   - Saving the gridding file or the product regenerates the comparison, so editing a variant
+     redraws its panel on the next request. The variants share one observation read, and an
+     unchanged variant comes from the cache.
+   - Optional third panel: the difference a − b, as soon as the plugin can contour a
+     difference of two producers. Until then, aligned panels are the comparison.
+   - The same mechanism compares any two versions of a layer setting, not only gridding
+     variants: for example two smoother settings (see the note on smoothing in §3). This
+     makes it a general Slayer feature, "Compare...", with gridding as the first use.
+   - Limits: at most 4 panels; a product whose layers depend on WMS-only features (styles,
+     variants, legend layers) is compared after its WMS style/variant has been resolved,
+     which `core` already does for the preview's `cnf` stages.
 4. **Adopt:** sets `default` to the chosen variant. Unused variants may stay in the file; the
    lint marks variants that no product uses as info, not as an error.
 5. Cost hint: the preview status shows the gridding time the server reports (cache stats),
@@ -366,6 +388,14 @@ A panel on a gridding file and on "Add parameter...":
    fails visibly in the preview); a listing of areas in capabilities or a small endpoint
    would allow completion.
 
+### Note on smoothing
+
+Gridded fields are smooth already, so the grid `smoother` is rarely useful for them (the
+`gridded-smoother` lint). Cell subdivision (`subdivide`) and the contour filter (`filter`)
+still matter when the grid cells are large on screen. Slayer support for all three stages
+(nested schemas for `Smoother`, `Isofilter` and `Sampling`, value checks, a smoothing panel)
+is a separate piece of work that the comparison product above serves as well.
+
 ### Phase E — server gaps that limit the advice (separate tickets)
 
 - gis/WMS: u/v wind gridding with direction and speed derived; a precipitation method
@@ -382,7 +412,7 @@ A panel on a gridding file and on "Add parameter...":
 | A schema + knowledge + validation | — (can start in parallel) | 1–2 days |
 | B files in the checkout, variant references, product lint, templates | A | 2–3 days |
 | C advisor | A | 1–2 days |
-| D preview comparison, managed preview | WMS change, B | 1–2 days |
+| D Dali comparison product, managed preview | WMS change, B | 2 days |
 | E server gaps | — | separate tickets |
 
 ## 5. Open questions
