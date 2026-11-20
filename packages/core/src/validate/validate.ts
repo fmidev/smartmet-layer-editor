@@ -7,6 +7,7 @@ import { toJson, type RNode, type RObject } from "../resolve/rnode.js";
 import { checkLayerSettings } from "../schema/schema.js";
 import { checkSmoothing } from "../smoothing/smoothing.js";
 import { checkGridSupport } from "./grid-support.js";
+import { checkGriddedLayer, listGriddedProducers, type GriddedProducer } from "../gridding/gridding.js";
 import { checkScale, readScale } from "../scale/scale.js";
 import { rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { compareBytes } from "../util/compare.js";
@@ -57,7 +58,11 @@ export function validateProduct(co: Checkout, p: ProductRef): Issue[] {
       if (views?.kind === "array")
         for (const v of views.items) if (isObj(v)) checkIriAttributes(ctx, v.entries.get("attributes"));
     }
-    for (const { layer, source } of productLayers(root)) checkLayer(ctx, layer, source);
+    for (const { layer, source, producer } of productLayers(root)) {
+      checkLayer(ctx, layer, source);
+      ctx.gridded ??= listGriddedProducers(co);
+      issues.push(...checkGriddedLayer(layer, producer, ctx.gridded));
+    }
     if (p.root === "wms") checkStyles(ctx, root);
     checkIdReferences(ctx, root);
   }
@@ -74,6 +79,8 @@ interface Ctx {
   svg: Map<string, "ok" | "missing" | "rejected">;
   /** ids defined in the product (see definedIds) */
   ids: Set<string>;
+  /** the gridded producers of the checkout, read when the first layer is checked */
+  gridded?: Map<string, GriddedProducer>;
   /** names of `defs.symbols` / `defs.patterns`: State::getSymbol / getPattern use them first */
   defSymbols: Set<string>;
   defPatterns: Set<string>;
@@ -92,27 +99,37 @@ const at = issueAt;
 const str = (n: RNode | undefined): string | undefined =>
   n?.kind === "scalar" && typeof n.value === "string" ? n.value : undefined;
 
+/** The `source` and `producer` a layer inherits (Properties: product, view, parent layer). */
+interface Inherited {
+  source?: string;
+  producer?: string;
+}
+
 /**
  * Layer objects of `views[].layers`, `defs.layers` and `styles[].layers`, nested layers included, with
- * the `source` each inherits (Properties: product, view, parent layer).
+ * the `source` and `producer` each inherits.
  */
-function productLayers(root: RNode): { layer: RObject; source?: string }[] {
-  const out: { layer: RObject; source?: string }[] = [];
-  const own = (o: RObject, inherited: string | undefined) => str(o.entries.get("source")) ?? inherited;
-  const walk = (list: RNode | undefined, inherited: string | undefined) => {
+function productLayers(root: RNode): ({ layer: RObject } & Inherited)[] {
+  const out: ({ layer: RObject } & Inherited)[] = [];
+  const own = (o: RObject, inherited: Inherited): Inherited => {
+    const source = str(o.entries.get("source")) ?? inherited.source;
+    const producer = str(o.entries.get("producer")) ?? inherited.producer;
+    return { ...(source !== undefined ? { source } : {}), ...(producer !== undefined ? { producer } : {}) };
+  };
+  const walk = (list: RNode | undefined, inherited: Inherited) => {
     if (list?.kind !== "array") return;
     for (const l of list.items) {
       if (!isObj(l)) continue;
-      const source = own(l, inherited);
-      out.push({ layer: l, ...(source !== undefined ? { source } : {}) });
-      walk(l.entries.get("layers"), source);
+      const mine = own(l, inherited);
+      out.push({ layer: l, ...mine });
+      walk(l.entries.get("layers"), mine);
     }
   };
   if (!isObj(root)) return out;
   const each = (n: RNode | undefined, f: (x: RObject) => void) => {
     if (n?.kind === "array") for (const x of n.items) if (isObj(x)) f(x);
   };
-  const top = own(root, undefined);
+  const top = own(root, {});
   each(root.entries.get("views"), (v) => walk(v.entries.get("layers"), own(v, top)));
   const defs = root.entries.get("defs");
   if (isObj(defs)) walk(defs.entries.get("layers"), top);

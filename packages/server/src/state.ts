@@ -6,6 +6,7 @@ import {
   buildCheckoutIndex,
   isProbeFilename,
   probeIndex,
+  GRIDDING_DIR,
   rootDir,
   type Checkout,
   type CheckoutIndex,
@@ -132,7 +133,10 @@ export class CheckoutState {
 
   /** Starts the first index build and, with `watch`, the watcher. */
   start(): void {
-    if (this.opts.watch) for (const root of this.co.roots) this.watchRoot(root);
+    if (this.opts.watch) {
+      for (const root of this.co.roots) this.watchRoot(root);
+      this.watchGridding();
+    }
     void this.rebuild();
   }
 
@@ -277,6 +281,17 @@ export class CheckoutState {
    * reports its children by name, so a file replaced by another keeps being seen; one inotify watch per
    * directory). Symlinked directories are not followed, and nothing outside the checkout is watched.
    */
+  /** The definition files of gridded producers (gridding/*.json), when the directory exists. */
+  private watchGridding(): void {
+    const abs = `${this.co.path}/${GRIDDING_DIR}`;
+    if (!this.co.fs.isDir(abs)) return;
+    try {
+      this.watchTree(fs.realpathSync.native(abs), GRIDDING_DIR, false);
+    } catch (err) {
+      this.log(err);
+    }
+  }
+
   private watchRoot(root: RootKind): void {
     const abs = rootDir(this.co, root);
     if (!this.co.fs.isDir(abs)) return; // missing, or pointing out of the checkout

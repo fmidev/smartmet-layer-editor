@@ -26,6 +26,13 @@ beforeEach(() => { window.location.hash = ""; });
 afterEach(cleanup);
 
 describe("Tree", () => {
+  it("lists the definition files of gridded producers in a top-level gridding folder", () => {
+    render(<Tree tree={{ ...tree, gridding: ["gridding/obs_europe.json"] }} route={{ view: "home" }} />);
+    expect(screen.getByText("gridding")).toBeTruthy();
+    const link = screen.getByText("obs_europe.json").closest("a")!;
+    expect(parseRoute(link.getAttribute("href")!)).toMatchObject({ view: "file", file: "gridding/obs_europe.json" });
+  });
+
   it("nested product directories", () => {
     render(<Tree tree={tree} route={{ view: "home" }} />);
     fireEvent.click(screen.getByText("fmi"));

@@ -17,6 +17,9 @@ import {
   locatePath,
   looksValidFilename,
   parseJsonDoc,
+  GRIDDING_DIR,
+  listGriddedProducers,
+  readGriddedProducer,
   productDependents,
   productOutline,
   readTextFile,
@@ -214,8 +217,10 @@ export function registerApi(
   app.get("/api/tree", async (): Promise<TreeDto> => {
     const index = state.index();
     const rels = (files: string[]) => files.map((f) => toRel(co, f));
+    const gridding = [...listGriddedProducers(co).values()].map((p) => toRel(co, p.file)).sort();
     return {
       checkout: co.path,
+      ...(gridding.length > 0 ? { gridding } : {}),
       roots: co.roots.map((root) => ({
         root,
         resources: rels(listResourceFiles(co, root)),
@@ -333,7 +338,9 @@ export function registerApi(
         dto.text = text;
         if (dto.kind === "json") {
           dto.compact = formatCompactMapped(text);
-          issues.push(...parseJsonDoc(text, f.abs).issues);
+          // A definition file of a gridded producer is checked as the WMS plugin reads it
+          if (f.rel.startsWith(`${GRIDDING_DIR}/`)) issues.push(...readGriddedProducer(co, f.abs).issues);
+          else issues.push(...parseJsonDoc(text, f.abs).issues);
         }
       }
       dto.issues = issues.map(m.issue);

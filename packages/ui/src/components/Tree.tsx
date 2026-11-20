@@ -36,7 +36,11 @@ function fileNodes(key: string, files: string[]): Node[] {
 }
 
 export function buildNodes(tree: TreeDto): Node[] {
-  return tree.roots.map((r) => ({
+  // The definition files of gridded producers, a top-level directory beside the roots
+  const gridding: Node[] = tree.gridding?.length
+    ? [{ key: "gridding", label: "gridding", kind: "folder", children: fileNodes("gridding", tree.gridding) }]
+    : [];
+  return [...gridding, ...tree.roots.map((r): Node => ({
     key: r.root, label: r.root, kind: "folder",
     children: [
       ...r.customers.map((c): Node => {
@@ -48,7 +52,7 @@ export function buildNodes(tree: TreeDto): Node[] {
       }),
       { key: `${r.root}/resources`, label: "resources", kind: "folder", children: fileNodes(`${r.root}/resources`, r.resources) },
     ],
-  }));
+  }))];
 }
 
 /** Keys of the folders above the node showing `file`. */

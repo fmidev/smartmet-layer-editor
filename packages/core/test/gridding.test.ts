@@ -124,3 +124,21 @@ describe("gridded producers of the checkout and the layers using them", () => {
     expect(checkGriddedLayer({ kind: "object", entries: new Map(), origin: { file: "/x", path: [] } }, "obs", empty)).toEqual([]);
   });
 });
+
+describe("product validation", () => {
+  it("checks the layers that use a gridded producer, with the producer inherited from the product", async () => {
+    const { validateProduct } = await import("../src/validate/validate.js");
+    const { listProducts } = await import("../src/tree/tree.js");
+    const fs = memFs({
+      "/c/gridding/obs.json": JSON.stringify({ ...valid, default: "a", variants: [{ name: "a" }, { name: "b" }] }),
+      "/c/dali/customers/fmi/products/g.json": JSON.stringify({
+        producer: "obs@c",
+        views: [{ layers: [{ layer_type: "isoband", parameter: "Humidity", isobands: [{ lolimit: 0, hilimit: 120 }] }] }],
+      }),
+    });
+    const co = openCheckout(fs, "/c");
+    const p = listProducts(co, "dali")[0];
+    const codes = validateProduct(co, p).map((i) => i.code).filter((c) => c.startsWith("gridded"));
+    expect(codes.sort()).toEqual(["gridded-range", "gridded-variant-unknown"]);
+  });
+});

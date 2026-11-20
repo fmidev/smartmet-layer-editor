@@ -7,7 +7,7 @@ export type RelPath = string;
 export interface IssueDto { severity: Severity; code: IssueCode; message: string; file?: RelPath; path?: JsonPath; line?: number }
 export interface SourceRef { file: RelPath; line?: number; via?: "include" | "ref" | "substitution" }
 export interface ProductEntry { file: RelPath; name: string; layerName?: string; errors?: number; warnings?: number } // counts absent until indexed
-export interface TreeDto { checkout: string; roots: { root: RootKind; resources: RelPath[];
+export interface TreeDto { checkout: string; /** definition files of gridded producers (gridding/*.json) */ gridding?: RelPath[]; roots: { root: RootKind; resources: RelPath[];
   customers: { name: string; products: ProductEntry[]; layerFiles: RelPath[] }[] }[] }
 export interface DisplayText { text: string; sourceLines: number[] }
 export interface ResolvedText { text: string; spans: { from: number; to: number; source: SourceRef }[] }
