@@ -25,7 +25,7 @@ type Stage = 1 | 2 | 3 | 4;
 interface Problem { text: string; hint?: string }
 
 const ENGINE_TROUBLE = /Unknown producer|The requested layer is not supported|Failed to create WMS layer|relation\s+"?[\w.]+"?\s+does not exist|no such table|table\s+\S+\s+(does not exist|not found|is missing)|missing table/i;
-const ENGINE_HINT = "The server may lack a producer or database this product needs. The managed server uses the FMI test engine configuration: give your own engine configurations with --smartmet-engines <dir>, or use --smartmet <url>.";
+const ENGINE_HINT = "The server may lack a producer or database this product needs (see the server's log). A server started by Slayer (--managed-smartmet) uses the FMI test engine configuration: give your own engine configurations with --smartmet-engines <dir>, or use your own server with --smartmet <url>.";
 
 /** The message of a failed preview request: the server's text verbatim, with a hint for engine trouble. */
 export function problemOf(f: { status: number; body: unknown }): Problem {

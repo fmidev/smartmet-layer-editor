@@ -39,7 +39,7 @@ export const UNLISTED_RECENT_MS = 40_000;
 export const UNPUBLISHED_NOTE_MANAGED =
   "The server did not publish this layer — usually its producer has no data on this server (the managed server uses only test data). Give real engine configs with --smartmet-engines <dir> or use --smartmet <url>.";
 export const UNPUBLISHED_NOTE_EXTERNAL =
-  "The server did not publish this layer — usually its producer has no data on that server, or the server could not create the layer (see the server's log).";
+  "The server did not publish this layer — usually its producer has no data on that server, or the server could not create the layer (see the server's log). If the status bar says the server reads other files, it does not see this checkout at all.";
 const LAYER_FAILURE = /Unknown producer|Failed to create/i;
 
 /**
