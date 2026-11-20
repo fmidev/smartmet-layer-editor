@@ -111,6 +111,7 @@ describe("package entries", () => {
         "layerSettings",
         "layerTypes",
         "settingDoc",
+        "adviseGriddedParameter",
         "checkGriddedLayer",
         "checkGriddingDefinition",
         "GRIDDED_NAME",

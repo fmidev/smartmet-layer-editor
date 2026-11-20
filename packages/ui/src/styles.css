@@ -209,3 +209,6 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .smooth-form label > span:first-child { min-width: 110px; font-family: monospace; font-size: 12px; }
 .smooth-form input, .smooth-form select { width: 100%; min-width: 0; }
 .smooth-actions { display: flex; gap: 6px; align-items: baseline; margin-top: 4px; flex-wrap: wrap; }
+.gridding-advisor { padding: 8px; overflow: auto; }
+.gridding-advisor .advice { margin-top: 8px; }
+.advice-entry { background: var(--hover); padding: 6px; font-size: 12px; }

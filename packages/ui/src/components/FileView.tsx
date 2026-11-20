@@ -7,6 +7,7 @@ import { useEdit, type EditTarget } from "../edit/useEdit";
 import { parseJsonDoc } from "@smartmet-layer-editor/core";
 import { CodeView } from "./CodeView";
 import { ScaleEditor } from "./ScaleEditor";
+import { GriddingAdvisor } from "./GriddingAdvisor";
 import { IssueList } from "./IssueList";
 import { displayLineFor, type Change } from "./ProductView";
 
@@ -91,6 +92,10 @@ export function FileView({ route, change, onScrolled, fromProduct }: { route: Fi
     return m;
   }, [dto, compact, file]);
 
+  // The definition of a gridded producer: the advisor adds parameters to it
+  const isGridding = /^gridding\/[^/]+\.json$/.test(file);
+  const [advisor, setAdvisor] = useState(false);
+  useEffect(() => setAdvisor(false), [file]);
   const isScale = useMemo(() => dto?.kind === "json" && dto.text !== undefined && scaleFile(parseJsonDoc(dto.text).value), [dto]);
 
   if (problem) return <p className="error" role="alert">{problem}</p>;
@@ -107,12 +112,14 @@ export function FileView({ route, change, onScrolled, fromProduct }: { route: Fi
           </span>
         )}
         {isScale && <button aria-pressed={scale} disabled={edit.dirty} onClick={() => setScale(!scale)}>Colour scale</button>}
+        {isGridding && <button aria-pressed={advisor} disabled={edit.dirty} onClick={() => setAdvisor(!advisor)}>Add parameter</button>}
         {!scale && edit.bar}
       </header>
       {edit.overlays}
       <div className="pbody">
         <div className="code-pane">
-          {scale ? <ScaleEditor target={{ file }} change={change} onClose={() => setScale(false)} />
+          {advisor && isGridding && dto.text !== undefined && dto.hash ? <GriddingAdvisor file={file} text={dto.text} hash={dto.hash} onClose={() => setAdvisor(false)} />
+          : scale ? <ScaleEditor target={{ file }} change={change} onClose={() => setScale(false)} />
           : text === undefined ? <p className="note">{dto.tooLarge ? "File too large to display" : "No text available"}</p> : (
             <CodeView text={text} highlightLine={lineTarget} lineNumbers={compact?.sourceLines} issueLines={issueLines} scrollTo={scrollTo} onScrolled={onScrolled}
               {...(target ? { ...edit.editorProps, schema } : {})} />

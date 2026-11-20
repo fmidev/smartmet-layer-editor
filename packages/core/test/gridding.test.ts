@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkGriddedLayer, checkGriddingDefinition, listGriddedProducers, type GriddedProducer } from "../src/gridding/gridding.js";
+import { adviseGriddedParameter, checkGriddedLayer, checkGriddingDefinition, listGriddedProducers, type GriddedProducer } from "../src/gridding/gridding.js";
 import { memFs } from "../src/fs.js";
 import { fromJson, type RObject } from "../src/resolve/rnode.js";
 import { openCheckout } from "../src/tree/tree.js";
@@ -140,5 +140,24 @@ describe("product validation", () => {
     const p = listProducts(co, "dali")[0];
     const codes = validateProduct(co, p).map((i) => i.code).filter((c) => c.startsWith("gridded"));
     expect(codes.sort()).toEqual(["gridded-range", "gridded-variant-unknown"]);
+  });
+});
+
+describe("adviseGriddedParameter", () => {
+  it("gives settings that pass the checks without advice", () => {
+    for (const name of ["Temperature", "DewPoint", "Humidity", "WindSpeedMS", "WindGust", "Pressure", "SnowDepth", "Precipitation1h", "TotalCloudCover", "SomethingElse"]) {
+      const a = adviseGriddedParameter(name, "SRC");
+      expect(a.entry, name).toBeDefined();
+      expect(a.entry!.source).toBe("SRC");
+      const issues = checkGriddingDefinition(node({ ...valid, parameters: [a.entry] }), "x");
+      expect(issues.filter((i) => i.severity !== "info"), name).toEqual([]);
+    }
+  });
+
+  it("refuses parameters that cannot be gridded", () => {
+    const a = adviseGriddedParameter("WindDirection");
+    expect(a.status).toBe("unsupported");
+    expect(a.entry).toBeUndefined();
+    expect(adviseGriddedParameter("Humidity").status).toBe("validated");
   });
 });

@@ -359,3 +359,65 @@ export function checkGriddedLayer(layer: RObject, producer: string | undefined, 
   }
   return out;
 }
+
+/** The advice for gridding one parameter: how well it works, the settings to use and why. */
+export interface GriddingAdvice {
+  /** validated: cross-validated; recommended: follows from the method; caution: misleading in places; unsupported: do not grid */
+  status: "validated" | "recommended" | "caution" | "unsupported" | "unknown";
+  /** the parameter entry to add; absent when the parameter should not be gridded */
+  entry?: Record<string, JsonValue>;
+  reasons: string[];
+}
+
+/**
+ * Settings for gridding a newbase parameter, from the cross-validation of the gridding (docs/gridding.md
+ * and the gis PointGridding documentation). `source` is the parameter's name at the source, if different.
+ */
+export function adviseGriddedParameter(name: string, source?: string): GriddingAdvice {
+  const base: Record<string, JsonValue> = { name, ...(source && source !== name ? { source } : {}) };
+  const profile = profileOf(name);
+  const limits = (p: Profile) => ({ ...(p.lolimit !== undefined ? { lolimit: p.lolimit } : {}), ...(p.hilimit !== undefined ? { hilimit: p.hilimit } : {}) });
+  if (profile === undefined)
+    return { status: "unknown", entry: { ...base, prior_lapse_rate: 0 }, reasons: [
+      "No advice for this parameter. The terrain method with prior_lapse_rate 0 lets the data decide whether the values depend on height.",
+      "Add lolimit / hilimit if the values have a physical range, and give qc_threshold in the units of the parameter.",
+    ] };
+  switch (profile.kind) {
+    case "temperature":
+      return { status: "validated", entry: base, reasons: [
+        "The terrain method (height and topographic position regression) with its default prior -6.5 K/km is tuned for air temperatures: 1.57 K RMSE in cross-validation against 2.44 K for plain Barnes.",
+        "A forecast background improves the result further over the seas and in sparse networks.",
+      ] };
+    case "dewpoint":
+      return { status: "recommended", entry: { ...base, prior_lapse_rate: -2 }, reasons: [
+        "Dew point decreases with height more slowly than temperature, about 2 K/km; the prior is not cross-validated yet.",
+        "Td <= T is not enforced between separately gridded parameters.",
+      ] };
+    case "humidity":
+      return { status: "validated", entry: { ...base, prior_lapse_rate: 0, qc_threshold: 15, ...limits(profile) }, reasons: [
+        "Terrain method with prior 0: 8.6 % RMSE in cross-validation against 9.4 % for Barnes.",
+        "The limits keep the analysis within 0...100 % between the stations; a small qc_threshold would reject correct saturated stations.",
+      ] };
+    case "wind":
+      return { status: name.toLowerCase() === "windspeedms" ? "validated" : "recommended", entry: { ...base, prior_lapse_rate: 0, qc_threshold: name.toLowerCase() === "windspeedms" ? 5 : 8, ...limits(profile), oi_sigma_h: 300, oi_error_ratio: 0.7 }, reasons: [
+        "Terrain method with prior 0 and these residual settings: 1.70 m/s RMSE for wind speed in cross-validation.",
+        "lolimit 0 prevents negative speeds in calm valleys. Wind direction cannot be gridded as a scalar.",
+      ] };
+    case "pressure":
+      return { status: "validated", entry: { ...base, method: "barnes", residual_sigmas: [80], qc_threshold: 8 }, reasons: [
+        "Reduced pressure has no height dependency: the barnes method with one wide residual pass.",
+        "A forecast background keeps lows over the seas, where there are no stations.",
+      ] };
+    case "snow":
+      return { status: "recommended", entry: { ...base, prior_lapse_rate: 0, qc_threshold: 20, ...limits(profile), use_sea_fraction: false }, reasons: [
+        "Snow depth depends strongly on height; prior 0 lets the data give the slope, and lolimit 0 handles the snow line.",
+      ] };
+    case "caution":
+      return { status: "caution", entry: { ...base, method: "barnes", ...limits(profile) }, reasons: [
+        profile.note ?? "",
+        "The barnes method without terrain, limited to the physical range.",
+      ].filter((r) => r !== "") };
+    case "unsupported":
+      return { status: "unsupported", reasons: [profile.note ?? "This parameter cannot be gridded."] };
+  }
+}
