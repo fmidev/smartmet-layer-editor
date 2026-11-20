@@ -66,6 +66,7 @@ import type { CheckoutState } from "./state.js";
 import { registerPreviewApi, type PreviewOptions } from "./preview.js";
 import { registerRefactorApi, type RefactorOptions } from "./refactor.js";
 import { registerScaleApi } from "./scale.js";
+import { registerSmoothingApi } from "./smoothing.js";
 import type { SmartmetManager } from "./smartmetd.js";
 import { sha256, type Editor, type Outcome } from "./write.js";
 
@@ -462,7 +463,9 @@ export function registerApi(
     return { products, indexing, ...(indexing && index !== undefined ? { updating: true as const } : {}), ...(st === "failed" ? { failed: true as const } : {}) };
   });
 
-  registerScaleApi(app, co, state, editor, { rel: m.rel, message: m.message, issue: m.issue, entry: m.entry, lineFinder: () => lineFinder(co), productAt: (rel, abs) => productAt(co, rel, abs) });
+  const helpers = { rel: m.rel, message: m.message, issue: m.issue, entry: m.entry, lineFinder: () => lineFinder(co), productAt: (rel: string, abs: string) => productAt(co, rel, abs) };
+  registerScaleApi(app, co, state, editor, helpers);
+  registerSmoothingApi(app, co, state, helpers);
 
   registerPreviewApi(app, co, smartmet, (rel, abs) => productAt(co, rel, abs), preview);
 

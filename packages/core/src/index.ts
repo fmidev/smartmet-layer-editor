@@ -119,4 +119,19 @@ export {
 export { productOutline, type OutlineNode } from "./outline/outline.js";
 
 // Layer schema from the plugin reference
-export { checkLayerSettings, commonSettings, layerSchema, layerSettings, layerTypes, settingDoc, structAt, structNames, structSchema, typeForms, type LayerSchema, type SettingDoc, type StructSchema } from "./schema/schema.js";
+export {
+  checkSmoothing,
+  readSmoothing,
+  smoothingEdits,
+  smoothingTarget,
+  SMOOTHING_LAYER_TYPES,
+  SMOOTHING_PRESETS,
+  SMOOTHING_SETTINGS,
+  type Smoothing,
+  type SmoothingContext,
+  type SmoothingPreset,
+  type SmoothingSetting,
+  type SmoothingTarget,
+  type SmoothingValue,
+} from "./smoothing/smoothing.js";
+export { allowedValues, checkLayerSettings, commonSettings, layerSchema, layerSettings, layerTypes, settingDoc, structAt, structNames, structSchema, typeForms, type LayerSchema, type SettingDoc, type StructSchema } from "./schema/schema.js";

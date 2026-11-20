@@ -198,3 +198,14 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .dup-item { margin: 8px 0; }
 .dup-item .saving { margin-left: 6px; }
 .dup-block { max-height: 10em; overflow: auto; border: 1px solid var(--border); padding: 4px; font-size: 12px; }
+.smoothing-panel { padding: 8px; overflow: auto; }
+.smooth-stage { margin-top: 10px; }
+.smooth-stage > h4 { margin: 0 0 4px; font-size: 13px; }
+.smooth-setting { border-left: 2px solid var(--border, #ccc); padding: 4px 8px; margin: 6px 0; }
+.smooth-setting h4 { margin: 0 0 4px; font-size: 12px; font-weight: normal; }
+.smooth-presets { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
+.smooth-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px 12px; }
+.smooth-form label { display: flex; gap: 6px; align-items: center; }
+.smooth-form label > span:first-child { min-width: 110px; font-family: monospace; font-size: 12px; }
+.smooth-form input, .smooth-form select { width: 100%; min-width: 0; }
+.smooth-actions { display: flex; gap: 6px; align-items: baseline; margin-top: 4px; flex-wrap: wrap; }

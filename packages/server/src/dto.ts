@@ -124,6 +124,32 @@ export interface DependentsDto {
 // in OutlineDto, of the variant with index `variant`, default the first layer), or by an isoband /
 // isoline layer file (its CSS is that of `product`, default the first product using the file).
 export type ScaleTarget = { product: RelPath; layer: JsonPath; variant?: number } | { file: RelPath; product?: RelPath };
+/** GET /api/smoothing?product=&layer=<JSON path>[&variant=]: the smoothing of an isoband, isoline or isolabel layer. */
+export interface SmoothingSettingDto {
+  setting: "smoother" | "sampling" | "subdivide" | "subdivide_min_cell_pixels" | "filter";
+  /** the resolved value, absent when not set */
+  value?: JsonValue;
+  /** where the value is written */
+  source?: SourceRef;
+  /** where an edit writes: the value itself, else a new member of the layer object (exists false) */
+  target?: { file: RelPath; path: JsonPath; exists: boolean; via?: "include" | "ref" | "substitution" };
+  /** why it cannot be edited here */
+  readOnly?: string;
+}
+export interface SmoothingDto {
+  layerType: string;
+  product: RelPath;
+  /** the `source` the layer inherits ("grid", "querydata"...), when given */
+  source?: string;
+  layerSource: SourceRef;
+  settings: SmoothingSettingDto[];
+  /** the schema checks of these settings and the smoothing rules */
+  issues: IssueDto[];
+  /** SHA-256 of the files the edits write: their baseHashes */
+  hashes: Record<RelPath, string>;
+  /** products using each of those files (absent until indexed) */
+  usedBy?: Record<RelPath, ProductEntry[]>;
+}
 export type ColourSourceDto = "css" | "inline" | "layer" | "none";
 /** A colour as written: `hex` (#rrggbb) and `alpha` for an rgba colour, `text` as written (or "none" …). */
 export interface ColourDto { kind: "rgba" | "none" | "transparent" | "currentColor" | "opaque"; text: string; hex?: string; alpha?: number }

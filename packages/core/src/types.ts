@@ -45,7 +45,10 @@ export type IssueCode =
   // the plugin reference (layer schema)
   | "schema-unknown-setting"
   | "schema-type"
-  | "schema-value";
+  | "schema-value"
+  // smoothing settings that do not do what they seem to (smoothing/smoothing.ts)
+  | "smoothing-no-effect"
+  | "smoothing-grid";
 
 /**
  * A problem found in the configuration. `file` and `path` locate it in a file's JSON tree;

@@ -5,6 +5,7 @@ import { resolveFilePath, resolveSvgPath } from "../resolve/lookup.js";
 import { resolveProduct } from "../resolve/product.js";
 import { toJson, type RNode, type RObject } from "../resolve/rnode.js";
 import { checkLayerSettings } from "../schema/schema.js";
+import { checkSmoothing } from "../smoothing/smoothing.js";
 import { checkScale, readScale } from "../scale/scale.js";
 import { rootDir, type Checkout, type ProductRef } from "../tree/tree.js";
 import { compareBytes } from "../util/compare.js";
@@ -55,7 +56,7 @@ export function validateProduct(co: Checkout, p: ProductRef): Issue[] {
       if (views?.kind === "array")
         for (const v of views.items) if (isObj(v)) checkIriAttributes(ctx, v.entries.get("attributes"));
     }
-    for (const layer of productLayers(root)) checkLayer(ctx, layer);
+    for (const { layer, source } of productLayers(root)) checkLayer(ctx, layer, source);
     if (p.root === "wms") checkStyles(ctx, root);
     checkIdReferences(ctx, root);
   }
@@ -90,29 +91,35 @@ const at = issueAt;
 const str = (n: RNode | undefined): string | undefined =>
   n?.kind === "scalar" && typeof n.value === "string" ? n.value : undefined;
 
-/** Layer objects of `views[].layers`, `defs.layers` and `styles[].layers`, nested layers included. */
-function productLayers(root: RNode): RObject[] {
-  const out: RObject[] = [];
-  const walk = (list: RNode | undefined) => {
+/**
+ * Layer objects of `views[].layers`, `defs.layers` and `styles[].layers`, nested layers included, with
+ * the `source` each inherits (Properties: product, view, parent layer).
+ */
+function productLayers(root: RNode): { layer: RObject; source?: string }[] {
+  const out: { layer: RObject; source?: string }[] = [];
+  const own = (o: RObject, inherited: string | undefined) => str(o.entries.get("source")) ?? inherited;
+  const walk = (list: RNode | undefined, inherited: string | undefined) => {
     if (list?.kind !== "array") return;
     for (const l of list.items) {
       if (!isObj(l)) continue;
-      out.push(l);
-      walk(l.entries.get("layers"));
+      const source = own(l, inherited);
+      out.push({ layer: l, ...(source !== undefined ? { source } : {}) });
+      walk(l.entries.get("layers"), source);
     }
   };
   if (!isObj(root)) return out;
   const each = (n: RNode | undefined, f: (x: RObject) => void) => {
     if (n?.kind === "array") for (const x of n.items) if (isObj(x)) f(x);
   };
-  each(root.entries.get("views"), (v) => walk(v.entries.get("layers")));
+  const top = own(root, undefined);
+  each(root.entries.get("views"), (v) => walk(v.entries.get("layers"), own(v, top)));
   const defs = root.entries.get("defs");
-  if (isObj(defs)) walk(defs.entries.get("layers"));
-  each(root.entries.get("styles"), (s) => walk(s.entries.get("layers")));
+  if (isObj(defs)) walk(defs.entries.get("layers"), top);
+  each(root.entries.get("styles"), (s) => walk(s.entries.get("layers"), top));
   return out;
 }
 
-function checkLayer(ctx: Ctx, layer: RObject): void {
+function checkLayer(ctx: Ctx, layer: RObject, source?: string): void {
   const { co, p, issues } = ctx;
   checkCss(ctx, layer.entries.get("css"));
 
@@ -121,6 +128,7 @@ function checkLayer(ctx: Ctx, layer: RObject): void {
 
   checkSvg(ctx, layer);
   issues.push(...checkLayerSettings(layer));
+  issues.push(...checkSmoothing(layer, source !== undefined ? { source } : {}));
 }
 
 /** Plugin::getStyle: an empty customer or css means no style sheet; a missing file throws. */

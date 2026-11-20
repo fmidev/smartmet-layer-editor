@@ -149,6 +149,15 @@ const RANGES: Record<string, { min?: number; max?: number; error: boolean; doc: 
   "isoline.subdivide": { min: 0, max: 10, error: false, doc: "0 or 2..10" },
 };
 
+/**
+ * The values a reader accepts for `<structure>.<setting>` (aliases included, as the reader lists
+ * them) and a short description; undefined when any value is accepted.
+ */
+export function allowedValues(struct: string, setting: string): { values: string[]; doc: string; unimplemented?: string[] } | undefined {
+  const key = `${struct}.${setting}`;
+  return Object.hasOwn(VALUES, key) ? VALUES[key] : undefined;
+}
+
 /** Bezier accuracy (IsolineFilter::initBezier): 0, or 2..100 pixels. */
 function bezierAccuracyProblem(v: number): string | undefined {
   if (v < 0) return "must be nonnegative";

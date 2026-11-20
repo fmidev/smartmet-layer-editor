@@ -14,6 +14,7 @@ import { Outline } from "./Outline";
 import { PreviewHost, PreviewPanel, type PreviewRefresh } from "./PreviewPanel";
 import { ScaleEditor, type VariantContext } from "./ScaleEditor";
 import { ScopeDialog } from "./ScopeDialog";
+import { SmoothingPanel } from "./SmoothingPanel";
 import { StylesView } from "./StylesView";
 import { Suggestions } from "./Suggestions";
 import { VariantsTable } from "./VariantsTable";
@@ -57,6 +58,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const loadedFor = useRef<string | undefined>(undefined);
   const [notice, setNotice] = useState<Notice>();
   const [scaleNode, setScaleNode] = useState<OutlineDto>(); // the layer whose colour scale is open
+  const [smoothNode, setSmoothNode] = useState<OutlineDto>(); // the layer whose smoothing is open
   const [scopeAsk, setScopeAsk] = useState<{ edits: JsonEdit[]; resolve: (e: JsonEdit[] | undefined) => void }>();
   const slot = useContext(PreviewHost);
   const [refresh, setRefresh] = useState<PreviewRefresh>({ seq: 0, slow: false });
@@ -86,7 +88,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
 
   useEffect(() => { // new file: start clean
     loadedFor.current = file;
-    setDto(undefined); setProblem(undefined); setScrollTo(undefined); setNotice(undefined); setScaleNode(undefined); setPreviewStyle("");
+    setDto(undefined); setProblem(undefined); setScrollTo(undefined); setNotice(undefined); setScaleNode(undefined); setSmoothNode(undefined); setPreviewStyle("");
     shown.current = new Set([file]);
     load();
     return () => { seq.current++; };
@@ -129,7 +131,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const resolved = layer?.resolved;
   const mode: ProductMode = resolved || wanted === "variants" || wanted === "styles" ? wanted : "raw"; // nothing to resolve (e.g. unparseable): show the raw text
   useEffect(() => { setScrollTo(undefined); }, [mode, layerIndex]); // positions differ per text
-  useEffect(() => { setScaleNode(undefined); }, [layerIndex, mode]);
+  useEffect(() => { setScaleNode(undefined); setSmoothNode(undefined); }, [layerIndex, mode]);
   // A line to show in the Raw editor (e.g. a style override's Edit), once the text is there.
   const hasText = dto !== undefined;
   useEffect(() => {
@@ -211,8 +213,14 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   };
   const text = mode === "raw" ? dto.raw.text : resolved?.text;
   const hasStyles = p.root === "wms" && root !== null && typeof root === "object" && !Array.isArray(root) && Array.isArray(root.styles);
-  const scaleButton = (n: OutlineDto) => n.layerType === "isoband" || n.layerType === "isoline"
-    ? <button className="scale-button" aria-label={`Colour scale of ${n.qid ?? n.layerType}`} title="Colour scale" onClick={() => setScaleNode(n)}>scale</button> : null;
+  const layerButtons = (n: OutlineDto) => (
+    <>
+      {(n.layerType === "isoband" || n.layerType === "isoline") &&
+        <button className="scale-button" aria-label={`Colour scale of ${n.qid ?? n.layerType}`} title="Colour scale" onClick={() => { setSmoothNode(undefined); setScaleNode(n); }}>scale</button>}
+      {(n.layerType === "isoband" || n.layerType === "isoline" || n.layerType === "isolabel") &&
+        <button className="scale-button" aria-label={`Smoothing of ${n.qid ?? n.layerType}`} title="Smoothing" onClick={() => { setScaleNode(undefined); setSmoothNode(n); }}>smooth</button>}
+    </>
+  );
   const variantCtx: VariantContext | undefined = dto.hasVariants && layer && scaleNode && dto.text !== undefined && dto.hash ? {
     index: layer.index, name: variantName, productFile: file, productText: dto.text, productHash: dto.hash, qids,
     ...(scaleNode.qid !== undefined ? { layerQid: scaleNode.qid } : {}), ...(scaleNode.inFile ? { layerPath: scaleNode.path } : {}),
@@ -223,6 +231,8 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
       <VariantsTable productFile={file} text={dto.text} hash={dto.hash} selected={layer?.index} notify={setNotice} onChanged={() => { void reload(); }}
         onSelect={(vi) => { const at = dto.layers.findIndex((l) => l.index === vi); if (at >= 0) go({ ...route, layer: at }); }} />
     );
+    if (smoothNode) return <SmoothingPanel target={{ product: file, layer: smoothNode.path, ...(dto.hasVariants && layer ? { variant: layer.index } : {}) }}
+      change={change} onClose={() => setSmoothNode(undefined)} />;
     if (scaleNode) return <ScaleEditor target={{ product: file, layer: scaleNode.path, ...(dto.hasVariants && layer ? { variant: layer.index } : {}) }}
       change={change} onClose={() => setScaleNode(undefined)} {...(variantCtx ? { variant: variantCtx } : {})} />;
     return text === undefined ? <p className="note">No resolved text for this layer.</p> : (
@@ -274,7 +284,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
         </p>
       )}
       <div className="pbody">
-        {layer && <aside className="outline-pane"><Outline nodes={layer.outline} onPick={pick} productFile={file} variant={dto.hasVariants ? layer?.name : undefined} actions={actions} extra={scaleButton} /></aside>}
+        {layer && <aside className="outline-pane"><Outline nodes={layer.outline} onPick={pick} productFile={file} variant={dto.hasVariants ? layer?.name : undefined} actions={actions} extra={layerButtons} /></aside>}
         <div className="code-pane">{pane()}</div>
       </div>
       <IssueList issues={dto.issues} productFile={file} />

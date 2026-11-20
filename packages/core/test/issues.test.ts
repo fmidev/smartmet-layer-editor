@@ -54,6 +54,8 @@ describe("IssueCode", () => {
     "schema-unknown-setting": true,
     "schema-type": true,
     "schema-value": true,
+    "smoothing-no-effect": true,
+    "smoothing-grid": true,
   };
 
   it("lists exactly the codes the sources report", () => {
