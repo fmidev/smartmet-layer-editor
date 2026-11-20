@@ -115,7 +115,20 @@ const EXTRA_STRUCT_SETTINGS: Record<string, SettingDoc[]> = {
   Projection: [{ name: "qid", type: "(string)", doc: "An identifier for modifying the projection in the query string." }],
   Positions: [{ name: "margin", type: "int", doc: "Sets both xmargin and ymargin (Positions.cpp)." }],
   Label: [{ name: "format", type: "(string)", doc: "Deprecated and ignored: use precision." }],
+  // Defs.cpp also reads these, and the WMS legend code get_legend_graphic
+  Defs: [
+    { name: "symbols", type: "(object)", doc: "SVG symbols defined in the product, by name." },
+    { name: "filters", type: "(object)", doc: "SVG filters defined in the product, by name." },
+    { name: "markers", type: "(object)", doc: "SVG markers defined in the product, by name." },
+    { name: "patterns", type: "(object)", doc: "SVG patterns defined in the product, by name." },
+    { name: "gradients", type: "(object)", doc: "SVG gradients defined in the product, by name." },
+    { name: "css", type: "(object)", doc: "CSS definitions of the product." },
+    { name: "get_legend_graphic", type: "(object)", doc: "GetLegendGraphic settings of the product (WMS)." },
+  ],
 };
+
+/** Structures whose reader also takes the common settings (Defs.cpp calls Properties::init). */
+const COMMON_TYPES = new Set(["Defs"]);
 
 /** Members accepted only for compatibility: a warning, with the reason. */
 const DEPRECATED: Record<string, string> = { "Label.format": "is deprecated and ignored; use precision" };
@@ -360,7 +373,11 @@ function valueIssues(owner: string, doc: SettingDoc, v: RNode): Issue[] {
 function checkStruct(s: StructSchema, obj: RObject, where: string): Issue[] {
   const issues: Issue[] = [];
   for (const [name, value] of obj.entries) {
-    const doc = Object.hasOwn(s.settings, name) ? s.settings[name] : undefined;
+    const doc = Object.hasOwn(s.settings, name)
+      ? s.settings[name]
+      : COMMON_TYPES.has(s.name) && Object.hasOwn(SCHEMA.common, name)
+        ? SCHEMA.common[name]
+        : undefined;
     if (doc === undefined) {
       if (OPEN_STRING_TYPES.has(s.name)) {
         if (value.kind !== "scalar" || typeof value.value !== "string")
@@ -435,5 +452,37 @@ export function checkLayerSettings(layer: RObject): Issue[] {
     }
     issues.push(...memberIssues(type, doc, value, name));
   }
+  return issues;
+}
+
+/**
+ * Checks of the product and view level settings the reference documents (projection, defs, width,
+ * height, ...): types, values and the structures they hold. Unknown settings are not reported at
+ * these levels, since the WMS-only product settings (abstract, hidden, styles, variants,
+ * capabilities settings) are documented outside the settings tables.
+ */
+export function checkProductSettings(root: RNode | undefined): Issue[] {
+  if (root?.kind !== "object") return [];
+  const issues: Issue[] = [];
+  const check = (o: RObject, where: string) => {
+    for (const [name, value] of o.entries) {
+      if (name === "layers" || name === "views") continue;
+      const path = where === "" ? name : `${where}.${name}`;
+      // A title or abstract may be a translation object: {"fi": ..., "en": ...}
+      if ((name === "title" || name === "abstract") && value.kind === "object") {
+        const text = structSchema("Text");
+        if (text !== undefined) issues.push(...checkStruct(text, value, path));
+        continue;
+      }
+      const doc = Object.hasOwn(SCHEMA.common, name) ? SCHEMA.common[name] : undefined;
+      if (doc !== undefined) issues.push(...memberIssues("product", doc, value, path));
+    }
+  };
+  check(root, "");
+  const views = root.entries.get("views");
+  if (views?.kind === "array")
+    views.items.forEach((v, i) => {
+      if (v.kind === "object") check(v, `views[${i}]`);
+    });
   return issues;
 }

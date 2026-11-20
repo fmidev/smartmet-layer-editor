@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildSchema, referencePath, serializeSchema } from "../scripts/gen-schema.js";
 import layersJson from "../src/schema/layers.json" with { type: "json" };
 import { fromJson, type RObject } from "../src/resolve/rnode.js";
-import { checkLayerSettings, commonSettings, layerSchema, layerSettings, layerTypes, settingDoc, structAt, structSchema, typeForms } from "../src/schema/schema.js";
+import { checkLayerSettings, checkProductSettings, commonSettings, layerSchema, layerSettings, layerTypes, settingDoc, structAt, structSchema, typeForms } from "../src/schema/schema.js";
 import type { JsonValue } from "../src/types.js";
 
 const layer = (v: object): RObject => fromJson(v as JsonValue, { file: "/p.json", path: [] }) as RObject;
@@ -229,5 +229,25 @@ describe("completion lists", () => {
     expect(iso).toContain(Object.keys(commonSettings())[0]);
     expect(new Set(iso).size).toBe(iso.length);
     expect(layerSettings("nope")).toBeUndefined();
+  });
+});
+
+describe("product and view settings", () => {
+  const codes = (v: object) => checkProductSettings(layer(v)).map((i) => [i.severity, i.code, (i.path ?? []).join(".")]);
+
+  it("checks the projection of the product and of the views", () => {
+    expect(codes({ projection: { crs: "EPSG:4326", xsize: 400, bbox: "1,2,3,4" } })).toEqual([]);
+    expect(codes({ projection: { crs: "EPSG:4326", xszie: 400 } })).toEqual([["error", "schema-unknown-setting", "projection.xszie"]]);
+    expect(codes({ views: [{ projection: { size: 1, cntr: 3 } }] })).toEqual([["error", "schema-unknown-setting", "views.0.projection.cntr"]]);
+  });
+
+  it("titles may be translations; unknown product settings are not reported", () => {
+    expect(codes({ title: { fi: "Lämpötila", en: "Temperature" }, abstract: "x", hidden: true, styles: [] })).toEqual([]);
+    expect(codes({ title: { fi: 3 } })).toEqual([["error", "schema-type", "title.fi"]]);
+  });
+
+  it("defs take the members Defs.cpp reads and the common settings", () => {
+    expect(codes({ defs: { symbols: {}, patterns: {}, get_legend_graphic: {}, producer: "x", layers: [] } })).toEqual([]);
+    expect(codes({ defs: { symbls: {} } })).toEqual([["warning", "schema-unknown-setting", "defs.symbls"]]);
   });
 });

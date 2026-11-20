@@ -105,6 +105,7 @@ describe("package entries", () => {
         "proveEquivalent",
         "buildUsageIndex",
         "checkLayerSettings",
+        "checkProductSettings",
         "checkScale",
         "commonSettings",
         "layerSchema",

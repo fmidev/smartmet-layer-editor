@@ -146,4 +146,4 @@ export {
   type SmoothingTarget,
   type SmoothingValue,
 } from "./smoothing/smoothing.js";
-export { allowedValues, checkLayerSettings, commonSettings, layerSchema, layerSettings, layerTypes, settingDoc, structAt, structNames, structSchema, typeForms, type LayerSchema, type SettingDoc, type StructSchema } from "./schema/schema.js";
+export { allowedValues, checkLayerSettings, checkProductSettings, commonSettings, layerSchema, layerSettings, layerTypes, settingDoc, structAt, structNames, structSchema, typeForms, type LayerSchema, type SettingDoc, type StructSchema } from "./schema/schema.js";

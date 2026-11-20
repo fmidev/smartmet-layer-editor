@@ -4,7 +4,7 @@ import { parseCssDoc, type CssDoc } from "../cssdoc/cssdoc.js";
 import { resolveFilePath, resolveSvgPath } from "../resolve/lookup.js";
 import { resolveProduct } from "../resolve/product.js";
 import { toJson, type RNode, type RObject } from "../resolve/rnode.js";
-import { checkLayerSettings } from "../schema/schema.js";
+import { checkLayerSettings, checkProductSettings } from "../schema/schema.js";
 import { checkSmoothing } from "../smoothing/smoothing.js";
 import { checkGridSupport } from "./grid-support.js";
 import { checkGriddedLayer, listGriddedProducers, type GriddedProducer } from "../gridding/gridding.js";
@@ -58,6 +58,7 @@ export function validateProduct(co: Checkout, p: ProductRef): Issue[] {
       if (views?.kind === "array")
         for (const v of views.items) if (isObj(v)) checkIriAttributes(ctx, v.entries.get("attributes"));
     }
+    issues.push(...checkProductSettings(root));
     for (const { layer, source, producer } of productLayers(root)) {
       checkLayer(ctx, layer, source);
       ctx.gridded ??= listGriddedProducers(co);
