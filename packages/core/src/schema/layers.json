@@ -1276,7 +1276,7 @@
         },
         "minarea": {
           "default": "-",
-          "doc": "Mimimum area for polygons, including holes",
+          "doc": "Minimum area for polygons, including holes",
           "name": "minarea",
           "type": "double"
         },
@@ -1294,7 +1294,7 @@
         },
         "outside": {
           "default": "-",
-          "doc": "Substract map from isoband.",
+          "doc": "Subtract map from isoband.",
           "name": "outside",
           "type": "Map"
         },
@@ -1580,7 +1580,7 @@
         },
         "outside": {
           "default": "-",
-          "doc": "Substract map from isoband",
+          "doc": "Subtract map from isoband",
           "name": "outside",
           "type": "Map"
         },
@@ -2525,7 +2525,7 @@
         },
         "inside_color": {
           "default": "00000000",
-          "doc": "The border color inside the curren area.",
+          "doc": "The border color inside the current area.",
           "name": "inside_color",
           "type": "(ARGB)"
         },
@@ -2637,7 +2637,7 @@
         },
         "sea_shading_light": {
           "default": "128",
-          "doc": "Multiplier for light areas (0..1000). Bigger value inceases the lightness.",
+          "doc": "Multiplier for light areas (0..1000). Bigger value increases the lightness.",
           "name": "sea_shading_light",
           "type": "(int)"
         },
@@ -2649,7 +2649,7 @@
         },
         "sea_shading_shadow": {
           "default": "384",
-          "doc": "Multiplier for shadow areas (0..1000). Bigger value inceases the darkness.",
+          "doc": "Multiplier for shadow areas (0..1000). Bigger value increases the darkness.",
           "name": "sea_shading_shadow",
           "type": "(int)"
         },
@@ -2660,7 +2660,7 @@
         },
         "smooth_colors": {
           "default": "true",
-          "doc": "Should the painter use \"smooth colors\" i.e. linarly interpolate colors.",
+          "doc": "Should the painter use \"smooth colors\" i.e. linearly interpolate colors.",
           "name": "smooth_colors",
           "type": "(bool)"
         },
@@ -2693,7 +2693,7 @@
         },
         "trace_length_max": {
           "default": "128",
-          "doc": "Maximum trace length of the steram line.",
+          "doc": "Maximum trace length of the stream line.",
           "name": "trace_length_max",
           "type": "(int)"
         },
