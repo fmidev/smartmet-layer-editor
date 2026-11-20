@@ -787,28 +787,28 @@
       "layerType": "fronts",
       "settings": {
         "Occluded": {
-          "default": "`occludedfront`",
+          "default": "occludedfront",
           "doc": "`occludedfrontglyph` | `CW` / `cw` | 60",
           "name": "Occluded",
-          "type": "`\"occluded\"`"
+          "type": "\"occluded\""
         },
         "Ridge": {
-          "default": "`ridge`",
+          "default": "ridge",
           "doc": "`ridgeglyph` | `r` / `R` | 0 (no symbols)",
           "name": "Ridge",
-          "type": "`\"ridge\"`"
+          "type": "\"ridge\""
         },
         "Stationary": {
-          "default": "`stationaryfront`",
+          "default": "stationaryfront",
           "doc": "`stationaryfrontglyph` | `Cw` / `Cw` | 60",
           "name": "Stationary",
-          "type": "`\"stationary\"`"
+          "type": "\"stationary\""
         },
         "Trough": {
-          "default": "`trough`",
+          "default": "trough",
           "doc": "`troughglyph` | `t` / `T` | 0 (no symbols)",
           "name": "Trough",
-          "type": "`\"trough\"`"
+          "type": "\"trough\""
         },
         "Type": {
           "default": "Default line class",
@@ -817,19 +817,19 @@
           "type": "JSON string"
         },
         "font_size": {
-          "default": "`30.0`",
+          "default": "30.0",
           "doc": "Glyph size in pixels.",
           "name": "font_size",
           "type": "double"
         },
         "front_source": {
-          "default": "`\"synthetic\"`",
+          "default": "\"synthetic\"",
           "doc": "Data source. Currently only `\"synthetic\"` is implemented; the field is retained as an extensibility point for future sources such as WOML. (Named `front_source` rather than `source` because the latter is reserved for the paraminfo data source.)",
           "name": "front_source",
           "type": "string"
         },
         "fronts": {
-          "default": "`[]`",
+          "default": "[]",
           "doc": "Front curve definitions (used when `front_source` is `\"synthetic\"`). See below.",
           "name": "fronts",
           "type": "array"
@@ -865,19 +865,19 @@
           "type": "array"
         },
         "side": {
-          "default": "`\"left\"`",
+          "default": "\"left\"",
           "doc": "`\"left\"` or `\"right\"`. With `\"right\"` the path is walked from the last point to the first, which mirrors the glyphs to the other side of the line: an uppercase glyph is then drawn on the right side of the point sequence, a lowercase one on the left.",
           "name": "side",
           "type": "string"
         },
         "spacing": {
-          "default": "`60.0`",
+          "default": "60.0",
           "doc": "Arc-length spacing between glyph centres in pixels. Zero disables the symbols.",
           "name": "spacing",
           "type": "double"
         },
         "type": {
-          "default": "`\"cold\"`",
+          "default": "\"cold\"",
           "doc": "Front type: `\"cold\"`, `\"warm\"`, `\"occluded\"`, `\"stationary\"`, `\"trough\"`, or `\"ridge\"`.",
           "name": "type",
           "type": "string"
@@ -1007,10 +1007,10 @@
           "type": "string"
         },
         "direction": {
-          "default": "`time_lon`",
-          "doc": "Slice geometry: `time_lon`, `time_lat` or `time_level`.",
+          "default": "Y axis (rows)",
+          "doc": "Fixed coordinate(s)",
           "name": "direction",
-          "type": "string"
+          "type": "X axis (columns)"
         },
         "isobands": {
           "default": "–",
@@ -1019,19 +1019,19 @@
           "type": "string"
         },
         "lat_max": {
-          "default": "`70.0`",
+          "default": "70.0",
           "doc": "Northern latitude bound for `time_lat`.",
           "name": "lat_max",
           "type": "double"
         },
         "lat_min": {
-          "default": "`55.0`",
+          "default": "55.0",
           "doc": "Southern latitude bound for `time_lat`.",
           "name": "lat_min",
           "type": "double"
         },
         "latitude": {
-          "default": "`60.0`",
+          "default": "60.0",
           "doc": "Fixed latitude for `time_lon` and `time_level`.",
           "name": "latitude",
           "type": "double"
@@ -1043,25 +1043,25 @@
           "type": "double"
         },
         "lon_max": {
-          "default": "`35.0`",
+          "default": "35.0",
           "doc": "Eastern longitude bound for `time_lon`.",
           "name": "lon_max",
           "type": "double"
         },
         "lon_min": {
-          "default": "`5.0`",
+          "default": "5.0",
           "doc": "Western longitude bound for `time_lon`.",
           "name": "lon_min",
           "type": "double"
         },
         "longitude": {
-          "default": "`25.0`",
+          "default": "25.0",
           "doc": "Fixed longitude for `time_lat` and `time_level`.",
           "name": "longitude",
           "type": "double"
         },
         "nx": {
-          "default": "`50`",
+          "default": "50",
           "doc": "Number of evenly-spaced sample points along the space axis, at least 2. Ignored for `time_level` (the number of levels in the data is used).",
           "name": "nx",
           "type": "integer"
@@ -1071,6 +1071,24 @@
           "doc": "Parameter name, e.g. `\"GeopHeight\"` or `\"Temperature\"`. Required.",
           "name": "parameter",
           "type": "string"
+        },
+        "time_lat": {
+          "default": "Time steps",
+          "doc": "Longitude, pressure level",
+          "name": "time_lat",
+          "type": "Latitude, evenly spaced"
+        },
+        "time_level": {
+          "default": "Time steps",
+          "doc": "Latitude + longitude",
+          "name": "time_level",
+          "type": "Pressure levels"
+        },
+        "time_lon": {
+          "default": "Time steps",
+          "doc": "Latitude, pressure level",
+          "name": "time_lon",
+          "type": "Longitude, evenly spaced"
         }
       }
     },
@@ -1507,7 +1525,7 @@
           "type": "int"
         },
         "field": {
-          "default": "`\"PotentialTemperature\"`",
+          "default": "\"PotentialTemperature\"",
           "doc": "The underlying scalar field to compute TFP on. Any scalar is admissible — θ, θw (`PseudoAdiabaticPotentialTemperature`), θe, humidity, wind speed, potential vorticity — and the choice determines what kind of feature the TFP highlights.",
           "name": "field",
           "type": "string"
@@ -1555,7 +1573,7 @@
           "type": "(double)"
         },
         "min_gradient": {
-          "default": "`0.0`",
+          "default": "0.0",
           "doc": "If non-zero, mask TFP to missing wherever `|∇field|` is below this threshold. Suppresses TFP noise in regions with no real gradient.",
           "name": "min_gradient",
           "type": "double"
@@ -1609,7 +1627,7 @@
           "type": "Sampling"
         },
         "scale": {
-          "default": "`1.0`",
+          "default": "1.0",
           "doc": "Multiplies the TFP result before contouring, for example to bring different underlying fields onto a shared colour scale (e.g. 1e10 for θ, 1e9 for humidity).",
           "name": "scale",
           "type": "double"
@@ -1621,7 +1639,7 @@
           "type": "Smoother"
         },
         "smoothing_passes": {
-          "default": "`3`",
+          "default": "3",
           "doc": "Number of separable 1-2-1 binomial smoother passes applied to the underlying field before TFP. TFP is a second derivative and strongly amplifies grid-scale noise; without smoothing the result is unreadable on typical NWP grids.",
           "name": "smoothing_passes",
           "type": "int"
@@ -1721,7 +1739,7 @@
       "layerType": "location",
       "settings": {
         "algorithm": {
-          "default": "`\"none\"`",
+          "default": "\"none\"",
           "doc": "Placement algorithm. One of `none`, `fixed`, `greedy`, `priority-greedy`, `simulated-annealing`.",
           "name": "algorithm",
           "type": "string"
@@ -1745,7 +1763,7 @@
           "type": "int"
         },
         "classes": {
-          "default": "`[]`",
+          "default": "[]",
           "doc": "Population-based style overrides; see table below. First matching class wins.",
           "name": "classes",
           "type": "array"
@@ -1763,13 +1781,13 @@
           "type": "(string) or string"
         },
         "country_constraint": {
-          "default": "`false`",
+          "default": "false",
           "doc": "When `true`, a candidate label position is rejected if it would render the label inside a *different* country than the location's own. Sea, no-man's-land, and the home country all stay allowed (a deliberately permissive \"negative\" rule, so coastal and small-country labels are not dropped). Prevents a label from appearing to belong to a neighbouring country across a border. Works with `greedy`, `priority-greedy` and `simulated-annealing`; `fixed` simply drops a label whose one position is foreign. Default `false` = no change. See [algorithms documentation](labeling_algorithms.md#country-constraint).",
           "name": "country_constraint",
           "type": "bool"
         },
         "country_field": {
-          "default": "`\"iso_a2\"`",
+          "default": "\"iso_a2\"",
           "doc": "Column holding the country code that is matched against each location's ISO-3166 alpha-2 code.",
           "name": "country_field",
           "type": "string"
@@ -1781,13 +1799,13 @@
           "type": "string"
         },
         "country_schema": {
-          "default": "`\"natural_earth\"`",
+          "default": "\"natural_earth\"",
           "doc": "PostGIS schema holding the country polygons used by `country_constraint`.",
           "name": "country_schema",
           "type": "string"
         },
         "country_table": {
-          "default": "`\"admin_0_countries\"`",
+          "default": "\"admin_0_countries\"",
           "doc": "PostGIS table of country polygons. Each row is one country.",
           "name": "country_table",
           "type": "string"
@@ -1799,19 +1817,19 @@
           "type": "(string) or string"
         },
         "fill": {
-          "default": "`\"#333333\"`",
+          "default": "\"#333333\"",
           "doc": "Default label text colour.",
           "name": "fill",
           "type": "string"
         },
         "fixed_position": {
-          "default": "`\"ne\"`",
+          "default": "\"ne\"",
           "doc": "One of `n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw`. Follows Imhof preference naming.",
           "name": "fixed_position",
           "type": "string"
         },
         "font_family": {
-          "default": "`\"sans-serif\"`",
+          "default": "\"sans-serif\"",
           "doc": "SVG `font-family` attribute.",
           "name": "font_family",
           "type": "string"
@@ -1823,7 +1841,7 @@
           "type": "double"
         },
         "font_weight": {
-          "default": "`\"normal\"`",
+          "default": "\"normal\"",
           "doc": "Default font weight (`\"normal\"` or `\"bold\"`).",
           "name": "font_weight",
           "type": "string"
@@ -1877,7 +1895,7 @@
           "type": "double"
         },
         "marker_eviction": {
-          "default": "`false`",
+          "default": "false",
           "doc": "Used by `greedy` and `priority-greedy`. When a label fits nowhere, retry ignoring the markers of lower-priority locations, and drop the locations whose markers the label then covers. Without it a dense cluster of minor places can prevent the most important label in it (e.g. the capital) from being placed at all. See [algorithms documentation](labeling_algorithms.md#greedy).",
           "name": "marker_eviction",
           "type": "bool"
@@ -1907,7 +1925,7 @@
           "type": "double"
         },
         "pan_invariant": {
-          "default": "`false`",
+          "default": "false",
           "doc": "When `true`, the candidate set used for placement is computed from a *margin-extended* version of the request bbox so cities just outside the visible area still influence visible cities' placement decisions. The result: label-direction decisions are stable when the request bbox is shifted (panning) at the same zoom + projection. **Required for tile rendering and for WMS viewer software that pans by issuing successive overlapping GetMap requests.** Default `false` for backward compatibility.",
           "name": "pan_invariant",
           "type": "bool"
@@ -1931,7 +1949,7 @@
           "type": "double"
         },
         "stroke": {
-          "default": "`\"white\"`",
+          "default": "\"white\"",
           "doc": "Halo colour rendered as a thick stroke behind the text. Set to `\"\"` to disable the halo.",
           "name": "stroke",
           "type": "string"
@@ -2043,13 +2061,13 @@
           "type": "[string]"
         },
         "exclude_specis": {
-          "default": "`true`",
+          "default": "true",
           "doc": "Skip SPECI (special) reports when `message_type` is `\"METAR\"`.",
           "name": "exclude_specis",
           "type": "boolean"
         },
         "font_size": {
-          "default": "`10`",
+          "default": "10",
           "doc": "Base font size in pixels for all text elements in the station plot.",
           "name": "font_size",
           "type": "int"
@@ -2061,79 +2079,79 @@
           "type": "[string]"
         },
         "message_format": {
-          "default": "`\"TAC\"`",
+          "default": "\"TAC\"",
           "doc": "Message format. Currently only `\"TAC\"` (raw METAR text) is supported.",
           "name": "message_format",
           "type": "string"
         },
         "message_type": {
-          "default": "`\"METAR\"`",
+          "default": "\"METAR\"",
           "doc": "AVI message type to query: `\"METAR\"`, `\"SPECI\"`, `\"AWSMETAR\"`, etc.",
           "name": "message_type",
           "type": "string"
         },
         "mindistance": {
-          "default": "`0`",
+          "default": "0",
           "doc": "Minimum pixel distance between rendered station plots. Plots closer than this threshold are suppressed (most-recent observation wins).",
           "name": "mindistance",
           "type": "int"
         },
         "plot_size": {
-          "default": "`0`",
+          "default": "0",
           "doc": "Bounding-box side length in pixels. `0` = auto (6 × `font_size`).",
           "name": "plot_size",
           "type": "int"
         },
         "show_dewpoint": {
-          "default": "`true`",
+          "default": "true",
           "doc": "Show dew point below the temperature.",
           "name": "show_dewpoint",
           "type": "boolean"
         },
         "show_gust": {
-          "default": "`true`",
+          "default": "true",
           "doc": "Show wind gust speed (kt) below the pressure when reported.",
           "name": "show_gust",
           "type": "boolean"
         },
         "show_pressure": {
-          "default": "`true`",
+          "default": "true",
           "doc": "Show QNH pressure (hPa) in the upper-right quadrant.",
           "name": "show_pressure",
           "type": "boolean"
         },
         "show_sky_info": {
-          "default": "`true`",
+          "default": "true",
           "doc": "Show sky-condition string (`CAVOK`, `SKC`, or cloud layer list) in the lower-right quadrant.",
           "name": "show_sky_info",
           "type": "boolean"
         },
         "show_status": {
-          "default": "`true`",
+          "default": "true",
           "doc": "Draw a colour-coded aviation status box (LIFR/IFR/MVFR/VFR) at the station centre.",
           "name": "show_status",
           "type": "boolean"
         },
         "show_temperature": {
-          "default": "`true`",
+          "default": "true",
           "doc": "Show temperature in the upper-left quadrant of the station plot.",
           "name": "show_temperature",
           "type": "boolean"
         },
         "show_visibility": {
-          "default": "`true`",
+          "default": "true",
           "doc": "Show visibility in metres in the lower-left quadrant.",
           "name": "show_visibility",
           "type": "boolean"
         },
         "show_weather": {
-          "default": "`true`",
+          "default": "true",
           "doc": "Show present-weather TAC tokens (e.g. `-RA`, `TSRA`) below the station symbol.",
           "name": "show_weather",
           "type": "boolean"
         },
         "show_wind": {
-          "default": "`true`",
+          "default": "true",
           "doc": "Draw a wind barb at the station centre.",
           "name": "show_wind",
           "type": "boolean"
@@ -2248,11 +2266,29 @@
           "name": "attributes",
           "type": "Attributes"
         },
+        "attribution": {
+          "default": "false",
+          "doc": "Draw the data attribution (© OpenStreetMap) into the lower right corner",
+          "name": "attribution",
+          "type": "bool"
+        },
         "css": {
           "default": "-",
           "doc": "CSS stylesheet file to load for this feature set. Combine with `attributes.class` to select which class from the file is applied to SVG elements.",
           "name": "css",
           "type": "string"
+        },
+        "dataset": {
+          "default": "-",
+          "doc": "Dataset name in the OSM engine",
+          "name": "dataset",
+          "type": "string"
+        },
+        "exclude": {
+          "default": "none",
+          "doc": "Style layer ids to skip; an id ending in `*` is a prefix",
+          "name": "exclude",
+          "type": "array"
         },
         "feature_sets": {
           "default": "-",
@@ -2266,11 +2302,29 @@
           "name": "fieldnames",
           "type": "[string]"
         },
+        "font_family": {
+          "default": "Noto Sans, DejaVu Sans, sans-serif",
+          "doc": "Fallback fonts for the labels",
+          "name": "font_family",
+          "type": "string"
+        },
+        "icons": {
+          "default": "true",
+          "doc": "Draw a dot for point symbols with an icon, for example towns",
+          "name": "icons",
+          "type": "bool"
+        },
+        "include": {
+          "default": "all",
+          "doc": "Style layer ids to render; an id ending in `*` is a prefix",
+          "name": "include",
+          "type": "array"
+        },
         "labels": {
-          "default": "false",
-          "doc": "Render the `name` attribute as SVG `` labels. Simple pixel-distance collision avoidance skips overlapping labels. In MVT output the `name` attribute is always included as a feature property for client-side label rendering.",
+          "default": "true",
+          "doc": "Render the symbol layers of the style",
           "name": "labels",
-          "type": "boolean"
+          "type": "bool"
         },
         "lines": {
           "default": "false",
@@ -2296,6 +2350,12 @@
           "name": "mvt_layer_name",
           "type": "string"
         },
+        "override": {
+          "default": "none",
+          "doc": "SVG attributes replacing those of the rendered paths: `stroke`, `stroke-width`, `stroke-opacity` and `stroke-dasharray` of lines and polygon outlines, `fill` and `fill-opacity` of polygon fills. Labels and point symbols are not changed.",
+          "name": "override",
+          "type": "object"
+        },
         "pgname": {
           "default": "-",
           "doc": "**Required.** PostGIS connection name as defined in the GIS engine configuration.",
@@ -2312,6 +2372,12 @@
           "default": "-",
           "doc": "**Required.** Database schema (e.g. `osm_scandinavia`).",
           "name": "schema",
+          "type": "string"
+        },
+        "style": {
+          "default": "-",
+          "doc": "Style name in the OSM engine style directory",
+          "name": "style",
           "type": "string"
         },
         "table": {
@@ -2331,6 +2397,18 @@
           "doc": "Optional SQL WHERE clause to filter rows (e.g. `\"natural = 'water'\"`).",
           "name": "where",
           "type": "string"
+        },
+        "zoom": {
+          "default": "automatic",
+          "doc": "Fixed style zoom level",
+          "name": "zoom",
+          "type": "number"
+        },
+        "zoom_offset": {
+          "default": "0",
+          "doc": "Adjustment to the automatic zoom level, for example 1 for more detail",
+          "name": "zoom_offset",
+          "type": "number"
         }
       }
     },

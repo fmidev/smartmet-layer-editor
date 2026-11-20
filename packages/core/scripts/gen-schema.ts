@@ -52,6 +52,8 @@ function rowCells(line: string): string[] | undefined {
 }
 
 const unitalic = (s: string) => s.replace(/^[_*]+|[_*]+$/g, "");
+/** A cell written as code (`dataset`), as the markdown tables of newer sections do. */
+const uncode = (s: string) => (/^`[^`]*`$/.test(s) ? s.slice(1, -1).trim() : s);
 
 export function buildSchema(markdown: string): SchemaFile {
   const lines = markdown.split(/\r?\n/);
@@ -90,7 +92,8 @@ export function buildSchema(markdown: string): SchemaFile {
     if (target === undefined) continue;
     const cells = rowCells(line);
     if (cells === undefined || cells.length < 4) continue;
-    const [name, type, def, ...rest] = cells;
+    const [name, type, def] = cells.slice(0, 3).map(uncode);
+    const rest = cells.slice(3);
     if (!NAME_RE.test(name) || /^(type|value)$/i.test(type)) continue;
     if (Object.hasOwn(target, name)) {
       if (target[name].doc !== rest.join(" ")) console.warn(`gen-schema: duplicate setting '${name}' with a different doc (first kept): ${line.trim().slice(0, 80)}`);

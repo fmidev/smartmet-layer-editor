@@ -27,6 +27,8 @@ describe("generator", () => {
       "| gamma | _Thing_ | | Sub setting. |",
       "#### IsolabelLayer",
       "| delta | bool | | d |",
+      "| `epsilon` | string | `a, b` | Written as code. |",
+      "| `C` | Not a settings row |",
     ].join("\n");
     const s = buildSchema(md);
     expect(s.common.qid).toEqual({ name: "qid", type: "(string)", default: "-", doc: "An id <x>." });
@@ -36,6 +38,8 @@ describe("generator", () => {
     expect(f.beta.doc).toBe('Pattern "x"');
     expect(f.gamma).toEqual({ name: "gamma", type: "Thing", doc: "Sub setting." });
     expect(Object.keys(f)).toEqual(["alpha", "beta", "gamma"]);
+    expect(s.layers.isolabel.settings.epsilon).toEqual({ name: "epsilon", type: "string", default: "a, b", doc: "Written as code." });
+    expect(Object.keys(s.layers.isolabel.settings)).toEqual(["delta", "epsilon"]);
   });
 });
 
