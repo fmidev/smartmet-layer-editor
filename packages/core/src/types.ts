@@ -52,7 +52,14 @@ export type IssueCode =
   // settings the WMS plugin ignores with grid engine data (validate/grid-support.ts)
   | "grid-unsupported"
   // settings the WMS plugin uses with grid engine data only (validate/grid-support.ts)
-  | "querydata-unsupported";
+  | "querydata-unsupported"
+  // gridded producers of the gridding directory (gridding/gridding.ts)
+  | "gridding-invalid"
+  | "gridding-advice"
+  | "gridded-variant-unknown"
+  | "gridded-parameter-unknown"
+  | "gridded-layer-type"
+  | "gridded-range";
 
 /**
  * A problem found in the configuration. `file` and `path` locate it in a file's JSON tree;

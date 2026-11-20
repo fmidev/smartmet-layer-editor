@@ -58,6 +58,12 @@ describe("IssueCode", () => {
     "smoothing-grid": true,
     "grid-unsupported": true,
     "querydata-unsupported": true,
+    "gridding-invalid": true,
+    "gridding-advice": true,
+    "gridded-variant-unknown": true,
+    "gridded-parameter-unknown": true,
+    "gridded-layer-type": true,
+    "gridded-range": true,
   };
 
   it("lists exactly the codes the sources report", () => {

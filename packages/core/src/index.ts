@@ -120,6 +120,16 @@ export { productOutline, type OutlineNode } from "./outline/outline.js";
 
 // Layer schema from the plugin reference
 export {
+  checkGriddedLayer,
+  checkGriddingDefinition,
+  GRIDDED_NAME,
+  GRIDDING_DIR,
+  listGriddedProducers,
+  readGriddedProducer,
+  type GriddedParameter,
+  type GriddedProducer,
+} from "./gridding/gridding.js";
+export {
   checkSmoothing,
   readSmoothing,
   smoothingEdits,
