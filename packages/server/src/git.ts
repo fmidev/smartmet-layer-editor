@@ -21,7 +21,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import type { Checkout } from "@smartmet-layer-editor/core";
+import { isProbeFilename, type Checkout } from "@smartmet-layer-editor/core";
 import type { GitChangeStatus, GitDiffDto, GitStatusDto, LintResultDto, RelPath } from "./dto.js";
 import { toAbs } from "./paths.js";
 import { runProcess, type RunResult } from "./run.js";
@@ -342,6 +342,8 @@ export class GitService {
       let staged = false;
       if (rec.startsWith("? ")) {
         file = rec.slice(2);
+        // the root check's probe exists for a moment and is never part of a change
+        if (isProbeFilename(file.slice(file.lastIndexOf("/") + 1))) continue;
         status = "untracked";
       } else if (rec.startsWith("1 ") || rec.startsWith("2 ") || rec.startsWith("u ")) {
         const at = afterFields(rec, rec[0] === "1" ? 8 : rec[0] === "2" ? 9 : 10);

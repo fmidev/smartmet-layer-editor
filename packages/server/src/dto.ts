@@ -47,8 +47,9 @@ export type EventDto = { type: "changed"; files: RelPath[] } | { type: "index"; 
 
 /**
  * GET /api/smartmet: the SmartMet Server the preview uses. managed: a smartmetd started by the editor
- * with the checkout's roots (`roots`: wms, dali, those that exist); external: --smartmet <url> (roots not
- * verified, health-checked every 10 s); off: no preview (`reason` says why). `log`: the last 40 lines of
+ * with the checkout's roots (`roots`: wms, dali, those that exist); external: the user's own server,
+ * health-checked every 10 s, and checked once reachable that it reads this checkout (`rootCheck`; `reason`
+ * explains anything but "verified"); off: no preview (`reason` says why). `log`: the last 40 lines of
  * the managed child's output, absolute checkout paths written `<checkout>`; `reason` of an exit: the first
  * error line (a database one first), with a hint when it is about the database. POST /api/smartmet/restart
  * restarts a managed server (409 otherwise). The SSE `smartmet` event carries the status without `log` and
@@ -62,6 +63,8 @@ export interface SmartmetStatusDto {
   errors?: string[];
   /** managed: a warning to show while it runs (smartmetd listens on all interfaces) */
   note?: string;
+  /** external: whether the server reads this checkout (a hidden test layer was published) */
+  rootCheck?: "checking" | "verified" | "mismatch" | "unknown";
 }
 
 // Editing (POST, JSON bodies). Every request names files checkout-relative; baseHash is the SHA-256

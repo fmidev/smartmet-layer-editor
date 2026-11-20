@@ -21,50 +21,89 @@ Features:
 - **Shared files**: before the first edit of a file that other products use too, the products are listed;
   from a product you can instead make a private copy of the file for that product.
 - **Conflicts and undo**: every write checks the file has not changed meanwhile (a conflict shows the current text); every edit can be undone and redone.
-- **Preview**: maps and legends rendered by a SmartMet Server on the same checkout, with a comparison to what the server sees.
+- **Preview**: maps and legends rendered by your SmartMet Server from the checkout you edit, with a comparison to what the server sees.
 
 ## Requirements
 
-Node.js 22. For the preview, SmartMet Server RPMs: `smartmet-server`, `smartmet-plugin-wms` and the engines
+Node.js 22. For the preview, a running SmartMet Server whose WMS and Dali roots are the checkout you edit;
+or, to let Slayer start one, the SmartMet Server RPMs `smartmet-server`, `smartmet-plugin-wms` and the engines
 `smartmet-engine-querydata`, `-contour`, `-gis`, `-geonames` and `-avi`.
 
 ## Install and run
 
 ```sh
 npm ci && npm run build
-npm start -- --conf ~/wms-conf
+npm start -- --conf ~/wms-conf --smartmet http://127.0.0.1:8080
 ```
 
 or, to have a `smartmet-layer-editor` command:
 
 ```sh
 npm link
-smartmet-layer-editor --conf ~/wms-conf
+smartmet-layer-editor --conf ~/wms-conf --smartmet http://127.0.0.1:8080
 ```
 
-Open the URL it prints (`http://127.0.0.1:8765/?token=…`). The server listens on 127.0.0.1 only and
+`--smartmet` names the SmartMet Server you already run on that checkout. To not type it every time,
+save it once (see Preview) and start with just `smartmet-layer-editor --conf ~/wms-conf`.
+
+Open the URL it prints (`http://127.0.0.1:8765/?token=…`; another port if 8765 is taken). The server listens on 127.0.0.1 only and
 the token is new each time it starts: after a restart open the new URL; tabs still open from
 the previous run get 401 errors.
 
 Options:
 
-- `--port <n>`: the port (default 8765; `0` picks a free one).
+- `--port <n>`: the port. Without it Slayer uses 8765, or a free port when 8765 is taken (for example by
+  another user on the same host). A port given with `--port` is used as is: if it is taken, Slayer exits.
+  `0` picks a free one.
 - `--no-watch`: do not watch the checkout for changes. By default edits made elsewhere (your
   editor, `git checkout`) show up in the open views and the index is rebuilt. Without the watcher a
   refactoring preview or apply analyses the checkout again first (a few seconds), so its proof never
   relies on an analysis made before a change Slayer could not see.
-- `--smartmet <url>`, `--no-smartmet`, `--smartmet-engines <dir>`, `--smartmetd <path>`: see Preview.
+- `--smartmet <url>`, `--no-smartmet`, `--managed-smartmet`, `--smartmet-engines <dir>`, `--smartmetd <path>`:
+  see Preview.
 
 ## Preview
 
-By default Slayer starts a `smartmetd` on the same checkout (its WMS root is `<conf>/wms`, its Dali root
-`<conf>/dali`) and shows its maps and legends next to the product. Its state is in the status bar and it
-can be restarted there.
+The preview shows the maps and legends of a SmartMet Server next to the product. Usually that is the server
+you already run with your own data, on the port you chose, with its WMS and Dali roots in the checkout you
+edit. Slayer never starts or stops it. Its state is in the status bar.
 
-- `--smartmet <url>`: use an already running SmartMet Server instead (not started or stopped by Slayer).
-- `--no-smartmet`: no preview, nothing is started.
-- `--smartmet-engines <dir>`: a directory with your engine configuration files for the managed server.
-- `--smartmetd <path>`: the `smartmetd` executable to run (default: the installed one).
+Which server, in this order:
+
+1. The command line: `--smartmet <url>` (your server), `--managed-smartmet` (Slayer starts one, below) or
+   `--no-smartmet` (no preview).
+2. The environment variable `SLAYER_SMARTMET`.
+3. The file `~/.config/smartmet-layer-editor/config.json` (under `$XDG_CONFIG_HOME` when it is set; the
+   variable `SLAYER_CONFIG` can name another file):
+
+   ```json
+   { "smartmet": "http://127.0.0.1:8080" }
+   ```
+
+`SLAYER_SMARTMET` and the file take a URL, `managed` or `off`. With none of these there is no preview, and
+the status says how to give the server. A user name or password in the URL is refused.
+
+**Does the server read this checkout?** Your edits show in the preview only if the server reads the files
+Slayer edits. When the server is reachable Slayer checks this: it writes a hidden product that needs no data
+(a graticule), `wms/customers/<customer>/products/slayer-probe-<random>.json`, asks the server's
+GetCapabilities (with `show_hidden=1`) until the layer appears, and removes the file. That takes as long as
+the server needs to notice a new layer (its `wms.get_capabilities.update_interval`, usually seconds), at most
+2 minutes; it runs again when the server comes back after being unreachable. If the layer does not appear,
+the status bar shows "external (reads other files?)": the server probably reads another directory. The probe
+is never shown in Slayer's views or git status, and one left behind by a killed Slayer is removed at the
+next check. The customer used is the first (alphabetically) whose layers the server accepts: one with the
+legend templates `symbol`, `isoband` and `isoline` (in `wms/legends/templates` or its own).
+
+### A server started by Slayer
+
+`--managed-smartmet` (or `managed` in `SLAYER_SMARTMET` or the file) starts a `smartmetd` on the checkout
+(its WMS root is `<conf>/wms`, its Dali root `<conf>/dali`) for machines where you do not run one. It
+can be restarted from the status bar.
+
+- `--smartmet-engines <dir>`: a directory with your engine configuration files for it (implies
+  `--managed-smartmet`).
+- `--smartmetd <path>`: the `smartmetd` executable to run (default: the installed one; implies
+  `--managed-smartmet`).
 
 Most real products need real data. The engine configurations Slayer generates by default use the FMI test
 database (`smartmet-test:5444`) and the test data in `/usr/share/smartmet/test/data`, so only products
@@ -78,8 +117,8 @@ still not in GetCapabilities after that was not published by the server, usually
 no data there (with the default engine configurations: anything outside the test data); the preview says
 so, and the map answers "The requested layer is not supported".
 
-Security: `smartmetd` has no bind option and listens on all interfaces (it binds `tcp::v4()`), unlike
-Slayer itself. Use a host firewall, `--no-smartmet` or `--smartmet <url>` if that is a concern. A Slayer
+Security: the managed `smartmetd` has no bind option and listens on all interfaces (it binds `tcp::v4()`),
+unlike Slayer itself. Use a host firewall, `--no-smartmet` or `--smartmet <url>` if that is a concern. A Slayer
 that is killed with SIGKILL can leave its `smartmetd` running: find it by the PID shown in the status and
 kill that.
 
@@ -196,10 +235,10 @@ WMS_CONF=~/wms-conf npm run test:checkout       # opt-in (includes the refactori
 WMS_CONF=~/wms-conf SMARTMETD_REAL=1 npm run test:checkout   # also runs a real smartmetd (needs the RPMs)
 ```
 
-UI with hot reload: start the server on its default port 8765 (`npm start -- --conf ~/wms-conf`),
-then run `npm run dev -w @smartmet-layer-editor/ui` and open `http://localhost:5173/?token=<token printed by the
+UI with hot reload: start the server (`npm start -- --conf ~/wms-conf`), then run
+`npm run dev -w @smartmet-layer-editor/ui` and open `http://localhost:5173/?token=<token printed by the
 server>`. The dev server proxies `/api` to 127.0.0.1:8765 (with the server's own Host header, which
-the server requires).
+the server requires); if the server printed another port, run the dev server with `SLAYER_PORT=<port>`.
 
 Packages: `packages/core` (configuration resolution, browser-safe), `packages/server` (the
 `smartmet-layer-editor` command and its API), `packages/ui` (React UI).

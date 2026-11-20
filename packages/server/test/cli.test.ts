@@ -14,13 +14,16 @@ beforeAll(() => {
   execFileSync("npm", ["run", "build"], { cwd: root, stdio: "pipe" });
 }, 180_000);
 
+// The user's own default server must not leak into the tests.
+const isolated: NodeJS.ProcessEnv = { ...process.env, SLAYER_SMARTMET: "", SLAYER_CONFIG: path.join(os.tmpdir(), "smartmet-layer-editor-no-such-config.json") };
+
 const children: ChildProcess[] = [];
 afterAll(() => {
   for (const c of children) c.kill("SIGKILL");
 });
 
 function start(args: string[], env: NodeJS.ProcessEnv = {}): { child: ChildProcess; lines: Promise<string>; output(): string } {
-  const child = spawn("node", [cli, ...args], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, SLAYER_NICE: "1", ...env } });
+  const child = spawn("node", [cli, ...args], { stdio: ["ignore", "pipe", "pipe"], env: { ...isolated, SLAYER_NICE: "1", ...env } });
   children.push(child);
   let out = "";
   child.stdout!.on("data", (d: Buffer) => (out += d.toString()));
@@ -76,7 +79,7 @@ describe("smartmet-layer-editor CLI", () => {
     try {
       const { child, lines } = start(["--conf", fx.conf, "--port", "0", "--no-watch", "--smartmet", "http://x"]);
       const out = await lines;
-      expect(out).toContain("SmartMet Server: external http://x (roots not verified)");
+      expect(out).toContain("SmartMet Server: external http://x\n");
       const m = /Slayer: (http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+))/.exec(out);
       expect(m).not.toBeNull();
       const [, , port, token] = m!;
@@ -109,6 +112,77 @@ describe("smartmet-layer-editor CLI", () => {
       fx.cleanup();
     }
   });
+
+  it("default port in use falls back to a free port", async () => {
+    const fx = writeFixture();
+    // Hold 8765 (or find it already held by someone else): either way the default is taken.
+    const blocker = net.createServer();
+    await new Promise<void>((r) => {
+      blocker.once("error", () => r());
+      blocker.listen(8765, "127.0.0.1", r);
+    });
+    try {
+      const { child, lines } = start(["--conf", fx.conf, "--no-watch", "--no-smartmet"]);
+      const out = await lines;
+      expect(out).toContain("Port 8765 is in use; using a free port");
+      const m = /Slayer: http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/.exec(out);
+      expect(m).not.toBeNull();
+      expect(Number(m![1])).not.toBe(8765);
+      const ok = await fetch(`http://127.0.0.1:${m![1]}/api/status`, { headers: { authorization: `Bearer ${m![2]}` } });
+      expect(ok.status).toBe(200);
+      const exited = new Promise<number | null>((r) => child.on("exit", (code) => r(code)));
+      child.kill("SIGTERM");
+      expect(await exited).toBe(0);
+    } finally {
+      blocker.close();
+      fx.cleanup();
+    }
+  });
+
+  it("no server given: no preview, with a hint", async () => {
+    const fx = writeFixture();
+    try {
+      const { child, lines } = start(["--conf", fx.conf, "--port", "0", "--no-watch"]);
+      const out = await lines;
+      expect(out).toMatch(/SmartMet Server: off \(no SmartMet Server given: use --smartmet <url>.*SLAYER_SMARTMET.*--managed-smartmet\)/);
+      child.kill("SIGTERM");
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  it("SLAYER_SMARTMET gives the server; a bad value or file is refused without echoing it", async () => {
+    const fx = writeFixture();
+    try {
+      const { child, lines } = start(["--conf", fx.conf, "--port", "0", "--no-watch"], { SLAYER_SMARTMET: "http://127.0.0.1:1" });
+      expect(await lines).toContain("SmartMet Server: external http://127.0.0.1:1\n");
+      child.kill("SIGTERM");
+      const bad = spawnSync("node", [cli, "--conf", fx.conf, "--no-watch"], { encoding: "utf8", env: { ...isolated, SLAYER_SMARTMET: "http://u:secret@h:1" } });
+      expect(bad.status).toBe(2);
+      expect(bad.stderr).toContain("Invalid SLAYER_SMARTMET");
+      expect(bad.stderr).not.toContain("secret");
+      const file = path.join(fx.tmp, "config.json");
+      fs.writeFileSync(file, '{ "smartmet": 8080 }');
+      const badFile = spawnSync("node", [cli, "--conf", fx.conf, "--no-watch"], { encoding: "utf8", env: { ...isolated, SLAYER_CONFIG: file } });
+      expect(badFile.status).toBe(2);
+      expect(badFile.stderr).toContain("must be a URL");
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  it("--managed-smartmet excludes --smartmet and --no-smartmet", () => {
+    const fx = writeFixture();
+    try {
+      for (const other of [["--smartmet", "http://x"], ["--no-smartmet"]]) {
+        const r = spawnSync("node", [cli, "--conf", fx.conf, "--no-watch", "--managed-smartmet", ...other], { encoding: "utf8", env: isolated });
+        expect(r.status, other.join(" ")).toBe(2);
+      }
+    } finally {
+      fx.cleanup();
+    }
+  });
+
   it("CLI prints the smartmet line", async () => {
     const fx = writeFixture();
     const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-fake-"));

@@ -16,6 +16,7 @@ export {
   listLayerFiles,
   listProducts,
   listResourceFiles,
+  isProbeFilename,
   looksValidFilename,
   openCheckout,
   rootDir,

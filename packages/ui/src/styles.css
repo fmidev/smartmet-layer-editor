@@ -149,7 +149,7 @@ table.diff .diff-skip td { color: var(--muted); text-align: center; }
 .server-status { position: relative; }
 .server-status > button { font-size: 12px; border: none; background: none; color: inherit; padding: 0; }
 .server-status > button.server-ready { color: inherit; }
-.server-status > button.server-exited, .server-status > button.server-unreachable { color: var(--err); }
+.server-status > button.server-exited, .server-status > button.server-unreachable, .server-status > button.server-mismatch { color: var(--err); }
 .server-popover { position: absolute; bottom: 100%; left: 0; z-index: 10; width: min(640px, 90vw); max-height: 60vh; overflow: auto;
   background: var(--bg); color: var(--fg); border: 1px solid var(--border); padding: 8px; box-shadow: 0 2px 8px rgb(0 0 0 / 25%); }
 .server-popover-head { display: flex; gap: 8px; align-items: center; }

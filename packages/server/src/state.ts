@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import {
   analyseDuplication,
   buildCheckoutIndex,
+  isProbeFilename,
   probeIndex,
   rootDir,
   type Checkout,
@@ -32,10 +33,10 @@ export interface CheckoutStateOptions {
 
 const yieldToEventLoop = () => new Promise<void>((r) => setImmediate(r));
 
-/** Editor temp files (".x.swp", "x~") change often and are never configuration. */
+/** Editor temp files (".x.swp", "x~") change often and are never configuration; nor is the root check's probe. */
 const isTempName = (rel: string) => {
   const base = rel.slice(rel.lastIndexOf("/") + 1);
-  return base.startsWith(".") || base.endsWith("~");
+  return base.startsWith(".") || base.endsWith("~") || isProbeFilename(base);
 };
 
 class Closed extends Error {}

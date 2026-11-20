@@ -6,7 +6,12 @@ import { getJson, post } from "../api";
 
 export function serverLabel(s: SmartmetStatusDto | undefined): string {
   if (!s || s.mode === "off") return "off";
-  if (s.mode === "external") return s.state === "unreachable" ? "external (unreachable)" : "external";
+  if (s.mode === "external") {
+    if (s.state === "unreachable") return "external (unreachable)";
+    if (s.rootCheck === "mismatch") return "external (reads other files?)";
+    if (s.rootCheck === "checking") return "external (checking)";
+    return "external";
+  }
   if (s.state === "exited") return s.exitCode === undefined || s.exitCode === null ? "stopped" : `stopped (exit ${s.exitCode})`;
   if (s.state === "unreachable") return "unreachable";
   return s.state; // starting, ready
@@ -42,7 +47,7 @@ export function ServerStatus({ status }: { status: SmartmetStatusDto | undefined
   const s = full ?? status;
   return (
     <span className="server-status">
-      <button className={`server-${status?.state ?? "off"}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>SmartMet Server: {label}</button>
+      <button className={`server-${status?.mode === "external" && status.rootCheck === "mismatch" && status.state === "ready" ? "mismatch" : (status?.state ?? "off")}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>SmartMet Server: {label}</button>
       {open && (
         <div className="server-popover" role="dialog" aria-label="SmartMet Server">
           <div className="server-popover-head">
@@ -52,7 +57,8 @@ export function ServerStatus({ status }: { status: SmartmetStatusDto | undefined
           </div>
           {s?.url && <p>URL: <code>{s.url}</code>{s.pid !== undefined ? ` (pid ${s.pid})` : ""}</p>}
           {s?.roots && s.roots.length > 0 && <p>Roots: {s.roots.join(", ")}</p>}
-          {s?.reason && <p className="error">{s.reason}</p>}
+          {s?.rootCheck === "verified" && <p>Reads this checkout: verified with a hidden test layer.</p>}
+          {s?.reason && <p className={s.rootCheck === "checking" ? "note" : s.rootCheck === "unknown" ? "warn" : "error"}>{s.reason}</p>}
           {s?.note && <p className="warn">{s.note}</p>}
           {message && <p className="note" role="status">{message}</p>}
           {full?.errors && full.errors.length > 0 && (<><h4>Errors</h4><pre className="server-log">{full.errors.join("\n")}</pre></>)}

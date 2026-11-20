@@ -47,6 +47,12 @@ export function looksValidFilename(name: string): boolean {
   return name !== "" && !name.startsWith(".") && !name.endsWith("~") && name.endsWith(".json");
 }
 
+/**
+ * The temporary product the editor writes to check that an external SmartMet Server reads this checkout
+ * (server/src/rootcheck.ts). The server must see it; the editor's own views, index and git status never do.
+ */
+export const isProbeFilename = (name: string): boolean => /^slayer-probe-[0-9a-f]{16}\.json$/.test(name);
+
 /** customer + ":" + each directory below products/ + ":" + file stem */
 export function wmsLayerName(customer: string, name: string): string {
   return [customer, ...name.split("/")].join(":");
@@ -64,7 +70,7 @@ export function listProducts(co: Checkout, root: RootKind, customer?: string): P
         const p = `${dir}/${e.name}`;
         if (e.isDir) {
           if (!e.isSymlink) walk(p, `${rel}${e.name}/`);
-        } else if (looksValidFilename(e.name) && co.fs.isFile(p)) {
+        } else if (looksValidFilename(e.name) && !isProbeFilename(e.name) && co.fs.isFile(p)) {
           const name = rel + e.name.slice(0, -".json".length);
           const ref: ProductRef = { root, customer: c, file: p, name };
           if (root === "wms") ref.layerName = wmsLayerName(c, name);

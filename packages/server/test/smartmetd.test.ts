@@ -6,6 +6,8 @@ import * as path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SmartmetStatusDto } from "../src/dto.js";
 import { allInterfacesNote, childEnv, DB_HINT, findSmartmetd, generateConfig, SmartmetManager, type ManagerOptions } from "../src/smartmetd.js";
+import { isProbeFilename } from "@smartmet-layer-editor/core";
+import { checkRoots } from "../src/rootcheck.js";
 import { writeFakeSmartmetd } from "./fake-smartmetd.js";
 import { writeFixture } from "./fixture.js";
 
@@ -306,6 +308,26 @@ describe("external server", () => {
 
 // Opt-in: the installed smartmetd against a fixture checkout copy (never ~/wms-conf).
 describe.runIf(process.env.SMARTMETD_REAL === "1")("real smartmetd", () => {
+  it("real smartmetd publishes the root check's probe; another checkout is a mismatch", async () => {
+    const fx = fixture();
+    const other = fixture();
+    // The server rejects every layer of a customer without these (real checkouts have them).
+    for (const c of [fx, other]) for (const t of ["symbol", "isoband", "isoline"]) c.write(`wms/legends/templates/${t}.json`, "{}\n");
+    const m = new SmartmetManager({ mode: "managed", conf: fx.conf }, { readyTimeoutMs: 120_000 });
+    managers.push(m);
+    await m.start();
+    const url = m.status().url!;
+    expect(m.status().state).toBe("ready");
+    const t0 = Date.now();
+    const ok = await checkRoots(url, fx.conf, new AbortController().signal, { pollMs: 1000 });
+    console.log(`root check verified in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    expect(ok).toEqual({ result: "verified" });
+    const bad = await checkRoots(url, other.conf, new AbortController().signal, { pollMs: 1000, timeoutMs: 20_000 });
+    expect(bad.result).toBe("mismatch");
+    for (const c of [fx.conf, other.conf]) expect(fs.readdirSync(path.join(c, "wms/customers/fmi/products")).some(isProbeFilename)).toBe(false);
+    await m.stop();
+  }, 300_000);
+
   it("real smartmetd starts and answers GetCapabilities", async () => {
     const fx = fixture();
     const m = new SmartmetManager({ mode: "managed", conf: fx.conf }, { readyTimeoutMs: 120_000 });

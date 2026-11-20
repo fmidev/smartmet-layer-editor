@@ -123,6 +123,7 @@ describe("package entries", () => {
         "listLayerFiles",
         "listProducts",
         "listResourceFiles",
+        "isProbeFilename",
         "looksValidFilename",
         "locatePath",
         "memFs",

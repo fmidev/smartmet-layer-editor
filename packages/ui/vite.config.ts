@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: { conditions: ["source", "module", "browser", "development|production"] },
   ssr: { resolve: { conditions: ["source", "module", "node", "development|production"] } },
   // changeOrigin: the server accepts only Host 127.0.0.1:<port> / localhost:<port>, not the dev server's.
-  server: { proxy: { "/api": { target: "http://127.0.0.1:8765", changeOrigin: true } } },
+  // SLAYER_PORT: the server's port when it is not the default 8765.
+  server: { proxy: { "/api": { target: `http://127.0.0.1:${process.env.SLAYER_PORT ?? 8765}`, changeOrigin: true } } },
   test: { environment: "jsdom", setupFiles: ["test/setup.ts"], include: ["test/**/*.test.{ts,tsx}"] },
 });

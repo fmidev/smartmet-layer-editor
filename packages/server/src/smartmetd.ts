@@ -1,7 +1,9 @@
-// The SmartMet Server the preview renders on (spec §6, §10). Managed (the default): a smartmetd child
-// whose WMS and Dali roots are the checkout being edited, configured from the templates in
-// ../smartmetd into a private temporary directory. External: --smartmet <url>, only health-checked.
-// Off: no preview. The checkout itself is never written.
+// The SmartMet Server the preview renders on (spec §6, §10). External (the usual case): the user's own
+// server (--smartmet <url>, SLAYER_SMARTMET or the user configuration), health-checked, and with `conf`
+// checked once reachable that it reads this checkout (rootcheck.ts: the only write to the checkout, a
+// temporary hidden product). Managed (--managed-smartmet): a smartmetd child whose WMS and Dali roots are
+// the checkout being edited, configured from the templates in ../smartmetd into a private temporary
+// directory. Off: no preview.
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -9,10 +11,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RelPath, SmartmetStatusDto } from "./dto.js";
+import { checkRoots, removeProbesSync, type RootCheckOptions } from "./rootcheck.js";
 
 export type SmartmetConfig =
   | { mode: "off"; reason: string }
-  | { mode: "external"; url: string }
+  /** conf: the checkout, to check that the server reads it (omitted: not checked) */
+  | { mode: "external"; url: string; conf?: string }
   /** binary: --smartmetd (default: smartmetd on PATH, else /usr/sbin/smartmetd); engines: --smartmet-engines */
   | { mode: "managed"; conf: string; binary?: string; engines?: string };
 
@@ -22,6 +26,8 @@ export interface ManagerOptions {
   readyTimeoutMs?: number;
   /** external health check interval (default 10 s) */
   healthMs?: number;
+  /** external: the root check's poll interval and limit */
+  rootCheck?: RootCheckOptions;
   /** SIGTERM → SIGKILL grace (default 5 s) */
   killMs?: number;
   /** preloaded into the child when the file exists (default the grid engine); null: none */
@@ -50,6 +56,8 @@ export const DB_HINT =
 /** Set while the managed server is starting or ready. */
 export const allInterfacesNote = (port: number) =>
   `smartmetd listens on all network interfaces (port ${port}); it has no option to bind 127.0.0.1 only. Use --no-smartmet or --smartmet <url> if that is a problem.`;
+export const ROOTS_NOT_VERIFIED = "external: roots not verified";
+export const ROOTS_CHECKING = "checking that the server reads this checkout (a hidden test layer, up to 2 min)";
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /**
@@ -190,6 +198,8 @@ export class SmartmetManager {
   private health: NodeJS.Timeout | undefined;
   private starting: Promise<void> | undefined;
   private restarting: Promise<void> | undefined;
+  /** the running root check (external with conf) */
+  private rootAbort: AbortController | undefined;
 
   constructor(
     private readonly cfg: SmartmetConfig,
@@ -199,7 +209,7 @@ export class SmartmetManager {
       cfg.mode === "off"
         ? { mode: "off", state: "off", reason: cfg.reason }
         : cfg.mode === "external"
-          ? { mode: "external", state: "starting", url: cfg.url.replace(/\/+$/, ""), reason: "external: roots not verified" }
+          ? { mode: "external", state: "starting", url: cfg.url.replace(/\/+$/, ""), ...(cfg.conf === undefined ? { reason: ROOTS_NOT_VERIFIED } : {}) }
           : { mode: "managed", state: "off" };
   }
 
@@ -253,6 +263,8 @@ export class SmartmetManager {
     this.run++;
     clearInterval(this.health);
     this.health = undefined;
+    this.rootAbort?.abort();
+    this.rootAbort = undefined;
     const child = this.child;
     if (child !== undefined && this.exited !== undefined) {
       const exited = this.exited;
@@ -278,6 +290,8 @@ export class SmartmetManager {
   killSync(): void {
     this.run++;
     clearInterval(this.health);
+    this.rootAbort?.abort();
+    removeProbesSync();
     const pid = this.child?.pid;
     if (pid !== undefined && this.running()) {
       try {
@@ -336,12 +350,31 @@ export class SmartmetManager {
       }
       if (run !== this.run) return;
       const state = ok ? "ready" : "unreachable";
-      if (this.current.state !== state) this.set({ ...this.current, state });
+      if (this.current.state === state) return;
+      if (state === "unreachable") this.rootAbort?.abort(); // checked again when it is back
+      this.set({ ...this.current, state });
+      const conf = this.cfg.mode === "external" ? this.cfg.conf : undefined;
+      if (state === "ready" && conf !== undefined) this.checkRoots(url, conf);
     };
     await check();
     if (run !== this.run) return;
     this.health = setInterval(() => void check(), this.opts.healthMs ?? 10_000);
     this.health.unref();
+  }
+
+  /** Checks that the external server reads `conf`; the result goes to `rootCheck` and `reason`. */
+  private checkRoots(url: string, conf: string): void {
+    this.rootAbort?.abort();
+    const ac = new AbortController();
+    this.rootAbort = ac;
+    const { reason: _old, ...rest } = this.current;
+    this.set({ ...rest, rootCheck: "checking", reason: ROOTS_CHECKING });
+    void checkRoots(url, conf, ac.signal, this.opts.rootCheck).then((r) => {
+      if (ac.signal.aborted || this.rootAbort !== ac) return;
+      this.rootAbort = undefined;
+      const { reason: _r, ...now } = this.current;
+      this.set(r.result === "verified" ? { ...now, rootCheck: "verified" } : { ...now, rootCheck: r.result, reason: r.reason });
+    });
   }
 
   private async startManaged(cfg: Extract<SmartmetConfig, { mode: "managed" }>): Promise<void> {
