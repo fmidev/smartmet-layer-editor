@@ -12,6 +12,136 @@
     }
   },
   "layers": {
+    "centres": {
+      "layerType": "centres",
+      "settings": {
+        "at": {
+          "default": "none",
+          "doc": "The time, as in the pointgrid (12.4): `day`, `hour`, `localtime`. `localtime: \"station\"` throws (there are no locations). The generic `time` key keeps its usual meaning, the valid time (1).",
+          "name": "at",
+          "type": "Press pointgrid at"
+        },
+        "high": {
+          "default": "none",
+          "doc": "The mark of the maxima, see `high` / `low`.",
+          "name": "high",
+          "type": "Press centres high"
+        },
+        "low": {
+          "default": "none",
+          "doc": "The mark of the minima. At least one of `high` and `low` is required, else throws; the kind that is not given is not drawn.",
+          "name": "low",
+          "type": "Press centres high"
+        },
+        "min_prominence": {
+          "default": "0",
+          "doc": "Minimum range of the window, in the unit of the parameter. Negative throws.",
+          "name": "min_prominence",
+          "type": "number"
+        },
+        "parameter": {
+          "default": "required",
+          "doc": "The grid parameter (generic layer key), e.g. `Pressure`.",
+          "name": "parameter",
+          "type": "string"
+        },
+        "radius": {
+          "default": "8",
+          "doc": "Half width of the window in grid cells, at least 1, else throws.",
+          "name": "radius",
+          "type": "int"
+        },
+        "value": {
+          "default": "none",
+          "doc": "Draw the value at each centre, see `value`. Omitted: no values.",
+          "name": "value",
+          "type": "Press centres value"
+        }
+      }
+    },
+    "chart": {
+      "layerType": "chart",
+      "settings": {
+        "frame": {
+          "default": "{}",
+          "doc": "The frame of the plot area, see `frame`. The frame is always drawn; hide it with CSS.",
+          "name": "frame",
+          "type": "Press chart frame"
+        },
+        "grid": {
+          "default": "none",
+          "doc": "Horizontal grid lines at the y ticks across the plot area, see `grid`. Omitted: no grid.",
+          "name": "grid",
+          "type": "Press chart grid"
+        },
+        "height": {
+          "default": "0",
+          "doc": "Height of the chart.",
+          "name": "height",
+          "type": "number"
+        },
+        "location": {
+          "default": "required",
+          "doc": "The location of all series, a table location (4.2): `name`, `display`, `longitude`, `latitude`, `tz`. The time zone is looked up by coordinates when a series uses `localtime: \"station\"` and `tz` is not given.",
+          "name": "location",
+          "type": "Press table locations"
+        },
+        "margins": {
+          "default": "{}",
+          "doc": "Insets of the plot area, see `margins`.",
+          "name": "margins",
+          "type": "Press chart margins"
+        },
+        "period": {
+          "default": "{}",
+          "doc": "The days and slots of the chart, see `period`.",
+          "name": "period",
+          "type": "Press chart period"
+        },
+        "series": {
+          "default": "required",
+          "doc": "Non-empty array of series, see `series[]`, else throws.",
+          "name": "series",
+          "type": "[Press chart series]"
+        },
+        "title": {
+          "default": "none",
+          "doc": "A text centred below the plot area, see `title`. Omitted: no title.",
+          "name": "title",
+          "type": "Press chart title"
+        },
+        "width": {
+          "default": "0",
+          "doc": "Width of the chart. The plot area inside the margins must have a positive width and height, else throws.",
+          "name": "width",
+          "type": "number"
+        },
+        "x": {
+          "default": "0",
+          "doc": "Left edge of the chart.",
+          "name": "x",
+          "type": "number"
+        },
+        "x_axis": {
+          "default": "{}",
+          "doc": "The slot labels, see `x_axis`.",
+          "name": "x_axis",
+          "type": "Press chart x_axis"
+        },
+        "y": {
+          "default": "0",
+          "doc": "Top edge of the chart.",
+          "name": "y",
+          "type": "number"
+        },
+        "y_axis": {
+          "default": "{}",
+          "doc": "The value axis and its labels, see `y_axis`.",
+          "name": "y_axis",
+          "type": "Press chart y_axis"
+        }
+      }
+    },
     "extreme": {
       "layerType": "extreme",
       "settings": {
@@ -446,6 +576,296 @@
           "doc": "two ints — climatology: set the year of the window start and end",
           "name": "years",
           "type": "array of 2 int"
+        }
+      }
+    },
+    "Press centres high": {
+      "name": "Press centres high",
+      "settings": {
+        "class": {
+          "default": "none",
+          "doc": "CSS class of the `<text>` or `<use>`.",
+          "name": "class",
+          "type": "string"
+        },
+        "scale": {
+          "default": "1",
+          "doc": "Symbol scale. Used with `symbol` only.",
+          "name": "scale",
+          "type": "number"
+        },
+        "symbol": {
+          "default": "none",
+          "doc": "Symbol path, as in a table symbol cell, e.g. `weather/1_II/1`.",
+          "name": "symbol",
+          "type": "string"
+        },
+        "text": {
+          "default": "none",
+          "doc": "The letter (or text) drawn at the centre. Exactly one of `text` and `symbol` is required, else throws.",
+          "name": "text",
+          "type": "string"
+        }
+      }
+    },
+    "Press centres value": {
+      "name": "Press centres value",
+      "settings": {
+        "class": {
+          "default": "none",
+          "doc": "CSS class of the value `<text>`.",
+          "name": "class",
+          "type": "string"
+        },
+        "dx": {
+          "default": "0",
+          "doc": "Offset of the value text from the centre.",
+          "name": "dx",
+          "type": "number"
+        },
+        "dy": {
+          "default": "0",
+          "doc": "",
+          "name": "dy",
+          "type": "number"
+        },
+        "format": {
+          "default": "{}",
+          "doc": "Number format of the value (9.3) with the page defaults.",
+          "name": "format",
+          "type": "Press number format"
+        }
+      }
+    },
+    "Press chart frame": {
+      "name": "Press chart frame",
+      "settings": {
+        "class": {
+          "default": "\"frame\"",
+          "doc": "CSS class of the frame `<rect>`.",
+          "name": "class",
+          "type": "string"
+        }
+      }
+    },
+    "Press chart grid": {
+      "name": "Press chart grid",
+      "settings": {
+        "class": {
+          "default": "\"grid\"",
+          "doc": "CSS class of the grid `<line>`s.",
+          "name": "class",
+          "type": "string"
+        }
+      }
+    },
+    "Press chart margins": {
+      "name": "Press chart margins",
+      "settings": {
+        "bottom": {
+          "default": "8",
+          "doc": "Room for the x tick labels and the title.",
+          "name": "bottom",
+          "type": "number"
+        },
+        "left": {
+          "default": "12",
+          "doc": "Room for the y tick labels.",
+          "name": "left",
+          "type": "number"
+        },
+        "right": {
+          "default": "2",
+          "doc": "",
+          "name": "right",
+          "type": "number"
+        },
+        "top": {
+          "default": "2",
+          "doc": "",
+          "name": "top",
+          "type": "number"
+        }
+      }
+    },
+    "Press chart period": {
+      "name": "Press chart period",
+      "settings": {
+        "from": {
+          "default": "\"month_start\"",
+          "doc": "`\"month_start\"` (the first day of the month of the product day) or `{\"day\": N}` (N days from the product day, an int within ±366), else throws.",
+          "name": "from",
+          "type": "string or object"
+        },
+        "step": {
+          "default": "\"day\"",
+          "doc": "The slots: `day` (one per day) or `month` (one per calendar month, the days of the month within the period), else throws. `month` needs an `aggregate` in every series, else throws.",
+          "name": "step",
+          "type": "string"
+        },
+        "to": {
+          "default": "{\"day\": 0}",
+          "doc": "`{\"day\": N}`, the last day of the period; a string throws. A `from.day` greater than `to.day` throws, a period of more than 366 days throws at render.",
+          "name": "to",
+          "type": "object"
+        }
+      }
+    },
+    "Press chart series": {
+      "name": "Press chart series",
+      "settings": {
+        "aggregate": {
+          "default": "none",
+          "doc": "Time aggregation over a window of each day, the table cell `aggregate` block (9.2), e.g. `{\"function\": \"max\", \"hours\": [8, 19]}`. Climatology: `years` reads the same day of the given year. Its `function` also combines the daily values of a month slot, and its `allow_missing` lets a slot skip missing days (see above). Required with `period.step: \"month\"`.",
+          "name": "aggregate",
+          "type": "Press aggregate"
+        },
+        "class": {
+          "default": "\"series\"",
+          "doc": "CSS class of the `<polyline>`s, `<rect>`s or reference `<line>`s.",
+          "name": "class",
+          "type": "string"
+        },
+        "dash": {
+          "default": "none",
+          "doc": "`stroke-dasharray` of the line or reference mark, e.g. `[2, 1]`. Not a non-empty array of non-negative numbers throws.",
+          "name": "dash",
+          "type": "array of number"
+        },
+        "hour": {
+          "default": "12",
+          "doc": "The hour of each day, 0-23, else throws. Without `aggregate` the value at this hour; with it the window is resolved on the local day of this hour (and from it with `relative`).",
+          "name": "hour",
+          "type": "int"
+        },
+        "localtime": {
+          "default": "by the page `compat`",
+          "doc": "The local time mode of `hour` and of the aggregate window (9.1): `utc`, `product`, `station` or `legacy`, else throws.",
+          "name": "localtime",
+          "type": "string"
+        },
+        "offset": {
+          "default": "0",
+          "doc": "`bar` and `reference`: the shift of the bar centre from the slot centre as a fraction of the slot, in [-1, 1], else throws, e.g. `-0.2` and `0.2` for two side by side series of width 0.4. Given on a `line` series throws.",
+          "name": "offset",
+          "type": "number"
+        },
+        "parameter": {
+          "default": "required",
+          "doc": "The parameter, e.g. `Temperature`, `NormalMaxTemperatureF50`. Not available in the data throws at render.",
+          "name": "parameter",
+          "type": "string"
+        },
+        "producer": {
+          "default": "layer producer",
+          "doc": "The querydata of the series, else the layer `producer`, else the plugin default model. An observation producer throws.",
+          "name": "producer",
+          "type": "string"
+        },
+        "type": {
+          "default": "required",
+          "doc": "`line` (a polyline through the slot values), `bar` (a `<rect>` per slot from 0 to the value) or `reference` (a horizontal `<line>` per slot at the value, e.g. the normals), else throws; a missing `type` throws `chart series needs a 'type'`.",
+          "name": "type",
+          "type": "string"
+        },
+        "width": {
+          "default": "0.8",
+          "doc": "`bar` and `reference`: the width as a fraction of the slot, in (0, 1], else throws. Given on a `line` series throws.",
+          "name": "width",
+          "type": "number"
+        }
+      }
+    },
+    "Press chart title": {
+      "name": "Press chart title",
+      "settings": {
+        "class": {
+          "default": "\"title\"",
+          "doc": "CSS class of the title.",
+          "name": "class",
+          "type": "string"
+        },
+        "dy": {
+          "default": "0",
+          "doc": "Baseline of the title from the bottom edge of the chart (`y + height`), negative is up.",
+          "name": "dy",
+          "type": "number"
+        },
+        "format": {
+          "default": "none",
+          "doc": "Time format (9.4) of the product day in the layer language, e.g. `\"%~B %Y\"` = `Elokuu 2008`.",
+          "name": "format",
+          "type": "string"
+        },
+        "text": {
+          "default": "none",
+          "doc": "The title, or per language `{\"fi\": \"...\", \"sv\": \"...\"}`: the layer language, then the plugin's default language, else empty. Exactly one of `text` and `format` is required, else throws.",
+          "name": "text",
+          "type": "string or object"
+        }
+      }
+    },
+    "Press chart x_axis": {
+      "name": "Press chart x_axis",
+      "settings": {
+        "class": {
+          "default": "\"x_axis\"",
+          "doc": "CSS class of the labels.",
+          "name": "class",
+          "type": "string"
+        },
+        "dy": {
+          "default": "4",
+          "doc": "Baseline of the labels below the plot area.",
+          "name": "dy",
+          "type": "number"
+        },
+        "every": {
+          "default": "5",
+          "doc": "A label on every N-th slot, starting from the first slot of the period. Less than 1 throws.",
+          "name": "every",
+          "type": "int"
+        },
+        "format": {
+          "default": "\"%-d\"",
+          "doc": "Time format (9.4) of the slot labels, in the layer language: the first day of the slot at 12:00 in `press.tz`, e.g. `\"%~b\"` = `Tammi` for month slots.",
+          "name": "format",
+          "type": "string"
+        }
+      }
+    },
+    "Press chart y_axis": {
+      "name": "Press chart y_axis",
+      "settings": {
+        "class": {
+          "default": "\"y_axis\"",
+          "doc": "CSS class of the labels.",
+          "name": "class",
+          "type": "string"
+        },
+        "dx": {
+          "default": "-1.5",
+          "doc": "Offset of the label anchor (its right end) from the left edge of the plot area.",
+          "name": "dx",
+          "type": "number"
+        },
+        "dy": {
+          "default": "1.5",
+          "doc": "Offset of the label baseline from the tick, about half the font size centres the label.",
+          "name": "dy",
+          "type": "number"
+        },
+        "format": {
+          "default": "{}",
+          "doc": "Number format of the tick labels (9.3) with the page defaults (`zero_sign`, `decimal_separator`). Without an explicit `precision` the decimals of the tick step are used (step 5: 0 decimals, 0.5: 1, 0.25: 2), so labels never repeat.",
+          "name": "format",
+          "type": "object"
+        },
+        "max_ticks": {
+          "default": "6",
+          "doc": "The most ticks (and labels) of the axis, at least 3 (two ticks cannot cover values on both sides of 0), else throws.",
+          "name": "max_ticks",
+          "type": "int"
         }
       }
     },

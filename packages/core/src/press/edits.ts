@@ -24,7 +24,7 @@ function nodesOf(product: JsonValue, qids: string[]): PressNode[] | string {
 }
 
 /** Press layers placed by their own `x`, `y` keys (press-layers.md §4–7). */
-export const XY_LAYERS = new Set(["table", "timetext", "textblock", "image", "extreme"]);
+export const XY_LAYERS = new Set(["table", "timetext", "textblock", "image", "extreme", "chart"]);
 
 /** How a layer is moved: a group by its translate, a press layer by x/y; others cannot be moved. */
 export function moveKind(n: PressNode): "translate" | "xy" | undefined {

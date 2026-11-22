@@ -40,11 +40,18 @@ const LINKS: Record<string, Record<string, string>> = {
   "type:Press pointgrid locations": { place: "Press pointgrid place" },
   "layer:extreme": { at: "Press pointgrid at", aggregate: "Press aggregate", locations: "[Press table locations]", format: "Press number format" },
   "type:Press condition": { data: "Press condition data" },
+  "layer:centres": { at: "Press pointgrid at" },
+  "type:Press centres value": { format: "Press number format" },
+  "layer:chart": { location: "Press table locations" },
+  "type:Press chart series": { aggregate: "Press aggregate" },
   "type:Press condition data": { at: "Press pointgrid at", locations: "[Press table locations]" },
   "type:Press": { page: "Press page" },
   "layer:tag": { tags: "[Press tags entry]" },
   common: { press: "Press", condition: "Press condition" },
 };
+
+/** Filled while parsing: the structures the ### headings of a layer section name. */
+const HEADING_LINKS: Record<string, Record<string, string>> = {};
 
 /** Settings the reference describes in prose only. */
 const PROSE: { owner: string; doc: SettingDoc }[] = [
@@ -64,7 +71,10 @@ function target(h2: string, h3: string | undefined, h4: string | undefined, prev
     if (h3 === undefined || /Layer keys/.test(h3)) return { owner: `layer:${layer}` };
     const first = names(h3)[0]?.replace(/\[\]$/, "");
     if (!first) return undefined;
-    return { owner: first === "row_header" ? `type:Press ${layer} header` : `type:Press ${layer} ${first}` };
+    const struct = first === "row_header" ? `Press ${layer} header` : `Press ${layer} ${first}`;
+    // Every setting the heading names holds that structure (an array of it when its type says so).
+    for (const n of names(h3)) (HEADING_LINKS[`layer:${layer}`] ??= {})[n.replace(/\[\]$/, "")] = struct;
+    return { owner: `type:${struct}` };
   }
   if (/`tag` layer/.test(h2) && h3 && /`tags`/.test(h3)) return { owner: "layer:tag", prefix: "tags[]." };
   if (/Semantics/.test(h2) && h3) {
@@ -125,6 +135,11 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
     prev = "";
   }
   for (const p of PROSE) settingsOf(p.owner)[p.doc.name] ??= p.doc;
+  for (const [owner, links] of Object.entries(HEADING_LINKS)) {
+    const s = settingsOf(owner);
+    for (const [name, struct] of Object.entries(links))
+      if (s[name] && !/^Press /.test(s[name]!.type ?? "")) s[name] = { ...s[name]!, type: /array/i.test(s[name]!.type ?? "") ? `[${struct}]` : struct };
+  }
   for (const [owner, links] of Object.entries(LINKS)) {
     const s = settingsOf(owner);
     for (const [name, type] of Object.entries(links)) if (s[name]) s[name] = { ...s[name]!, type };

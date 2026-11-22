@@ -21,6 +21,9 @@ describe("press schema", () => {
     expect(structAt("table", ["cells", 0, "texts", 2])?.name).toBe("Press table texts");
     expect(structAt("pointgrid", ["locations", 3, "place"])?.name).toBe("Press pointgrid place");
     expect(structAt("pointgrid", ["cells", 0, "aggregate"])?.name).toBe("Press aggregate");
+    expect(structAt("centres", ["low"])?.name).toBe("Press centres high");
+    expect(structAt("chart", ["series", 1, "aggregate"])?.name).toBe("Press aggregate");
+    expect(structAt("chart", ["period"])?.name).toBe("Press chart period");
   });
   it("flags unknown settings of press layers and their strict structures", () => {
     expect(codes({ layer_type: "timetext", kind: "valid", hourz: 1 })).toEqual([["schema-unknown-setting", "hourz"]]);
