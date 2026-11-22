@@ -182,3 +182,21 @@ describe("press view run time", () => {
     expect(getTextMock).toHaveBeenLastCalledWith("/api/preview/map", { product: F, format: "svg", qid: "1", runtime: "2026-11-22T13:00:00Z", dayshift: "-1" });
   });
 });
+
+describe("press view stations", () => {
+  it("direct selection picks a pointgrid station; arrows move its place", async () => {
+    const pg: JsonValue = { views: [{ qid: "map", layers: [{ qid: "pg", layer_type: "pointgrid", locations: [
+      { name: "Oulu", longitude: 25.5, latitude: 65 }, { name: "Turku", longitude: 22.3, latitude: 60.4, place: { x: 10, y: 20 } }] }] }] };
+    getTextMock.mockResolvedValue({ ok: true, value: `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g data-qid="map"><g data-qid="pg">
+      <g data-qid="pg/0" data-x="50" data-y="10"><text>-3</text></g><g data-qid="pg/1" data-x="10" data-y="20"><text>1</text></g></g></g></svg>` });
+    render(<PressView file={F} hash="h0" root={pg} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Direct" }));
+    const t = page().querySelector('[data-qid="pg/0"] text')!;
+    fireEvent.pointerDown(t, { button: 0 }); fireEvent.pointerUp(t);
+    expect(screen.getByRole("region", { name: "Properties of Oulu (station 0 of pg)" })).toBeTruthy();
+    fireEvent.keyDown(page(), { key: "ArrowLeft" });
+    await act(async () => {});
+    expect(lastEdit().edits[0].json).toEqual([{ op: "set", path: ["views", 0, "layers", 0, "locations", 0, "place"], value: { dx: -1, dy: 0 } }]);
+  });
+});

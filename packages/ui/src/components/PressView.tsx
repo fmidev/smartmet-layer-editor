@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { groupEdits, moveEdits, moveKind, pressTree, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { groupEdits, moveEdits, moveKind, pressTree, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { saveBatch } from "../edit/session";
 import { nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
@@ -24,6 +24,16 @@ export interface PressViewProps {
 interface Drag { x: number; y: number; dx: number; dy: number; moved: boolean; els: { el: Element; base: string | null }[] }
 
 const MARK = "[data-qid]";
+
+/** The `<qid>/<i>` mark of the station group around el inside the pointgrid layer qid, if any. */
+function stationMark(el: Element, qid: string): string | undefined {
+  for (let e: Element | null = el; e; e = e.parentElement) {
+    const m = e.getAttribute("data-qid");
+    if (m && m.startsWith(`${qid}/`) && /\/\d+$/.test(m)) return m;
+    if (m === qid) return undefined;
+  }
+  return undefined;
+}
 const cssEscape = (s: string) => s.replace(/["\\]/g, "\\$&");
 const label = (n: PressNode) => n.qid ?? (n.include ? n.include : `(${n.kind})`);
 
@@ -89,7 +99,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
 
   // Selection that no longer exists (after an undo, ungroup, edit elsewhere) is dropped.
   useEffect(() => {
-    setSelected((s) => { const k = s.filter((q) => index.has(q)); return k.length === s.length ? s : k; });
+    setSelected((s) => { const k = s.filter((q) => index.has(q) || stationOf(root ?? null, q) !== undefined); return k.length === s.length ? s : k; });
     setIsolation((g) => (g !== undefined && !index.get(g)?.group ? undefined : g));
   }, [index]);
 
@@ -180,7 +190,9 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     const hit = hitNode(e.target);
     const pick = hit ? pickTarget(hit, tool, isoNode, lockedNodes) : undefined;
     if (!pick?.qid) { if (!e.shiftKey) setSelected([]); return; }
-    const q = pick.qid;
+    // Direct selection of a pointgrid station: its own mark (<qid>/<i>).
+    const station = tool === "direct" && pick.kind === "pointgrid" && e.target instanceof Element ? stationMark(e.target, pick.qid) : undefined;
+    const q = station ?? pick.qid;
     const cur = selectedRef.current;
     let next = cur;
     if (e.shiftKey) next = cur.includes(q) ? cur.filter((s) => s !== q) : [...cur, q];
@@ -264,6 +276,13 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   const properties = () => {
     const edit = (edits: JsonEdit[], label: string) => { void save({ ok: true, edits }, label); };
     if (selected.length > 1) return <p className="note">{selected.length} items selected</p>;
+    const st = selected.length === 1 ? stationOf(root ?? null, selected[0]!) : undefined;
+    if (st) {
+      const lp = [...st.node.path, "locations", st.index];
+      const loc = valueOf({ ...st.node, path: lp });
+      const name = loc !== null && typeof loc === "object" && !Array.isArray(loc) && typeof loc.name === "string" ? loc.name : `#${st.index}`;
+      return <PressProperties key={selected[0]} title={`${name} (station ${st.index} of ${st.node.qid})`} value={loc} path={lp} settings={structSettings("Press pointgrid locations")} onEdit={edit} />;
+    }
     const n = selected.length === 1 ? index.get(selected[0]!) : undefined;
     if (!n) {
       const press = root !== null && typeof root === "object" && !Array.isArray(root) ? root.press : undefined;

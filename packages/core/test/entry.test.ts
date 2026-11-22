@@ -175,6 +175,7 @@ describe("package entries", () => {
         "isPureTranslate",
         "parseTranslate",
         "withTranslate",
+        "stationOf",
         "enumValues",
         "fieldKind",
         "panelSettings",

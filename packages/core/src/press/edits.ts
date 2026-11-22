@@ -24,7 +24,7 @@ function nodesOf(product: JsonValue, qids: string[]): PressNode[] | string {
 }
 
 /** Press layers placed by their own `x`, `y` keys (press-layers.md §4–7). */
-export const XY_LAYERS = new Set(["table", "timetext", "textblock", "image"]);
+export const XY_LAYERS = new Set(["table", "timetext", "textblock", "image", "extreme"]);
 
 /** How a layer is moved: a group by its translate, a press layer by x/y; others cannot be moved. */
 export function moveKind(n: PressNode): "translate" | "xy" | undefined {
@@ -57,14 +57,46 @@ function shiftEdits(product: JsonValue, n: PressNode, dx: number, dy: number): J
   return `${n.qid ?? "the layer"} (${n.kind}) has no position of its own; group it to move it`;
 }
 
-/** Moves the layers by (dx, dy) in their parents' units. */
+/** A pointgrid station mark: `<layer qid>/<location index>` (press-layers.md §11, §12.3). */
+export function stationOf(product: JsonValue, mark: string): { node: PressNode; index: number } | undefined {
+  const m = /^(.*)\/(\d+)$/.exec(mark);
+  if (!m) return undefined;
+  const node = findNode(pressTree(product), m[1]!);
+  if (!node || node.kind !== "pointgrid") return undefined;
+  const locs = valueAt(product, [...node.path, "locations"]);
+  const index = Number(m[2]);
+  return Array.isArray(locs) && index < locs.length ? { node, index } : undefined;
+}
+
+/**
+ * Moves a station's drawn position: a place in pixels ({x, y}) by x/y, any other (a lon/lat place, only an
+ * offset, or none: the data point) by the pixel offset place.dx/dy, so it stays anchored to its town.
+ */
+function stationEdits(product: JsonValue, s: { node: PressNode; index: number }, dx: number, dy: number): JsonEdit[] {
+  const lp = [...s.node.path, "locations", s.index];
+  const loc = valueAt(product, lp);
+  const place = isObj(loc) && isObj(loc.place) ? loc.place : undefined;
+  if (!place) return [{ op: "set", path: [...lp, "place"], value: { dx: round(dx), dy: round(dy) } }];
+  const pixels = place.x !== undefined && place.longitude === undefined;
+  const [kx, ky] = pixels ? ["x", "y"] : ["dx", "dy"];
+  const out: JsonEdit[] = [];
+  if (dx !== 0) out.push({ op: "set", path: [...lp, "place", kx], value: round(num(place[kx]) + dx) });
+  if (dy !== 0) out.push({ op: "set", path: [...lp, "place", ky], value: round(num(place[ky]) + dy) });
+  return out;
+}
+
+/** Moves the layers (and pointgrid stations, by their `<qid>/<i>` marks) by (dx, dy) in their parents' units. */
 export function moveEdits(product: JsonValue, qids: string[], dx: number, dy: number): PressEditResult {
+  const stations = qids.map((q) => stationOf(product, q));
+  const stationEditsAll = stations.flatMap((s) => (s ? stationEdits(product, s, dx, dy) : []));
+  qids = qids.filter((_, i) => !stations[i]);
+  if (qids.length === 0) return { ok: true, edits: stationEditsAll };
   const nodes = nodesOf(product, qids);
   if (typeof nodes === "string") return refuse(nodes);
   // A layer inside another selected layer moves with it.
   const chosen = new Set(nodes);
   const top = nodes.filter((n) => { for (let p = n.parent; p; p = p.parent) if (chosen.has(p)) return false; return true; });
-  const edits: JsonEdit[] = [];
+  const edits: JsonEdit[] = [...stationEditsAll];
   for (const n of top) {
     const e = shiftEdits(product, n, dx, dy);
     if (typeof e === "string") return refuse(e);

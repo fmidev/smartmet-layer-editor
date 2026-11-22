@@ -152,3 +152,44 @@ describe("press edits", () => {
     expect(ungroupEdits(JSON.parse(P), "free").ok).toBe(false);
   });
 });
+
+describe("pointgrid stations", () => {
+  const G = `{
+  "views": [
+    {
+      "qid": "map",
+      "layers": [
+        {
+          "qid": "pg",
+          "layer_type": "pointgrid",
+          "locations": [
+            { "name": "A", "longitude": 25, "latitude": 60 },
+            { "name": "B", "longitude": 24, "latitude": 61, "place": { "longitude": 24.5, "latitude": 61, "dx": 2 } },
+            { "name": "C", "longitude": 23, "latitude": 62, "place": { "x": 10, "y": 20 } }
+          ]
+        },
+        { "qid": "ex", "layer_type": "extreme", "x": 1, "y": 1 }
+      ]
+    }
+  ]
+}
+`;
+  const p = () => JSON.parse(G);
+  it("a station without a place gets a pixel offset", () => {
+    const r = apply(G, moveEdits(p(), ["pg/0"], 3, -4));
+    expect(r.value.views[0].layers[0].locations[0].place).toEqual({ dx: 3, dy: -4 });
+  });
+  it("a lon/lat place moves by its offset, a pixel place by x/y", () => {
+    const r = apply(G, moveEdits(p(), ["pg/1", "pg/2"], 1, 1));
+    expect(r.value.views[0].layers[0].locations[1].place).toEqual({ longitude: 24.5, latitude: 61, dx: 3, dy: 1 });
+    expect(r.value.views[0].layers[0].locations[2].place).toEqual({ x: 11, y: 21 });
+  });
+  it("stations and layers move together; extreme moves by x/y", () => {
+    const r = apply(G, moveEdits(p(), ["pg/0", "ex"], 1, 0));
+    expect(r.value.views[0].layers[1]).toMatchObject({ x: 2, y: 1 });
+    expect(r.value.views[0].layers[0].locations[0].place).toEqual({ dx: 1, dy: 0 });
+  });
+  it("a station index out of range is not a station", () => {
+    expect(moveEdits(p(), ["pg/7"], 1, 1).ok).toBe(false);
+  });
+});

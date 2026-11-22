@@ -12,6 +12,89 @@
     }
   },
   "layers": {
+    "extreme": {
+      "layerType": "extreme",
+      "settings": {
+        "aggregate": {
+          "default": "none",
+          "doc": "Time aggregation of each candidate over a window of the local day of the `at` time, the table cell `aggregate` block (9.2).",
+          "name": "aggregate",
+          "type": "Press aggregate"
+        },
+        "at": {
+          "default": "none",
+          "doc": "The time, as in the pointgrid (12.4): `day`, `hour`, `localtime`. `localtime: \"station\"` without `locations` throws. The generic `time` key keeps its usual meaning, the valid time (1).",
+          "name": "at",
+          "type": "Press pointgrid at"
+        },
+        "companions": {
+          "default": "{}",
+          "doc": "Companion values by placeholder name, see `companions.<name>`. A name that is not letters, digits and `_` (not starting with a digit) or is `value`, `place` or `time` throws.",
+          "name": "companions",
+          "type": "object"
+        },
+        "format": {
+          "default": "{}",
+          "doc": "Number format of `{value}` (9.3), with the page defaults.",
+          "name": "format",
+          "type": "Press number format"
+        },
+        "function": {
+          "default": "required",
+          "doc": "`max` or `min`, else throws.",
+          "name": "function",
+          "type": "string"
+        },
+        "locations": {
+          "default": "none",
+          "doc": "Non-empty array of table locations (4.2, without `place`), else throws. Omitted: all stations of point data.",
+          "name": "locations",
+          "type": "[Press table locations]"
+        },
+        "missing": {
+          "default": "\"-\"",
+          "doc": "The whole text when every candidate is missing.",
+          "name": "missing",
+          "type": "string"
+        },
+        "names": {
+          "default": "{}",
+          "doc": "Display names of data station names: `{\"<station name in data>\": {\"fi\": \"...\", \"sv\": \"...\"}}`. The layer language, then the plugin's default language, else the data name. Not an object throws.",
+          "name": "names",
+          "type": "object"
+        },
+        "parameter": {
+          "default": "required",
+          "doc": "The parameter of the extreme (generic layer key), e.g. `Temperature`. Not available in the data throws.",
+          "name": "parameter",
+          "type": "string"
+        },
+        "text": {
+          "default": "\"{value} {place}\"",
+          "doc": "The text template. Placeholders: `{value}`, `{place}`, `{time}` and the companion names. An unknown placeholder, an empty one or an unterminated `{` throws at init. Other text is copied.",
+          "name": "text",
+          "type": "string"
+        },
+        "time_format": {
+          "default": "\"%H:%M\"",
+          "doc": "Format of `{time}` (9.4). The time is shown in UTC for `localtime: \"utc\"`, in the location's zone for `\"station\"`, else in `press.tz`. `{time}` is empty when the extreme has no time (no `aggregate` with `min` or `max`, or gridded data).",
+          "name": "time_format",
+          "type": "string"
+        },
+        "x": {
+          "default": "0",
+          "doc": "Text anchor position.",
+          "name": "x",
+          "type": "number"
+        },
+        "y": {
+          "default": "0",
+          "doc": "",
+          "name": "y",
+          "type": "number"
+        }
+      }
+    },
     "image": {
       "layerType": "image",
       "settings": {
@@ -373,7 +456,7 @@
           "default": "none",
           "doc": "Data availability, see `condition.data` below. Holds when the producer's querydata has a non-missing value of the parameter at the given time.",
           "name": "data",
-          "type": "object"
+          "type": "Press condition data"
         },
         "dates": {
           "default": "none (any date)",
@@ -404,6 +487,58 @@
           "doc": "Non-empty, each `1`, `2`, `3`, `4`, `5`, `6` or `7` (ISO: 1 = Monday, 7 = Sunday), else throws. Holds when the product day is one of the weekdays.",
           "name": "weekdays",
           "type": "array of int"
+        }
+      }
+    },
+    "Press condition data": {
+      "name": "Press condition data",
+      "settings": {
+        "day": {
+          "default": "required",
+          "doc": "Days from the product day (9.1, including `dayshift`), negative for earlier days.",
+          "name": "day",
+          "type": "int"
+        },
+        "hour": {
+          "default": "required",
+          "doc": "0-23 else throws. Wall clock hour in `press.tz` on that day; a nonexistent local hour (spring forward) moves one hour forward, as in `table`.",
+          "name": "hour",
+          "type": "int"
+        },
+        "location": {
+          "default": "none (any location)",
+          "doc": "`{\"longitude\": 24.94, \"latitude\": 60.17}`, both required numbers. Tests that point only: the nearest station of point data, or the interpolated value of grid data (missing outside the grid). Without it any location or grid point with a value at that time makes the condition hold; grid data is scanned until the first valid value.",
+          "name": "location",
+          "type": "object"
+        },
+        "parameter": {
+          "default": "required",
+          "doc": "Parameter name as in `table` cells, for example `Temperature`. An unknown name or a parameter the data does not have throws.",
+          "name": "parameter",
+          "type": "string"
+        },
+        "producer": {
+          "default": "required",
+          "doc": "Querydata producer. An unknown producer (no data for it) throws; it is a configuration error, not a false condition.",
+          "name": "producer",
+          "type": "string"
+        }
+      }
+    },
+    "Press extreme companions.<name>": {
+      "name": "Press extreme companions.<name>",
+      "settings": {
+        "format": {
+          "default": "{}",
+          "doc": "Number format (9.3) with the page defaults: precision 0 and no plus sign unless given. A missing value prints the format's `missing` text.",
+          "name": "format",
+          "type": "object"
+        },
+        "parameter": {
+          "default": "required",
+          "doc": "Parameter read at the extreme's place and time, e.g. `Year`. Not available in the data throws.",
+          "name": "parameter",
+          "type": "string"
         }
       }
     },
@@ -568,6 +703,18 @@
     "Press pointgrid place": {
       "name": "Press pointgrid place",
       "settings": {
+        "dx": {
+          "default": "0",
+          "doc": "Offset in pixels added to the projected position (or to `x`), after the projection and before the `dx` of each cell. Allowed with both forms and alone. The editor writes the dragged station here.",
+          "name": "dx",
+          "type": "number"
+        },
+        "dy": {
+          "default": "0",
+          "doc": "As `dx`, vertical.",
+          "name": "dy",
+          "type": "number"
+        },
         "latitude": {
           "default": "none",
           "doc": "Requires `longitude`.",

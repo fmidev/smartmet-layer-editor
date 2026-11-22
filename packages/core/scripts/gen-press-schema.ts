@@ -38,6 +38,9 @@ const LINKS: Record<string, Record<string, string>> = {
   },
   "layer:pointgrid": { locations: "[Press pointgrid locations]", at: "Press pointgrid at", cells: "[Press table cells]" },
   "type:Press pointgrid locations": { place: "Press pointgrid place" },
+  "layer:extreme": { at: "Press pointgrid at", aggregate: "Press aggregate", locations: "[Press table locations]", format: "Press number format" },
+  "type:Press condition": { data: "Press condition data" },
+  "type:Press condition data": { at: "Press pointgrid at", locations: "[Press table locations]" },
   "type:Press": { page: "Press page" },
   "layer:tag": { tags: "[Press tags entry]" },
   common: { press: "Press", condition: "Press condition" },
@@ -73,6 +76,7 @@ function target(h2: string, h3: string | undefined, h4: string | undefined, prev
       const sub = names(h4)[0];
       if (sub === "settings") return { owner: "type:Press settings file" };
       if (sub === "settings.switches.<name>") return { owner: "type:Press switch" };
+      if (sub === "condition.data") return { owner: "type:Press condition data" };
       return undefined;
     }
   }
