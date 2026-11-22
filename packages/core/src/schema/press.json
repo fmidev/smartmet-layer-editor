@@ -199,7 +199,7 @@
         },
         "kind": {
           "default": "\"valid\"",
-          "doc": "`valid`, `now`, `origintime`, `sunrise`, `sunset`, else throws.",
+          "doc": "`valid`, `now`, `origintime`, `sunrise`, `sunset`, else throws. `now` is the run time: the Dali request parameter `runtime` if given (9.6), else the wall clock.",
           "name": "kind",
           "type": "string"
         },
@@ -347,27 +347,32 @@
       "name": "Press condition",
       "settings": {
         "dates": {
-          "doc": "non-empty, each `\"ddmm-ddmm\"` with a valid day and month (2902 allowed) — the product day is in any of the inclusive ranges; a range whose end is before its start wraps the year (`\"0112-2802\"` = 1.12. - 28.2.)",
+          "default": "none (any date)",
+          "doc": "Non-empty, each `\"ddmm-ddmm\"` with a valid day and month (2902 allowed), else throws. Holds when the product day is in any of the inclusive ranges; a range whose end is before its start wraps the year (`\"0112-2802\"` = 1.12. - 28.2.).",
           "name": "dates",
           "type": "array of string"
         },
         "min_run_hour": {
-          "doc": "0-23 — the hour of the run time in `press.tz` is at least this",
+          "default": "none (any hour)",
+          "doc": "0-23, else throws. Holds when the hour of the run time in `press.tz` is at least this.",
           "name": "min_run_hour",
           "type": "int"
         },
         "not": {
-          "doc": "negates the result of all the other keys",
+          "default": "false",
+          "doc": "`true` or `false`, else throws. `true` negates the result of all the other keys.",
           "name": "not",
           "type": "bool"
         },
         "switch": {
-          "doc": "any non-empty name — the customer switch is on for the product day (below)",
+          "default": "none",
+          "doc": "Any non-empty name, else throws. Holds when the customer switch is on for the product day (see `settings` below).",
           "name": "switch",
           "type": "string"
         },
         "weekdays": {
-          "doc": "non-empty, each 1-7 (ISO: 1 = Monday, 7 = Sunday) — the product day is one of the weekdays",
+          "default": "none (any day)",
+          "doc": "Non-empty, each `1`, `2`, `3`, `4`, `5`, `6` or `7` (ISO: 1 = Monday, 7 = Sunday), else throws. Holds when the product day is one of the weekdays.",
           "name": "weekdays",
           "type": "array of int"
         }
@@ -464,6 +469,40 @@
           "doc": "greater than 0 — Trim (finished page) size in `unit`.",
           "name": "width",
           "type": "number"
+        }
+      }
+    },
+    "Press settings file": {
+      "name": "Press settings file",
+      "settings": {
+        "switches": {
+          "default": "{}",
+          "doc": "Switch name (any string) to a switch object, see `settings.switches.<name>`. A switch not listed is off, except the built-in default of `winter_time`.",
+          "name": "switches",
+          "type": "object"
+        },
+        "variables": {
+          "default": "{}",
+          "doc": "Variable name (any string) to a number, see `settings.variables.<name>`.",
+          "name": "variables",
+          "type": "object"
+        }
+      }
+    },
+    "Press switch": {
+      "name": "Press switch",
+      "settings": {
+        "default_dates": {
+          "default": "none",
+          "doc": "Each `\"ddmm-ddmm\"` as in the condition `dates`, else throws. With `value` `\"default\"`, the switch is on when the product day is in any of the ranges. Without them the switch is off, except `winter_time`, whose built-in default is \"no daylight saving time in `press.tz` on the product day at 12 UTC\" (qdpress `Talviaika = OLETUS`, \"todellinen\").",
+          "name": "default_dates",
+          "type": "array of string"
+        },
+        "value": {
+          "default": "\"default\"",
+          "doc": "`\"on\"`, `\"off\"` or `\"default\"`, else throws. `\"on\"` and `\"off\"` are used as is; `\"default\"` uses `default_dates`.",
+          "name": "value",
+          "type": "string"
         }
       }
     },

@@ -49,7 +49,7 @@ const PROSE: { owner: string; doc: SettingDoc }[] = [
 ];
 
 /** The struct or layer a table belongs to, from its headings and the paragraph before it. */
-function target(h2: string, h3: string | undefined, prev: string): { owner: string; prefix?: string } | undefined {
+function target(h2: string, h3: string | undefined, h4: string | undefined, prev: string): { owner: string; prefix?: string } | undefined {
   if (/The `press` block/.test(h2)) return h3 && /`press\.page`/.test(h3) ? { owner: "type:Press page" } : h3 ? undefined : { owner: "type:Press" };
   const layer = /Layer `(\w+)`/.exec(h2)?.[1];
   if (layer) {
@@ -63,7 +63,14 @@ function target(h2: string, h3: string | undefined, prev: string): { owner: stri
   if (/Semantics/.test(h2) && h3) {
     if (/`aggregate`/.test(h3)) return { owner: "type:Press aggregate" };
     if (/Number formatting/.test(h3)) return { owner: "type:Press number format" };
-    if (/Conditions/.test(h3)) return { owner: "type:Press condition" };
+    if (/Conditions/.test(h3)) {
+      // The customer settings file (press.settings) under #### headings; `settings.variables.<name>` is a map of numbers.
+      if (h4 === undefined) return { owner: "type:Press condition" };
+      const sub = names(h4)[0];
+      if (sub === "settings") return { owner: "type:Press settings file" };
+      if (sub === "settings.switches.<name>") return { owner: "type:Press switch" };
+      return undefined;
+    }
   }
   return undefined;
 }
@@ -77,13 +84,14 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
     return (out.types[name] ??= { name, settings: {} }).settings;
   };
   const lines = markdown.split(/\r?\n/);
-  let h2 = "", h3: string | undefined, prev = "", inCode = false;
+  let h2 = "", h3: string | undefined, h4: string | undefined, prev = "", inCode = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (line.startsWith("```")) { inCode = !inCode; continue; }
     if (inCode) continue;
-    if (line.startsWith("## ")) { h2 = line; h3 = undefined; prev = ""; continue; }
-    if (line.startsWith("### ")) { h3 = line; prev = ""; continue; }
+    if (line.startsWith("## ")) { h2 = line; h3 = undefined; h4 = undefined; prev = ""; continue; }
+    if (line.startsWith("### ")) { h3 = line; h4 = undefined; prev = ""; continue; }
+    if (line.startsWith("#### ")) { h4 = line; prev = ""; continue; }
     if (!line.startsWith("|")) { if (line.trim() !== "") prev = line.trim(); continue; }
     // A table: header, separator, rows.
     const header = cells(line);
@@ -92,7 +100,7 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
     for (; j < lines.length && lines[j]!.startsWith("|"); j++) rows.push(cells(lines[j]!));
     i = j - 1;
     if (header[0] !== "Key") continue;
-    const t = target(h2, h3, prev);
+    const t = target(h2, h3, h4, prev);
     if (!t) continue;
     const hasDefault = header[2] === "Default";
     for (const r of rows) {
