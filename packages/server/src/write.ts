@@ -35,6 +35,8 @@ export const MAX_PLANNED_FILES = 2000;
 const CREATED_MODE = 0o644;
 const MAX_EDITS = 10_000;
 const MAX_LABEL = 200;
+/** The largest initial text of a file an edit creates. */
+const MAX_CREATE = 65_536;
 
 export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
@@ -121,9 +123,11 @@ export function parseBatch(body: unknown): BatchEditRequest {
   let count = 0;
   const seen = new Set<string>();
   const out: EditRequest[] = edits.map((e: unknown): EditRequest => {
-    if (!isObj(e) || !onlyKeys(e, ["file", "baseHash", "json", "css"]) || !isStr(e.file) || !isHash(e.baseHash))
+    if (!isObj(e) || !onlyKeys(e, ["file", "baseHash", "json", "css", "create"]) || !isStr(e.file) || !(isHash(e.baseHash) || (e.baseHash === "" && e.create !== undefined)))
       return bad("Bad edit request");
-    const { file, baseHash, json, css } = e;
+    const { file, baseHash, json, css, create } = e;
+    if (create !== undefined && (!isStr(create) || create.length > MAX_CREATE || baseHash !== "" || json === undefined))
+      return bad("create needs a text, an empty baseHash and JSON edits", file);
     if ((json === undefined) === (css === undefined)) return bad("An edit has exactly one of json and css", file);
     if (seen.has(file)) return bad("A file appears twice in the batch", file);
     seen.add(file);
@@ -131,7 +135,7 @@ export function parseBatch(body: unknown): BatchEditRequest {
       if (!Array.isArray(json) || !json.every(isJsonEdit)) return bad("Bad JSON edit", file);
       if (ext(file) !== "json") return bad("JSON edits need a .json file", file);
       count += json.length;
-      return { file, baseHash, json };
+      return { file, baseHash, json, ...(create !== undefined ? { create } : {}) };
     }
     if (!Array.isArray(css) || !css.every(isCssEdit)) return bad("Bad CSS edit", file);
     if (ext(file) !== "css") return bad("CSS edits need a .css file", file);
@@ -464,12 +468,20 @@ export class Editor {
       if (s === undefined) {
         const target = writeTarget(this.co, e.file);
         const current = readCurrent(target);
-        if (current.kind === "absent") return stop(404, { error: "File not found", file: e.file });
-        s = { target, current, mode: current.mode, after: current.bytes };
-        plan.set(e.file, s);
+        if (e.create !== undefined) {
+          // A new file: absent now, written as the initial text with the edits applied.
+          if (current.kind === "file") return conflict(e.file, current.bytes);
+          const initial = new TextEncoder().encode(e.create);
+          s = { target, current, mode: CREATED_MODE, after: initial };
+          plan.set(e.file, s);
+        } else {
+          if (current.kind === "absent") return stop(404, { error: "File not found", file: e.file });
+          s = { target, current, mode: current.mode, after: current.bytes };
+          plan.set(e.file, s);
+        }
       }
       const base = s.after!;
-      if (sha256(base) !== e.baseHash) return conflict(e.file, base);
+      if (e.create === undefined && sha256(base) !== e.baseHash) return conflict(e.file, base);
       const text = decodeUtf8(base);
       if (text === undefined) return refused(e.file, "The file is not valid UTF-8 text; it cannot be edited safely");
       const r = e.json !== undefined ? applyJsonEdits(text, e.json) : applyCssEdits(text, e.css!);

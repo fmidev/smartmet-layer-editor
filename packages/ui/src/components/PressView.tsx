@@ -7,6 +7,7 @@ import { getText } from "../api";
 import { saveBatch } from "../edit/session";
 import { nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
 import { panelSettings, pressBlockSettings, PressProperties } from "./PressProperties";
+import { PressSettingsFile } from "./PressSettingsFile";
 
 export interface PressViewProps {
   file: string;
@@ -266,7 +267,15 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     const n = selected.length === 1 ? index.get(selected[0]!) : undefined;
     if (!n) {
       const press = root !== null && typeof root === "object" && !Array.isArray(root) ? root.press : undefined;
-      return <PressProperties title="Press settings" value={press} path={["press"]} settings={pressBlockSettings()} onEdit={edit} />;
+      const settingsFile = press !== null && typeof press === "object" && !Array.isArray(press) && typeof press.settings === "string" ? press.settings : undefined;
+      return (
+        <>
+          <PressProperties title="Press settings" value={press} path={["press"]} settings={pressBlockSettings()} onEdit={edit} />
+          {settingsFile !== undefined
+            ? <PressSettingsFile productFile={file} setting={settingsFile} notify={notify} />
+            : <p className="note">Set <code>settings</code> above (e.g. press/settings.json) to keep customer switches such as snow_season.</p>}
+        </>
+      );
     }
     const v = valueOf(n);
     const obj = v !== null && typeof v === "object" && !Array.isArray(v) ? v : undefined;

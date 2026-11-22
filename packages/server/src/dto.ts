@@ -70,7 +70,8 @@ export interface SmartmetStatusDto {
 // Editing (POST, JSON bodies). Every request names files checkout-relative; baseHash is the SHA-256
 // hex of the raw bytes the edits were made against (FileDto.hash / ProductDto.hash).
 /** Exactly one of json/css, matching the file's extension. */
-export interface EditRequest { file: RelPath; baseHash: string; json?: JsonEdit[]; css?: CssEdit[] }
+/** create: the file must be absent (baseHash ""); it is written as this text with the JSON edits applied. */
+export interface EditRequest { file: RelPath; baseHash: string; json?: JsonEdit[]; css?: CssEdit[]; create?: string }
 /** Creates `to` (which must not exist; its directory must) with `from`'s bytes and mode. */
 export interface CopyRequest { from: RelPath; to: RelPath }
 /**

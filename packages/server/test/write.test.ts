@@ -144,6 +144,22 @@ describe("write api", () => {
     expect(after).toEqual(before);
   });
 
+  it("an edit with create writes a new file, undone by removing it", async () => {
+    const NEW = T.replace(/[^/]+\.json$/, "created-settings.json");
+    expect(fs.existsSync(abs(NEW))).toBe(false);
+    const r = await post("/api/edit", { edits: [{ file: NEW, baseHash: "", create: "{\n}\n", json: [{ op: "set", path: ["switches"], value: { snow_season: { value: "on" } } }] }], label: "Create settings" });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(read(NEW))).toEqual({ switches: { snow_season: { value: "on" } } });
+    expect((await post("/api/edit", { edits: [{ file: NEW, baseHash: "", create: "{}", json: [] }] })).status).toBe(409);
+    expect((await post("/api/undo")).status).toBe(200);
+    expect(fs.existsSync(abs(NEW))).toBe(false);
+  });
+
+  it("create is refused with a hash or without JSON edits", async () => {
+    expect((await post("/api/edit", { edits: [{ file: T, baseHash: sha(ISOBANDS), create: "{}", json: [] }] })).status).toBe(400);
+    expect((await post("/api/edit", { edits: [{ file: TEMP_CSS, baseHash: "", create: "", css: [] }] })).status).toBe(400);
+  });
+
   it("edit css", async () => {
     const r = await post("/api/edit", { edits: [{ file: TEMP_CSS, baseHash: sha(CSS), css: [{ op: "setDecl", className: "cold", prop: "fill", value: "#0000aa" }] }] });
     expect(r.status).toBe(200);
