@@ -212,3 +212,23 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .gridding-advisor { padding: 8px; overflow: auto; }
 .gridding-advisor .advice { margin-top: 8px; }
 .advice-entry { background: var(--hover); padding: 6px; font-size: 12px; }
+/* Press canvas */
+.press { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
+.press-toolbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.press-toolbar button[aria-pressed="true"] { background: var(--sel); }
+.press-iso { padding: 0 6px; border-left: 3px solid var(--accent); }
+.press-body { display: flex; gap: 8px; flex: 1; min-height: 300px; }
+.press-layers { width: 260px; overflow: auto; border-right: 1px solid var(--border); }
+.press-tree { list-style: none; margin: 0; padding-left: 12px; }
+.press-layers > .press-tree { padding-left: 0; }
+.press-row { display: flex; gap: 2px; align-items: baseline; white-space: nowrap; }
+.press-tree li.sel > .press-row { background: var(--sel); }
+.press-tree li.iso > .press-row { border-left: 3px solid var(--accent); }
+.press-tree .icon { border: none; background: none; color: var(--muted); cursor: pointer; width: 18px; padding: 0; }
+.press-canvas { position: relative; flex: 1; overflow: auto; outline: none; background: repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.press-canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.press-host { display: inline-block; outline: none; }
+.press-host[data-tool="direct"] { cursor: crosshair; }
+.press-host svg.press-page { display: block; max-width: 100%; height: auto; background: #fff; }
+.press-overlay { position: absolute; pointer-events: none; overflow: visible; }
+.press-overlay rect { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 2; }

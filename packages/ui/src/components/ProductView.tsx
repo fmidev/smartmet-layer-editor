@@ -18,6 +18,7 @@ import { SmoothingPanel } from "./SmoothingPanel";
 import { StylesView } from "./StylesView";
 import { Suggestions } from "./Suggestions";
 import { VariantsTable } from "./VariantsTable";
+import { PressView } from "./PressView";
 
 export interface Change { seq: number; /** absent: anything may have changed */ files?: string[]; /** after an SSE reconnect: events may have been missed */ reconnect?: true }
 type ProductRoute = Extract<Route, { view: "product" }>;
@@ -129,7 +130,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const go = (r: ProductRoute) => { window.location.hash = formatRoute(r); };
 
   const resolved = layer?.resolved;
-  const mode: ProductMode = resolved || wanted === "variants" || wanted === "styles" ? wanted : "raw"; // nothing to resolve (e.g. unparseable): show the raw text
+  const mode: ProductMode = resolved || wanted === "variants" || wanted === "styles" || wanted === "press" ? wanted : "raw"; // nothing to resolve (e.g. unparseable): show the raw text
   useEffect(() => { setScrollTo(undefined); }, [mode, layerIndex]); // positions differ per text
   useEffect(() => { setScaleNode(undefined); setSmoothNode(undefined); }, [layerIndex, mode]);
   // A line to show in the Raw editor (e.g. a style override's Edit), once the text is there.
@@ -261,6 +262,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
           <button aria-pressed={mode === "raw"} onClick={() => go({ ...route, mode: "raw" })}>Raw</button>
           {hasStyles && <button aria-pressed={mode === "styles"} onClick={() => go({ ...route, mode: "styles" })}>Styles</button>}
           {dto.hasVariants && <button aria-pressed={mode === "variants"} onClick={() => go({ ...route, mode: "variants" })}>Variants</button>}
+          {p.root === "dali" && <button aria-pressed={mode === "press"} title="The page as a canvas: select, move and group" onClick={() => go({ ...route, mode: "press" })}>Press</button>}
         </span>
         {edit.bar}
       </header>
@@ -283,10 +285,14 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
           </select>
         </p>
       )}
-      <div className="pbody">
+      {mode === "press" ? (
+        dto.text === undefined || !dto.hash || p.root !== "dali"
+          ? <p className="note">{p.root !== "dali" ? "The press canvas is for Dali products." : "The product file cannot be read."}</p>
+          : <PressView file={file} hash={dto.hash} root={root} refresh={refresh.seq} notify={setNotice} onSaved={reload} />
+      ) : <div className="pbody">
         {layer && <aside className="outline-pane"><Outline nodes={layer.outline} onPick={pick} productFile={file} variant={dto.hasVariants ? layer?.name : undefined} actions={actions} extra={layerButtons} /></aside>}
         <div className="code-pane">{pane()}</div>
-      </div>
+      </div>}
       <IssueList issues={dto.issues} productFile={file} />
     </div>
   );

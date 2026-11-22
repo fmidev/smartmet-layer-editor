@@ -1,0 +1,105 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JsonValue } from "@smartmet-layer-editor/core";
+
+const postMock = vi.fn();
+const getTextMock = vi.fn();
+vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()),
+  post: (...a: unknown[]) => postMock(...a), getText: (...a: unknown[]) => getTextMock(...a) }));
+const { PressView } = await import("../src/components/PressView");
+
+const F = "dali/customers/press/products/p.json";
+const product: JsonValue = { views: [{ qid: "page", layers: [
+  { qid: "panel", tag: "g", attributes: { transform: "translate(10,20)" }, layers: [
+    { qid: "t", layer_type: "textblock", x: 1, y: 2 },
+    { qid: "box", tag: "rect" },
+  ] },
+  { qid: "logo", layer_type: "image", x: 5, y: 5 },
+] }] };
+const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g data-qid="page">
+  <g data-qid="panel" transform="translate(10,20)"><text data-qid="t" x="1" y="2">Hei</text><rect data-qid="box" width="3" height="3"/></g>
+  <use data-qid="logo" x="5" y="5"/><script>bad()</script></g></svg>`;
+
+const notify = vi.fn();
+const onSaved = vi.fn(() => Promise.resolve());
+const show = () => render(<PressView file={F} hash="h0" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+const page = () => screen.getByLabelText("Page");
+const el = (q: string) => page().querySelector(`[data-qid="${q}"]`)!;
+const lastEdit = () => postMock.mock.calls.at(-1)![1];
+
+beforeEach(() => {
+  postMock.mockReset(); getTextMock.mockReset(); notify.mockReset(); onSaved.mockClear();
+  getTextMock.mockResolvedValue({ ok: true, value: SVG });
+  postMock.mockResolvedValue({ status: 200, body: { files: [{ file: F, hash: "h1" }], undoId: "u1" } });
+});
+afterEach(cleanup);
+
+describe("press view", () => {
+  it("asks for the qid-marked SVG and inlines it without scripts", async () => {
+    show();
+    await act(async () => {});
+    expect(getTextMock).toHaveBeenCalledWith("/api/preview/map", { product: F, format: "svg", qid: "1" });
+    expect(el("t").textContent).toBe("Hei");
+    expect(page().querySelector("script")).toBeNull();
+  });
+
+  it("a click selects the top-level group, arrows move it as one edit", async () => {
+    show();
+    await act(async () => {});
+    fireEvent.pointerDown(el("t"), { button: 0 });
+    fireEvent.pointerUp(el("t"));
+    expect(screen.getByRole("toolbar").textContent).toContain("panel");
+    fireEvent.keyDown(page(), { key: "ArrowRight", shiftKey: true });
+    await act(async () => {});
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(lastEdit()).toMatchObject({ label: "Move panel", edits: [{ file: F, baseHash: "h0",
+      json: [{ op: "set", path: ["views", 0, "layers", 0, "attributes", "transform"], value: "translate(20,20)" }] }] });
+    expect(onSaved).toHaveBeenCalled();
+  });
+
+  it("double-click enters the group; then a click selects its child", async () => {
+    show();
+    await act(async () => {});
+    fireEvent.doubleClick(el("t"));
+    expect(screen.getByRole("toolbar").textContent).toContain("Inside panel");
+    fireEvent.pointerDown(el("t"), { button: 0 });
+    fireEvent.pointerUp(el("t"));
+    fireEvent.keyDown(page(), { key: "ArrowDown" });
+    await act(async () => {});
+    expect(lastEdit().edits[0].json).toEqual([{ op: "set", path: ["views", 0, "layers", 0, "layers", 0, "y"], value: 3 }]);
+  });
+
+  it("shift-click extends the selection and Ctrl-G groups it", async () => {
+    show();
+    await act(async () => {});
+    fireEvent.pointerDown(el("t"), { button: 0 }); fireEvent.pointerUp(el("t"));
+    fireEvent.pointerDown(el("logo"), { button: 0, shiftKey: true }); fireEvent.pointerUp(el("logo"));
+    fireEvent.keyDown(page(), { key: "g", ctrlKey: true });
+    await act(async () => {});
+    const json = lastEdit().edits[0].json;
+    expect(json.at(-1)).toMatchObject({ op: "insert", path: ["views", 0, "layers"], index: 0, value: { qid: "group", tag: "g" } });
+    expect(json.at(-1).value.layers.map((l: { qid: string }) => l.qid)).toEqual(["panel", "logo"]);
+  });
+
+  it("locked layers are not selected; a refused move is reported", async () => {
+    show();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Lock panel" }));
+    fireEvent.pointerDown(el("t"), { button: 0 }); fireEvent.pointerUp(el("t"));
+    fireEvent.keyDown(page(), { key: "ArrowRight" });
+    expect(postMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Unlock panel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Direct" }));
+    fireEvent.pointerDown(el("box"), { button: 0 }); fireEvent.pointerUp(el("box"));
+    fireEvent.keyDown(page(), { key: "ArrowRight" });
+    expect(postMock).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ kind: "error", text: expect.stringContaining("group it") }));
+  });
+
+  it("shows the server's error text", async () => {
+    getTextMock.mockResolvedValue({ ok: false, status: 502, body: { error: "upstream", text: "Unknown layer_type" } });
+    show();
+    await act(async () => {});
+    expect(screen.getByRole("alert").textContent).toBe("Unknown layer_type");
+  });
+});

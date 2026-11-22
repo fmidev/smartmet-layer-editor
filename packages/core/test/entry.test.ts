@@ -163,6 +163,18 @@ describe("package entries", () => {
         "toJson",
         "validateProduct",
         "wmsLayerName",
+        "findNode",
+        "pressTree",
+        "walkPress",
+        "groupEdits",
+        "moveEdits",
+        "moveKind",
+        "ungroupEdits",
+        "XY_LAYERS",
+        "formatTransform",
+        "isPureTranslate",
+        "parseTranslate",
+        "withTranslate",
       ].sort(),
     );
   });

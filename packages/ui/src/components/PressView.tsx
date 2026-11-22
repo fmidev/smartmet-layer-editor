@@ -1,0 +1,297 @@
+// The press canvas: the page rendered by the SmartMet Server with each element marked by its layer qid, with
+// Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
+
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { groupEdits, moveEdits, moveKind, pressTree, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { getText } from "../api";
+import { saveBatch } from "../edit/session";
+import { nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
+
+export interface PressViewProps {
+  file: string;
+  /** the product file's hash (its parsed text is root) */
+  hash: string;
+  root: JsonValue | undefined;
+  /** bumped when the files may have changed: the page is rendered again */
+  refresh: number;
+  /** reloads the product after a save; resolves once applied */
+  onSaved: () => Promise<void>;
+  notify: (n: { kind: "error" | "note"; text: string }) => void;
+}
+
+interface Drag { x: number; y: number; dx: number; dy: number; moved: boolean; els: { el: Element; base: string | null }[] }
+
+const MARK = "[data-qid]";
+const cssEscape = (s: string) => s.replace(/["\\]/g, "\\$&");
+const label = (n: PressNode) => n.qid ?? (n.include ? n.include : `(${n.kind})`);
+
+/** The vector (dx, dy) in screen pixels as a vector in the user units of el's coordinate system. */
+function toUserVector(el: SVGGraphicsElement, dx: number, dy: number): [number, number] {
+  const m = typeof el.getScreenCTM === "function" ? el.getScreenCTM() : null;
+  if (!m) return [dx, dy];
+  const inv = m.inverse();
+  return [inv.a * dx + inv.c * dy, inv.b * dx + inv.d * dy];
+}
+
+export function PressView({ file, hash, root, refresh, onSaved, notify }: PressViewProps) {
+  const tree = useMemo(() => pressTree(root ?? null), [root]);
+  const index = useMemo(() => qidIndex(tree), [tree]);
+  const [svgText, setSvgText] = useState<string>();
+  const [problem, setProblem] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const [tool, setTool] = useState<Tool>("select");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [isolation, setIsolation] = useState<string>();
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [locked, setLocked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [boxes, setBoxes] = useState<{ qid: string; x: number; y: number; w: number; h: number }[]>([]);
+  const host = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag | undefined>(undefined);
+  const seq = useRef(0);
+
+  // The page: rendered again after every save (the file hash changes) and on refresh.
+  useEffect(() => {
+    const n = ++seq.current;
+    setLoading(true);
+    getText("/api/preview/map", { product: file, format: "svg", qid: "1" }).then((r) => {
+      if (n !== seq.current) return;
+      setLoading(false);
+      if (r.ok) { setSvgText(r.value); setProblem(undefined); return; }
+      const b = r.body as { error?: string; text?: string } | undefined;
+      setProblem(b?.error === "no-server" ? "No SmartMet Server: start one from the preview to see the page." : b?.text ?? b?.error ?? `The page could not be rendered (${r.status})`);
+    }, (e: unknown) => { if (n === seq.current) { setLoading(false); setProblem(e instanceof Error ? e.message : String(e)); } });
+  }, [file, hash, refresh]);
+
+  // Selection that no longer exists (after an undo, ungroup, edit elsewhere) is dropped.
+  useEffect(() => {
+    setSelected((s) => { const k = s.filter((q) => index.has(q)); return k.length === s.length ? s : k; });
+    setIsolation((g) => (g !== undefined && !index.get(g)?.group ? undefined : g));
+  }, [index]);
+
+  const svgRoot = (): SVGSVGElement | null => host.current?.querySelector("svg") ?? null;
+  const elementsOf = (qid: string): Element[] => Array.from(host.current?.querySelectorAll(`[data-qid="${cssEscape(qid)}"]`) ?? []);
+
+  // Inline the sanitised page.
+  useEffect(() => {
+    const h = host.current;
+    if (!h) return;
+    if (svgText === undefined) { h.replaceChildren(); return; }
+    const svg = sanitizeSvg(svgText);
+    if (typeof svg === "string") { setProblem(svg); h.replaceChildren(); return; }
+    svg.classList.add("press-page");
+    h.replaceChildren(document.importNode(svg, true));
+  }, [svgText]);
+
+  // Hidden layers (session only) and the selection boxes, in the page's own coordinates.
+  const measure = useCallback(() => {
+    const svg = svgRoot();
+    if (!svg) { setBoxes([]); return; }
+    for (const el of Array.from(svg.querySelectorAll(MARK))) {
+      const q = el.getAttribute("data-qid")!;
+      const n = nodeOfMark(index, q);
+      (el as SVGElement).style.display = n && [...hidden].some((h) => { const hn = index.get(h); return hn !== undefined && within(n, new Set([hn])); }) ? "none" : "";
+    }
+    const rootM = typeof svg.getScreenCTM === "function" ? svg.getScreenCTM() : null;
+    if (!rootM) { setBoxes([]); return; }
+    const inv = rootM.inverse();
+    const out: typeof boxes = [];
+    for (const q of selected) {
+      for (const el of elementsOf(q)) {
+        const g = el as SVGGraphicsElement;
+        if (typeof g.getBBox !== "function" || typeof g.getScreenCTM !== "function") continue;
+        let b: DOMRect;
+        try { b = g.getBBox(); } catch { continue; }
+        const m = g.getScreenCTM();
+        if (!m) continue;
+        const t = inv.multiply(m);
+        const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(t));
+        const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+        out.push({ qid: q, x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) });
+      }
+    }
+    setBoxes(out);
+  }, [selected, hidden, index, svgText]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { measure(); }, [measure]);
+
+  const lockedNodes = useMemo(() => new Set([...locked].map((q) => index.get(q)).filter((n): n is PressNode => n !== undefined)), [locked, index]);
+  const isoNode = isolation === undefined ? undefined : index.get(isolation);
+
+  const save = async (r: PressEditResult, what: string): Promise<boolean> => {
+    if (!r.ok) { notify({ kind: "error", text: r.reason }); return false; }
+    if (r.edits.length === 0) return false;
+    setBusy(true);
+    try {
+      const out = await saveBatch({ edits: [{ file, baseHash: hash, json: r.edits as JsonEdit[] }], label: what });
+      if (out.kind === "saved") { await onSaved(); return true; }
+      notify({ kind: "error", text: out.kind === "conflict" ? "The file changed meanwhile; it was read again, try once more." : out.kind === "refused" ? out.reason : out.message });
+      if (out.kind === "conflict") await onSaved();
+      return false;
+    } finally { setBusy(false); }
+  };
+
+  const hitNode = (target: EventTarget | null): PressNode | undefined => {
+    const el = target instanceof Element ? target.closest(MARK) : null;
+    const mark = el?.getAttribute("data-qid");
+    return mark ? nodeOfMark(index, mark) : undefined;
+  };
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (busy || e.button !== 0) return;
+    host.current?.focus();
+    const hit = hitNode(e.target);
+    const pick = hit ? pickTarget(hit, tool, isoNode, lockedNodes) : undefined;
+    if (!pick?.qid) { if (!e.shiftKey) setSelected([]); return; }
+    const q = pick.qid;
+    let next = selected;
+    if (e.shiftKey) next = selected.includes(q) ? selected.filter((s) => s !== q) : [...selected, q];
+    else if (!selected.includes(q)) next = [q];
+    setSelected(next);
+    if (!next.includes(q)) return;
+    const els = next.flatMap((s) => elementsOf(s)).map((el) => ({ el, base: el.getAttribute("transform") }));
+    drag.current = { x: e.clientX, y: e.clientY, dx: 0, dy: 0, moved: false, els };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const sx = e.clientX - d.x, sy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(sx, sy) < 3) return;
+    d.moved = true;
+    const first = d.els[0]?.el.parentElement as unknown as SVGGraphicsElement | undefined;
+    [d.dx, d.dy] = first ? toUserVector(first, sx, sy) : [sx, sy];
+    for (const { el, base } of d.els) {
+      const p = el.parentElement as unknown as SVGGraphicsElement | null;
+      const [ux, uy] = p ? toUserVector(p, sx, sy) : [sx, sy];
+      el.setAttribute("transform", `translate(${ux},${uy})${base ? ` ${base}` : ""}`);
+    }
+    setBoxes([]);
+  };
+
+  const onPointerUp = () => {
+    const d = drag.current;
+    drag.current = undefined;
+    if (!d?.moved) return;
+    const dx = Math.round(d.dx * 10) / 10, dy = Math.round(d.dy * 10) / 10;
+    void save(moveEdits(root ?? null, selected, dx, dy), selected.length === 1 ? `Move ${selected[0]}` : `Move ${selected.length} items`).then((ok) => {
+      if (ok) return;
+      for (const { el, base } of d.els) { if (base === null) el.removeAttribute("transform"); else el.setAttribute("transform", base); }
+      measure();
+    });
+  };
+
+  const onDoubleClick = (e: MouseEvent<HTMLDivElement>) => {
+    const hit = hitNode(e.target);
+    if (!hit) { setIsolation(undefined); return; }
+    const pick = pickTarget(hit, "select", isoNode, lockedNodes);
+    if (pick?.group && pick.qid) { setIsolation(pick.qid); setSelected([]); }
+    else if (!pick && isoNode) setIsolation(undefined);
+  };
+
+  const group = () => { if (selected.length > 0) void save(groupEdits(root ?? null, selected), "Group").then((ok) => { if (ok) setSelected([]); }); };
+  const ungroup = () => {
+    const g = selected.length === 1 ? index.get(selected[0]!) : undefined;
+    if (!g?.group) { notify({ kind: "note", text: "Select one group to ungroup" }); return; }
+    void save(ungroupEdits(root ?? null, g.qid!), `Ungroup ${g.qid}`).then((ok) => { if (ok) setSelected(g.children.map((c) => c.qid).filter((q): q is string => q !== undefined)); });
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (busy) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (arrows[e.key] && selected.length > 0) {
+      e.preventDefault();
+      const k = e.shiftKey ? 10 : 1;
+      const [ax, ay] = arrows[e.key]!;
+      void save(moveEdits(root ?? null, selected, ax * k, ay * k), `Move ${selected.length === 1 ? selected[0] : `${selected.length} items`}`);
+    } else if (mod && e.key.toLowerCase() === "g") {
+      e.preventDefault();
+      if (e.shiftKey) ungroup(); else group();
+    } else if (e.key === "Escape") {
+      if (isolation !== undefined) setIsolation(undefined); else setSelected([]);
+    } else if (!mod && e.key.toLowerCase() === "v") setTool("select");
+    else if (!mod && e.key.toLowerCase() === "a") setTool("direct");
+  };
+
+  const toggle = (set: Set<string>, q: string, put: (s: Set<string>) => void) => { const s = new Set(set); if (s.has(q)) s.delete(q); else s.add(q); put(s); };
+  const selectFromList = (n: PressNode, extend: boolean) => {
+    if (!n.qid || n.kind === "view" || within(n, lockedNodes)) return;
+    const q = n.qid;
+    setSelected((s) => (extend ? (s.includes(q) ? s.filter((x) => x !== q) : [...s, q]) : [q]));
+  };
+
+  const selNodes = selected.map((q) => index.get(q)).filter((n): n is PressNode => n !== undefined);
+  const unmovable = selNodes.filter((n) => !moveKind(n));
+  const unmarked = [...index.keys()].length === 0 && svgText !== undefined;
+
+  return (
+    <div className="press">
+      <div className="press-toolbar" role="toolbar" aria-label="Press tools">
+        <button aria-pressed={tool === "select"} title="Selection (V): selects whole groups" onClick={() => setTool("select")}>Select</button>
+        <button aria-pressed={tool === "direct"} title="Direct selection (A): selects one layer inside a group" onClick={() => setTool("direct")}>Direct</button>
+        <button disabled={busy || selected.length === 0} title="Group (Ctrl-G)" onClick={group}>Group</button>
+        <button disabled={busy || selNodes.length !== 1 || !selNodes[0]!.group} title="Ungroup (Shift-Ctrl-G)" onClick={ungroup}>Ungroup</button>
+        {isolation !== undefined && <span className="press-iso">Inside {isolation} <button onClick={() => setIsolation(undefined)} title="Leave the group (Esc)">Leave</button></span>}
+        {loading && <span className="note">Rendering…</span>}
+        {selNodes.length > 0 && <span className="note">{selNodes.map(label).join(", ")}{unmovable.length > 0 ? ` — ${unmovable.map(label).join(", ")} cannot be moved; group to move` : ""}</span>}
+      </div>
+      {problem && <p className="error" role="alert">{problem}</p>}
+      {unmarked && <p className="note">No layer has a qid: add qids to the layers to select them on the page.</p>}
+      <div className="press-body">
+        <aside className="press-layers" aria-label="Layers">
+          <PressLayers nodes={tree} selected={selected} hidden={hidden} locked={locked} isolation={isolation}
+            onPick={selectFromList} onHide={(q) => toggle(hidden, q, setHidden)} onLock={(q) => toggle(locked, q, setLocked)} />
+        </aside>
+        <div className="press-canvas" tabIndex={0} aria-label="Page" onKeyDown={onKeyDown}>
+          <div ref={host} className="press-host" data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick} tabIndex={-1} />
+          <SelectionOverlay svg={svgRoot()} boxes={boxes} />
+        </div>
+      </div>
+      <p className="note">Click selects a group, Shift-click adds, double-click enters a group (Esc leaves). Drag or arrow keys move (Shift: 10).</p>
+    </div>
+  );
+}
+
+/** Rectangles over the page for the selected items, drawn in the page's coordinates. */
+function SelectionOverlay({ svg, boxes }: { svg: SVGSVGElement | null; boxes: { qid: string; x: number; y: number; w: number; h: number }[] }) {
+  if (!svg || boxes.length === 0) return null;
+  const vb = svg.viewBox?.baseVal;
+  const r = svg.getBoundingClientRect();
+  const parent = svg.parentElement?.getBoundingClientRect();
+  const w = vb && vb.width > 0 ? vb.width : r.width, h = vb && vb.height > 0 ? vb.height : r.height;
+  const x0 = vb && vb.width > 0 ? vb.x : 0, y0 = vb && vb.height > 0 ? vb.y : 0;
+  return (
+    <svg className="press-overlay" style={{ left: r.left - (parent?.left ?? 0), top: r.top - (parent?.top ?? 0), width: r.width, height: r.height }}
+      viewBox={`${x0} ${y0} ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      {boxes.map((b, i) => <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} vectorEffect="non-scaling-stroke" />)}
+    </svg>
+  );
+}
+
+function PressLayers({ nodes, selected, hidden, locked, isolation, onPick, onHide, onLock }: {
+  nodes: PressNode[]; selected: string[]; hidden: Set<string>; locked: Set<string>; isolation: string | undefined;
+  onPick: (n: PressNode, extend: boolean) => void; onHide: (q: string) => void; onLock: (q: string) => void;
+}) {
+  if (nodes.length === 0) return null;
+  return (
+    <ul className="press-tree">
+      {nodes.map((n, i) => (
+        <li key={i} className={[n.qid !== undefined && selected.includes(n.qid) ? "sel" : "", n.qid === isolation ? "iso" : ""].join(" ").trim() || undefined}>
+          <span className="press-row">
+            {n.qid !== undefined && n.kind !== "view" && <>
+              <button className="icon" aria-pressed={hidden.has(n.qid)} aria-label={`${hidden.has(n.qid) ? "Show" : "Hide"} ${n.qid}`} title="Hide on the page (not saved)" onClick={() => onHide(n.qid!)}>{hidden.has(n.qid) ? "◌" : "●"}</button>
+              <button className="icon" aria-pressed={locked.has(n.qid)} aria-label={`${locked.has(n.qid) ? "Unlock" : "Lock"} ${n.qid}`} title="Lock: not selectable on the page (not saved)" onClick={() => onLock(n.qid!)}>{locked.has(n.qid) ? "🔒" : "·"}</button>
+            </>}
+            <button className="link" disabled={n.qid === undefined || n.kind === "view"} onClick={(e) => onPick(n, e.shiftKey)}>
+              {n.qid ?? (n.include ?? "(no qid)")}
+            </button>
+            <span className="note"> {n.kind}{n.group ? " group" : ""}</span>
+          </span>
+          {n.children.length > 0 && <PressLayers nodes={n.children} selected={selected} hidden={hidden} locked={locked} isolation={isolation} onPick={onPick} onHide={onHide} onLock={onLock} />}
+        </li>
+      ))}
+    </ul>
+  );
+}

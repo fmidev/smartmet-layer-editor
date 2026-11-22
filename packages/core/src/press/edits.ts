@@ -43,8 +43,8 @@ function shiftEdits(product: JsonValue, n: PressNode, dx: number, dy: number): J
   const kind = moveKind(n);
   if (kind === "xy") {
     const out: JsonEdit[] = [];
-    if (dx !== 0 || layer.x !== undefined) out.push({ op: "set", path: [...n.path, "x"], value: round(num(layer.x) + dx) });
-    if (dy !== 0 || layer.y !== undefined) out.push({ op: "set", path: [...n.path, "y"], value: round(num(layer.y) + dy) });
+    if (dx !== 0) out.push({ op: "set", path: [...n.path, "x"], value: round(num(layer.x) + dx) });
+    if (dy !== 0) out.push({ op: "set", path: [...n.path, "y"], value: round(num(layer.y) + dy) });
     return out;
   }
   if (kind === "translate") {

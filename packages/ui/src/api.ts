@@ -99,6 +99,9 @@ export const getJson = <T>(path: string, params?: Record<string, string>): Promi
 export const getBlob = (path: string, params?: Record<string, string>): Promise<Fetched<Blob>> =>
   getRaw(path, params, (r) => r.blob());
 
+export const getText = (path: string, params?: Record<string, string>): Promise<Fetched<string>> =>
+  getRaw(path, params, (r) => r.text());
+
 // Server events for components below App: App owns the EventSource and republishes each event here,
 // and "reconnected" after the stream came back (events may have been missed).
 export type ServerEvent = EventDto | { type: "reconnected" };

@@ -1,5 +1,5 @@
-export type ProductMode = "raw" | "resolved" | "styles" | "variants";
-const MODES: string[] = ["raw", "styles", "variants"];
+export type ProductMode = "raw" | "resolved" | "styles" | "variants" | "press";
+const MODES: string[] = ["raw", "styles", "variants", "press"];
 
 export type Route =
   | { view: "home" }
