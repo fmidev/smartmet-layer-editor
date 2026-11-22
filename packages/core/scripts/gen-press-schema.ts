@@ -1,0 +1,133 @@
+// Generates src/schema/press.json from the press layer reference of the WMS plugin (docs/press-layers.md).
+//   npm run gen-press-schema -w @smartmet-layer-editor/core
+// The plugin directory is $WMS_PLUGIN_DIR (default: the dalipress worktree of ~/hub/brainstorm/plugins/wms).
+// Run with Node's type stripping (no imports of local files).
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export interface SettingDoc {
+  name: string;
+  type?: string;
+  default?: string;
+  doc: string;
+}
+type Settings = Record<string, SettingDoc>;
+export interface PressSchemaFile {
+  common: Settings;
+  layers: Record<string, { layerType: string; settings: Settings }>;
+  types: Record<string, { name: string; settings: Settings }>;
+}
+
+const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+const names = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.trim());
+const cells = (line: string): string[] =>
+  line.trim().replace(/^\|/, "").replace(/\|\s*$/, "").split(/(?<!\\)\|/).map((c) => clean(c.replace(/\\\|/g, "|")));
+
+/** Structures named in the headings, and which settings hold them (object, or [array] of them). */
+const LINKS: Record<string, Record<string, string>> = {
+  "layer:table": {
+    locations: "[Press table locations]", times: "Press table times", geometry: "Press table geometry",
+    row_header: "Press table header", column_header: "Press table header", stripes: "Press table stripes",
+    grid: "Press table grid", cells: "[Press table cells]",
+  },
+  "type:Press table cells": {
+    classes: "[Press table classes]", aggregate: "Press aggregate", format: "Press number format",
+    symbols: "[AttributeSelection]",
+  },
+  "type:Press": { page: "Press page" },
+  "layer:tag": { tags: "[Press tags entry]" },
+  common: { press: "Press", condition: "Press condition" },
+};
+
+/** Settings the reference describes in prose only. */
+const PROSE: { owner: string; doc: SettingDoc }[] = [
+  { owner: "type:Press table cells", doc: { name: "format", type: "object", doc: "Number format of a number cell, see 9.3 (default: the page defaults, precision 0). Not accepted by a symbol cell." } },
+  { owner: "common", doc: { name: "press", type: "object", doc: "Press print settings; its presence makes the product a press product (press-layers.md §3)." } },
+  { owner: "common", doc: { name: "condition", type: "object", doc: "Press condition: the layer or view is generated only when it holds (press-layers.md §9.6)." } },
+];
+
+/** The struct or layer a table belongs to, from its headings and the paragraph before it. */
+function target(h2: string, h3: string | undefined, prev: string): { owner: string; prefix?: string } | undefined {
+  if (/The `press` block/.test(h2)) return h3 && /`press\.page`/.test(h3) ? { owner: "type:Press page" } : h3 ? undefined : { owner: "type:Press" };
+  const layer = /Layer `(\w+)`/.exec(h2)?.[1];
+  if (layer) {
+    if (/^`classes\[\]` entries/.test(prev)) return { owner: `type:Press ${layer} classes` };
+    if (h3 === undefined || /Layer keys/.test(h3)) return { owner: `layer:${layer}` };
+    const first = names(h3)[0]?.replace(/\[\]$/, "");
+    if (!first) return undefined;
+    return { owner: first === "row_header" ? `type:Press ${layer} header` : `type:Press ${layer} ${first}` };
+  }
+  if (/`tag` layer/.test(h2) && h3 && /`tags`/.test(h3)) return { owner: "layer:tag", prefix: "tags[]." };
+  if (/Semantics/.test(h2) && h3) {
+    if (/`aggregate`/.test(h3)) return { owner: "type:Press aggregate" };
+    if (/Number formatting/.test(h3)) return { owner: "type:Press number format" };
+    if (/Conditions/.test(h3)) return { owner: "type:Press condition" };
+  }
+  return undefined;
+}
+
+export function buildPressSchema(markdown: string): PressSchemaFile {
+  const out: PressSchemaFile = { common: {}, layers: {}, types: {} };
+  const settingsOf = (owner: string): Settings => {
+    if (owner === "common") return out.common;
+    const [kind, name] = [owner.slice(0, owner.indexOf(":")), owner.slice(owner.indexOf(":") + 1)];
+    if (kind === "layer") return (out.layers[name] ??= { layerType: name, settings: {} }).settings;
+    return (out.types[name] ??= { name, settings: {} }).settings;
+  };
+  const lines = markdown.split(/\r?\n/);
+  let h2 = "", h3: string | undefined, prev = "", inCode = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (line.startsWith("```")) { inCode = !inCode; continue; }
+    if (inCode) continue;
+    if (line.startsWith("## ")) { h2 = line; h3 = undefined; prev = ""; continue; }
+    if (line.startsWith("### ")) { h3 = line; prev = ""; continue; }
+    if (!line.startsWith("|")) { if (line.trim() !== "") prev = line.trim(); continue; }
+    // A table: header, separator, rows.
+    const header = cells(line);
+    const rows: string[][] = [];
+    let j = i + 2;
+    for (; j < lines.length && lines[j]!.startsWith("|"); j++) rows.push(cells(lines[j]!));
+    i = j - 1;
+    if (header[0] !== "Key") continue;
+    const t = target(h2, h3, prev);
+    if (!t) continue;
+    const hasDefault = header[2] === "Default";
+    for (const r of rows) {
+      const doc = clean((hasDefault ? r.slice(3) : r.slice(2)).filter((c) => c !== "").join(" — "));
+      for (let n of names(r[0] ?? "")) {
+        let owner = t.owner;
+        if (t.prefix && n.startsWith(t.prefix)) { owner = "type:Press tags entry"; n = n.slice(t.prefix.length); }
+        const s: SettingDoc = { name: n, doc };
+        if (r[1]) s.type = r[1];
+        if (hasDefault && r[2]) s.default = r[2].replace(/^`(.*)`$/, "$1");
+        settingsOf(owner)[n] = s;
+      }
+    }
+    prev = "";
+  }
+  for (const p of PROSE) settingsOf(p.owner)[p.doc.name] ??= p.doc;
+  for (const [owner, links] of Object.entries(LINKS)) {
+    const s = settingsOf(owner);
+    for (const [name, type] of Object.entries(links)) if (s[name]) s[name] = { ...s[name]!, type };
+  }
+  return out;
+}
+
+const sortKeys = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object"
+    ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys((v as Record<string, unknown>)[k])])) : v;
+
+export function pressReferencePath(): string {
+  const dir = process.env.WMS_PLUGIN_DIR ?? path.join(os.homedir(), "hub/brainstorm/plugins/wms/.claude/worktrees/dalipress");
+  return path.join(dir, "docs/press-layers.md");
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const md = fs.readFileSync(pressReferencePath(), "utf8");
+  const outFile = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/schema/press.json");
+  fs.writeFileSync(outFile, JSON.stringify(sortKeys(buildPressSchema(md)), null, 2) + "\n");
+  console.log(`wrote ${outFile}`);
+}

@@ -29,6 +29,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:checkout": "vitest run --mode checkout",
-    "gen-schema": "node --experimental-strip-types scripts/gen-schema.ts"
+    "gen-schema": "node --experimental-strip-types scripts/gen-schema.ts",
+    "gen-press-schema": "node --experimental-strip-types scripts/gen-press-schema.ts"
   }
 }

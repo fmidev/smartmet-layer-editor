@@ -1,0 +1,39 @@
+import * as fs from "node:fs";
+import { describe, expect, it } from "vitest";
+import { buildPressSchema, pressReferencePath } from "../scripts/gen-press-schema.js";
+import { fromJson, type RObject } from "../src/resolve/rnode.js";
+import { checkLayerSettings, layerSchema, settingDoc, structAt } from "../src/schema/schema.js";
+import type { JsonValue } from "../src/types.js";
+
+const layer = (v: object): RObject => fromJson(v as JsonValue, { file: "/p.json", path: [] }) as RObject;
+const codes = (v: object) => checkLayerSettings(layer(v)).map((i) => [i.code, (i.path ?? []).join(".")]);
+
+describe("press schema", () => {
+  it("knows the press layers and their structures", () => {
+    expect(Object.keys(layerSchema("table")!.settings)).toContain("locations");
+    expect(structAt("table", ["times"])?.name).toBe("Press table times");
+    expect(structAt("table", ["cells", 0, "aggregate"])?.name).toBe("Press aggregate");
+    expect(structAt("table", ["cells", 0, "classes", 1])?.name).toBe("Press table classes");
+    expect(settingDoc("timetext", "hour_tz")?.doc).toMatch(/zone/);
+    expect(settingDoc("image", "condition")?.type).toBe("Press condition");
+    expect(layerSchema("tag")!.settings.tags?.type).toBe("[Press tags entry]");
+    expect(layerSchema("tag")!.settings.cdata).toBeDefined(); // the WMS settings of tag stay
+  });
+  it("flags unknown settings of press layers and their strict structures", () => {
+    expect(codes({ layer_type: "timetext", kind: "valid", hourz: 1 })).toEqual([["schema-unknown-setting", "hourz"]]);
+    expect(codes({ layer_type: "table", locations: [], times: { days: [0] }, geometry: { row_height: 1, column_width: 1 },
+      cells: [{ parameter: "T", classes: [{ lolimit: 0, colour: "x" }] }] })).toEqual([["schema-unknown-setting", "cells.0.classes.0.colour"]]);
+    expect(codes({ layer_type: "image", symbol: "a", condition: { weekdays: [1], when: 1 } })).toEqual([["schema-unknown-setting", "condition.when"]]);
+  });
+});
+
+describe("press schema is up to date", () => {
+  const ref = pressReferencePath();
+  const present = fs.existsSync(ref);
+  it.skipIf(!present)("press.json matches docs/press-layers.md", () => {
+    const sortKeys = (v: unknown): unknown => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object"
+      ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys((v as Record<string, unknown>)[k])])) : v;
+    const text = JSON.stringify(sortKeys(buildPressSchema(fs.readFileSync(ref, "utf8"))), null, 2) + "\n";
+    expect(fs.readFileSync(new URL("../src/schema/press.json", import.meta.url), "utf8")).toBe(text);
+  });
+});

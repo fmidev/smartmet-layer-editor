@@ -1,0 +1,757 @@
+{
+  "common": {
+    "condition": {
+      "doc": "Press condition: the layer or view is generated only when it holds (press-layers.md §9.6).",
+      "name": "condition",
+      "type": "Press condition"
+    },
+    "press": {
+      "doc": "Press print settings; its presence makes the product a press product (press-layers.md §3).",
+      "name": "press",
+      "type": "Press"
+    }
+  },
+  "layers": {
+    "image": {
+      "layerType": "image",
+      "settings": {
+        "height": {
+          "default": "none",
+          "doc": "> 0 when given.",
+          "name": "height",
+          "type": "number"
+        },
+        "rotate": {
+          "default": "0",
+          "doc": "Degrees clockwise around `(x, y)`.",
+          "name": "rotate",
+          "type": "number"
+        },
+        "symbol": {
+          "default": "required",
+          "doc": "Symbol name in the customer symbol directory (as for `symbol` layers, e.g. `press/legend`). Throws if empty. The file must have a valid `viewBox` (4 numbers, width and height > 0) on its root element, checked at render.",
+          "name": "symbol",
+          "type": "string"
+        },
+        "width": {
+          "default": "none",
+          "doc": "> 0 when given.",
+          "name": "width",
+          "type": "number"
+        },
+        "x": {
+          "default": "0`, `0",
+          "doc": "Top-left corner of the artwork on the page.",
+          "name": "x",
+          "type": "number"
+        },
+        "y": {
+          "default": "0`, `0",
+          "doc": "Top-left corner of the artwork on the page.",
+          "name": "y",
+          "type": "number"
+        }
+      }
+    },
+    "table": {
+      "layerType": "table",
+      "settings": {
+        "cells": {
+          "default": "[]",
+          "doc": "Each entry see 4.8. Several cells in one array overlap in the same table cell and are placed with their own `dx`,`dy`.",
+          "name": "cells",
+          "type": "[Press table cells]"
+        },
+        "column_header": {
+          "default": "none",
+          "doc": "See 4.5.",
+          "name": "column_header",
+          "type": "Press table header"
+        },
+        "geometry": {
+          "default": "required",
+          "doc": "See 4.4.",
+          "name": "geometry",
+          "type": "Press table geometry"
+        },
+        "grid": {
+          "default": "none",
+          "doc": "See 4.7.",
+          "name": "grid",
+          "type": "Press table grid"
+        },
+        "locations": {
+          "default": "required",
+          "doc": "Non-empty array, see 4.2.",
+          "name": "locations",
+          "type": "[Press table locations]"
+        },
+        "row_header": {
+          "default": "none",
+          "doc": "See 4.5; omitted = class empty, offsets 0.",
+          "name": "row_header",
+          "type": "Press table header"
+        },
+        "stripes": {
+          "default": "none",
+          "doc": "See 4.6.",
+          "name": "stripes",
+          "type": "Press table stripes"
+        },
+        "times": {
+          "default": "required",
+          "doc": "See 4.3.",
+          "name": "times",
+          "type": "Press table times"
+        },
+        "x": {
+          "default": "0",
+          "doc": "Left edge of the table.",
+          "name": "x",
+          "type": "number"
+        },
+        "y": {
+          "default": "0",
+          "doc": "Top edge of the table.",
+          "name": "y",
+          "type": "number"
+        }
+      }
+    },
+    "tag": {
+      "layerType": "tag",
+      "settings": {
+        "tags": {
+          "default": "none",
+          "doc": "Must be an array. Mutually exclusive with `tag`, inner `layers` and `cdata` (each throws). The layer then needs no `tag`. An empty array does not count as given: the layer falls through to the `TagLayer tag must be defined and be non-empty` error unless `tag` is set.",
+          "name": "tags",
+          "type": "[Press tags entry]"
+        }
+      }
+    },
+    "textblock": {
+      "layerType": "textblock",
+      "settings": {
+        "line_height": {
+          "default": "derived: `1.2 *` the height of \"Ag\" in the layer font",
+          "doc": "Must be > 0 when given. Distance between baselines.",
+          "name": "line_height",
+          "type": "number"
+        },
+        "source": {
+          "default": "\"\"",
+          "doc": "Name in the plugin's `press.texts`. Unknown name throws at init.",
+          "name": "source",
+          "type": "string"
+        },
+        "text": {
+          "default": "none",
+          "doc": "Inline text. A string, or `{ \"fi\": \"...\", \"sv\": \"...\", \"default\": \"...\" }` per language (string values; an `attributes` key is also accepted and ignored here). Language choice, in order: the layer language, the plugin's default language, then `default`; if none exists the render throws.",
+          "name": "text",
+          "type": "string or object"
+        },
+        "width": {
+          "default": "100",
+          "doc": "Wrap width, must be > 0.",
+          "name": "width",
+          "type": "number"
+        },
+        "x": {
+          "default": "0`, `0",
+          "doc": "Position of the first line's baseline start.",
+          "name": "x",
+          "type": "number"
+        },
+        "y": {
+          "default": "0`, `0",
+          "doc": "Position of the first line's baseline start.",
+          "name": "y",
+          "type": "number"
+        }
+      }
+    },
+    "timetext": {
+      "layerType": "timetext",
+      "settings": {
+        "day": {
+          "default": "0",
+          "doc": "Day offset from the product day (`valid`, `sunrise`, `sunset`).",
+          "name": "day",
+          "type": "int"
+        },
+        "format": {
+          "default": "\"%A %-d.%-m.\"",
+          "doc": "Time format (9.4). Checked at render.",
+          "name": "format",
+          "type": "string"
+        },
+        "hour": {
+          "default": "12",
+          "doc": "0-23 else throws. Wall clock hour in `hour_tz` (`valid` only).",
+          "name": "hour",
+          "type": "int"
+        },
+        "hour_tz": {
+          "default": "`\"\"` (the zone of the text)",
+          "doc": "Time zone name, unknown throws at init. The zone in which `hour` is given (`valid` only, ignored by the other kinds): `hour: 12, hour_tz: \"UTC\"` with the text in `Europe/Helsinki` and format `klo %-H` prints `klo 14` in winter and `klo 15` in summer.",
+          "name": "hour_tz",
+          "type": "string"
+        },
+        "kind": {
+          "default": "\"valid\"",
+          "doc": "`valid`, `now`, `origintime`, `sunrise`, `sunset`, else throws.",
+          "name": "kind",
+          "type": "string"
+        },
+        "latitude": {
+          "default": "24.94`, `60.17",
+          "doc": "Location of the sun times. Not range checked.",
+          "name": "latitude",
+          "type": "number"
+        },
+        "longitude": {
+          "default": "24.94`, `60.17",
+          "doc": "Location of the sun times. Not range checked.",
+          "name": "longitude",
+          "type": "number"
+        },
+        "polar": {
+          "default": "\"-\"",
+          "doc": "Text when the sun does not rise or set on that local date.",
+          "name": "polar",
+          "type": "string"
+        },
+        "x": {
+          "default": "0`, `0",
+          "doc": "Text position.",
+          "name": "x",
+          "type": "number"
+        },
+        "y": {
+          "default": "0`, `0",
+          "doc": "Text position.",
+          "name": "y",
+          "type": "number"
+        }
+      }
+    }
+  },
+  "types": {
+    "Press": {
+      "name": "Press",
+      "settings": {
+        "colour_mode": {
+          "default": "\"rgb\"",
+          "doc": "`\"rgb\"` or `\"cmyk\"`, else throws — `\"cmyk\"` converts PDF output (`type: pdf`) to DeviceCMYK. Other output types are unaffected. Throws at render if the server was built without CMYK PDF support.",
+          "name": "colour_mode",
+          "type": "string"
+        },
+        "compat": {
+          "default": "\"none\"",
+          "doc": "`\"none\"` or `\"qdpress\"`, else throws — `\"qdpress\"` makes the default table local time mode `legacy` (see 9.1).",
+          "name": "compat",
+          "type": "string"
+        },
+        "decimal_separator": {
+          "default": "\".\"",
+          "doc": "any string — Default of the number format `decimal_separator`.",
+          "name": "decimal_separator",
+          "type": "string"
+        },
+        "icc_profile": {
+          "default": "`\"\"` (server default CMYK profile)",
+          "doc": "Path relative to the customer directory, same path rules; must be a CMYK profile — ICC profile for the colours not in the palette.",
+          "name": "icc_profile",
+          "type": "string"
+        },
+        "page": {
+          "default": "none",
+          "doc": "See 3.1; unknown keys throw — Print page: trim size, bleed and optional crop marks.",
+          "name": "page",
+          "type": "Press page"
+        },
+        "palette": {
+          "default": "`\"\"` (none)",
+          "doc": "Path relative to the customer directory; absolute paths and `..` throw (checked for every output type) — CMYK palette JSON: an object whose keys are `\"#rrggbb\"` (case insensitive, unique) and values are arrays of four numbers 0-100 (C,M,Y,K). Palette colours are used as given; other colours go through the ICC profile. Read only for CMYK PDF.",
+          "name": "palette",
+          "type": "string"
+        },
+        "settings": {
+          "default": "none",
+          "doc": "Path relative to the customer directory, same path rules as `palette` (checked for every output type) — The customer switches file read by layer and view conditions, see 9.6. A missing file means empty settings.",
+          "name": "settings",
+          "type": "string"
+        },
+        "tz": {
+          "default": "\"UTC\"",
+          "doc": "Time zone name known to the time zone database (checked when used) — The product time zone: defines the product day, the `product` local time mode and the zone of a `timetext` without its own `tz`. A product or view level `tz` (the Dali property) does not change it.",
+          "name": "tz",
+          "type": "string"
+        },
+        "zero_sign": {
+          "default": "true",
+          "doc": "Default of the number format `zero_sign`: print the sign of zero.",
+          "name": "zero_sign",
+          "type": "bool"
+        }
+      }
+    },
+    "Press aggregate": {
+      "name": "Press aggregate",
+      "settings": {
+        "allow_missing": {
+          "default": "false",
+          "doc": "`AllowMissing`: missing hours are skipped; otherwise one missing hour makes the result missing",
+          "name": "allow_missing",
+          "type": "bool"
+        },
+        "backup_day": {
+          "default": "false",
+          "doc": "move the window one day (24 h) earlier",
+          "name": "backup_day",
+          "type": "bool"
+        },
+        "function": {
+          "default": "required",
+          "doc": "`max`, `min`, `mean`, `sum`, else throws — the integration function (`Max`, `Min`, `Mean`, `Sum`)",
+          "name": "function",
+          "type": "string"
+        },
+        "hours": {
+          "default": "required",
+          "doc": "`[first, last]`, both ints, `first <= last` and `first >= -23`, else throws — the hour window of the day",
+          "name": "hours",
+          "type": "array of 2 int"
+        },
+        "relative": {
+          "default": "false",
+          "doc": "hours are offsets from the hour of the cell time (`hour`) instead of hours of the day",
+          "name": "relative",
+          "type": "bool"
+        },
+        "temp_not_mean": {
+          "default": "false",
+          "doc": "`TempNotMean`: a Temperature parameter is not aggregated, the momentary value at the cell time is used",
+          "name": "temp_not_mean",
+          "type": "bool"
+        },
+        "years": {
+          "default": "none",
+          "doc": "two ints — climatology: set the year of the window start and end",
+          "name": "years",
+          "type": "array of 2 int"
+        }
+      }
+    },
+    "Press condition": {
+      "name": "Press condition",
+      "settings": {
+        "dates": {
+          "doc": "non-empty, each `\"ddmm-ddmm\"` with a valid day and month (2902 allowed) — the product day is in any of the inclusive ranges; a range whose end is before its start wraps the year (`\"0112-2802\"` = 1.12. - 28.2.)",
+          "name": "dates",
+          "type": "array of string"
+        },
+        "min_run_hour": {
+          "doc": "0-23 — the hour of the run time in `press.tz` is at least this",
+          "name": "min_run_hour",
+          "type": "int"
+        },
+        "not": {
+          "doc": "negates the result of all the other keys",
+          "name": "not",
+          "type": "bool"
+        },
+        "switch": {
+          "doc": "any non-empty name — the customer switch is on for the product day (below)",
+          "name": "switch",
+          "type": "string"
+        },
+        "weekdays": {
+          "doc": "non-empty, each 1-7 (ISO: 1 = Monday, 7 = Sunday) — the product day is one of the weekdays",
+          "name": "weekdays",
+          "type": "array of int"
+        }
+      }
+    },
+    "Press number format": {
+      "name": "Press number format",
+      "settings": {
+        "decimal_separator": {
+          "default": "page `decimal_separator` (`\".\"`)",
+          "doc": "Replaces the decimal point.",
+          "name": "decimal_separator",
+          "type": "string"
+        },
+        "minus": {
+          "default": "\"-\"",
+          "doc": "Text printed instead of the ASCII minus (e.g. U+2212).",
+          "name": "minus",
+          "type": "string"
+        },
+        "missing": {
+          "default": "\"-\"",
+          "doc": "Text of a missing value (also overridden by the cell's `missing.text`). A value is missing when it is the data missing value (32700) or not finite.",
+          "name": "missing",
+          "type": "string"
+        },
+        "plus": {
+          "default": "\"none\"",
+          "doc": "`none`; `always` prefixes `+` to every non-zero value; `below_ten` prefixes `+` only when value `< 9.5` (qdpress `%(+)`), so `+3`, but `12`, and `-5` stays `-5`.",
+          "name": "plus",
+          "type": "string"
+        },
+        "precision": {
+          "default": "0",
+          "doc": "Decimals, printf `%.<n>f` rounding.",
+          "name": "precision",
+          "type": "int"
+        },
+        "prefix": {
+          "default": "\"\"",
+          "doc": "Printed before (before the minus sign) and after the number; not printed for a missing value.",
+          "name": "prefix",
+          "type": "string"
+        },
+        "suffix": {
+          "default": "\"\"",
+          "doc": "Printed before (before the minus sign) and after the number; not printed for a missing value.",
+          "name": "suffix",
+          "type": "string"
+        },
+        "whole_from": {
+          "default": "none",
+          "doc": "When `abs(value) >= whole_from` the precision is 0 (qdpress `%.(1)f` style: decimals only for small values). Compared to the unrounded value.",
+          "name": "whole_from",
+          "type": "number"
+        },
+        "zero_sign": {
+          "default": "page `zero_sign` (`true`)",
+          "doc": "`true`: printf semantics, a value that rounds to zero keeps its sign (`-0`, `-0.0`). `false`: a minus sign is dropped when no digit 1-9 remains.",
+          "name": "zero_sign",
+          "type": "bool"
+        }
+      }
+    },
+    "Press page": {
+      "name": "Press page",
+      "settings": {
+        "bleed": {
+          "default": "0",
+          "doc": "not negative — Bleed on every side of the trim, in `unit`.",
+          "name": "bleed",
+          "type": "number"
+        },
+        "crop_marks": {
+          "default": "false",
+          "doc": "Draw crop marks, see below.",
+          "name": "crop_marks",
+          "type": "bool"
+        },
+        "height": {
+          "default": "required",
+          "doc": "greater than 0 — Trim (finished page) size in `unit`.",
+          "name": "height",
+          "type": "number"
+        },
+        "unit": {
+          "default": "\"mm\"",
+          "doc": "`\"mm\"` or `\"pt\"`, else throws — Unit of `width`, `height` and `bleed`. 1 mm = 72 / 25.4 pt.",
+          "name": "unit",
+          "type": "string"
+        },
+        "width": {
+          "default": "required",
+          "doc": "greater than 0 — Trim (finished page) size in `unit`.",
+          "name": "width",
+          "type": "number"
+        }
+      }
+    },
+    "Press table cells": {
+      "name": "Press table cells",
+      "settings": {
+        "aggregate": {
+          "default": "none",
+          "doc": "See 9.2. Absent: the value at the cell time (momentary).",
+          "name": "aggregate",
+          "type": "Press aggregate"
+        },
+        "class": {
+          "default": "\"\"",
+          "doc": "Base CSS class; the value class of `classes[]` is appended after a space.",
+          "name": "class",
+          "type": "string"
+        },
+        "classes": {
+          "default": "[]",
+          "doc": "Value dependent classes, see below.",
+          "name": "classes",
+          "type": "[Press table classes]"
+        },
+        "dx": {
+          "default": "0",
+          "doc": "Offset of the text (`number`) or of the symbol origin (`symbol`) from the cell's top-left.",
+          "name": "dx",
+          "type": "number"
+        },
+        "dy": {
+          "default": "0",
+          "doc": "Offset of the text (`number`) or of the symbol origin (`symbol`) from the cell's top-left.",
+          "name": "dy",
+          "type": "number"
+        },
+        "format": {
+          "doc": "Number format of a number cell, see 9.3 (default: the page defaults, precision 0). Not accepted by a symbol cell.",
+          "name": "format",
+          "type": "Press number format"
+        },
+        "missing": {
+          "default": "none",
+          "doc": "`{ \"text\": string, \"class\": string }`, both optional, unknown keys throw.",
+          "name": "missing",
+          "type": "object"
+        },
+        "parameter": {
+          "default": "required",
+          "doc": "Querydata parameter name (e.g. `Temperature`, `WeatherSymbol3`); malformed names throw at init; a parameter that is not in the data throws at render (`parameter not available in the data`).",
+          "name": "parameter",
+          "type": "string"
+        },
+        "scale": {
+          "default": "1",
+          "doc": "Multiplied with `symbols[].attributes.scale` (which is consumed) and written as `scale(s)` after `translate(x,y)` of the `<use>` transform.",
+          "name": "scale",
+          "type": "number"
+        },
+        "symbols": {
+          "default": "required",
+          "doc": "Non-empty. Each entry is an attribute selection as in the `symbol` layer: `value` (exact match) or `lolimit` (inclusive) / `hilimit` (exclusive), `symbol` (symbol name in the customer symbol directory), `attributes`, `translation`, `qid`; unknown keys throw. The first matching entry wins. An entry with neither `value` nor limits matches every value (catch-all). An entry with `value` together with limits throws when it is matched, at render time, not at init. A value without a matching entry or without `symbol` draws nothing. A missing value never matches limit based entries.",
+          "name": "symbols",
+          "type": "[AttributeSelection]"
+        },
+        "type": {
+          "default": "\"number\"",
+          "doc": "`\"number\"` or `\"symbol\"`, else throws. Selects the allowed key set.",
+          "name": "type",
+          "type": "string"
+        }
+      }
+    },
+    "Press table classes": {
+      "name": "Press table classes",
+      "settings": {
+        "class": {
+          "doc": "CSS class returned.",
+          "name": "class",
+          "type": "string"
+        },
+        "hilimit": {
+          "doc": "Matches if value < hilimit.",
+          "name": "hilimit",
+          "type": "number"
+        },
+        "lolimit": {
+          "doc": "Matches if value >= lolimit.",
+          "name": "lolimit",
+          "type": "number"
+        },
+        "negative": {
+          "doc": "Matches if the printed text carries a minus sign (`true`) or not (`false`), after rounding and the `zero_sign` rule.",
+          "name": "negative",
+          "type": "bool"
+        }
+      }
+    },
+    "Press table geometry": {
+      "name": "Press table geometry",
+      "settings": {
+        "column_width": {
+          "default": "required",
+          "doc": "Must be > 0, else throws.",
+          "name": "column_width",
+          "type": "number"
+        },
+        "header_column_width": {
+          "default": "0",
+          "doc": "Width of the left header column (0 = none). Not range checked.",
+          "name": "header_column_width",
+          "type": "number"
+        },
+        "header_row_height": {
+          "default": "0",
+          "doc": "Height of the top header row (0 = none). Not range checked.",
+          "name": "header_row_height",
+          "type": "number"
+        },
+        "row_height": {
+          "default": "required",
+          "doc": "Must be > 0, else throws.",
+          "name": "row_height",
+          "type": "number"
+        },
+        "transpose": {
+          "default": "false",
+          "doc": "Rows = times and columns = locations when true.",
+          "name": "transpose",
+          "type": "bool"
+        }
+      }
+    },
+    "Press table grid": {
+      "name": "Press table grid",
+      "settings": {
+        "class": {
+          "default": "\"\"",
+          "doc": "CSS class of the lines.",
+          "name": "class",
+          "type": "string"
+        },
+        "horizontal": {
+          "default": "false",
+          "doc": "Lines between rows, and under the column header when `header_row_height > 0`.",
+          "name": "horizontal",
+          "type": "bool"
+        },
+        "vertical": {
+          "default": "false",
+          "doc": "`<line>` between adjacent columns, and at the header edge when `header_column_width > 0`. Spans the table height.",
+          "name": "vertical",
+          "type": "bool"
+        }
+      }
+    },
+    "Press table header": {
+      "name": "Press table header",
+      "settings": {
+        "class": {
+          "default": "\"\"",
+          "doc": "CSS class of the header texts.",
+          "name": "class",
+          "type": "string"
+        },
+        "dx": {
+          "default": "0",
+          "doc": "Offset from the header rectangle's top-left.",
+          "name": "dx",
+          "type": "number"
+        },
+        "dy": {
+          "default": "0",
+          "doc": "Text baseline offset.",
+          "name": "dy",
+          "type": "number"
+        },
+        "format": {
+          "default": "\"%a\"",
+          "doc": "Time format (9.4); used only by the block that shows times, ignored on the location block. Invalid format throws at render.",
+          "name": "format",
+          "type": "string"
+        }
+      }
+    },
+    "Press table locations": {
+      "name": "Press table locations",
+      "settings": {
+        "display": {
+          "default": "none",
+          "doc": "`{ \"<language>\": \"<text>\" }`, values must be strings. The language is the layer language.",
+          "name": "display",
+          "type": "object"
+        },
+        "latitude": {
+          "default": "required",
+          "doc": "",
+          "name": "latitude",
+          "type": "number"
+        },
+        "longitude": {
+          "default": "required",
+          "doc": "Throws `... needs coordinates` if missing.",
+          "name": "longitude",
+          "type": "number"
+        },
+        "name": {
+          "default": "\"\"",
+          "doc": "The row/column header text when there is no display name for the language.",
+          "name": "name",
+          "type": "string"
+        },
+        "tz": {
+          "default": "none",
+          "doc": "Time zone name. For `localtime: \"station\"` a missing `tz` is looked up from the coordinates at init.",
+          "name": "tz",
+          "type": "string"
+        }
+      }
+    },
+    "Press table stripes": {
+      "name": "Press table stripes",
+      "settings": {
+        "class": {
+          "default": "\"\"",
+          "doc": "CSS class of the `<rect>`s (full table width, row height, header row excluded). Fill and colour come from CSS.",
+          "name": "class",
+          "type": "string"
+        },
+        "every": {
+          "default": "0",
+          "doc": "Row index `r` is striped when `every > 0`, `r >= offset` and `(r - offset) % every == 0`. 0 or negative: no stripes.",
+          "name": "every",
+          "type": "number (int)"
+        },
+        "offset": {
+          "default": "0",
+          "doc": "First striped row.",
+          "name": "offset",
+          "type": "number (int)"
+        }
+      }
+    },
+    "Press table times": {
+      "name": "Press table times",
+      "settings": {
+        "days": {
+          "default": "required",
+          "doc": "Non-empty, integers only. Day offsets from the product day; one column per entry, in the given order. Negative offsets allowed.",
+          "name": "days",
+          "type": "array of int"
+        },
+        "hour": {
+          "default": "12",
+          "doc": "0-23, else throws. Wall clock hour of the cell time in the local time mode.",
+          "name": "hour",
+          "type": "int"
+        },
+        "localtime": {
+          "default": "by `press.compat`: `\"product\"`, or `\"legacy\"` for `compat: \"qdpress\"`",
+          "doc": "`\"utc\"`, `\"product\"`, `\"station\"` or `\"legacy\"`, else throws. See 9.1.",
+          "name": "localtime",
+          "type": "string"
+        }
+      }
+    },
+    "Press tags entry": {
+      "name": "Press tags entry",
+      "settings": {
+        "attributes": {
+          "default": "none",
+          "doc": "Element attributes (same format as layer `attributes`).",
+          "name": "attributes",
+          "type": "object"
+        },
+        "cdata": {
+          "default": "none",
+          "doc": "Element content as for `cdata` of a tag layer (string or per language object, language chosen as for `textblock.text`: layer language, plugin default language, `default`), XML-escaped. Without it the element is self-closing.",
+          "name": "cdata",
+          "type": "string or object"
+        },
+        "tag": {
+          "default": "required",
+          "doc": "Element name; non-empty string else throws. Not validated as an SVG element.",
+          "name": "tag",
+          "type": "string"
+        }
+      }
+    }
+  }
+}
