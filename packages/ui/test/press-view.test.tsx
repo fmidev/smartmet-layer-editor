@@ -163,3 +163,22 @@ describe("press properties", () => {
     expect(postMock).not.toHaveBeenCalled();
   });
 });
+
+describe("press view run time", () => {
+  it("run time and day shift are sent with the render", async () => {
+    try { localStorage.clear(); } catch { /* none */ }
+    show();
+    await act(async () => {});
+    const rt = screen.getByLabelText("Run time (UTC)");
+    fireEvent.change(rt, { target: { value: "2026-11-22T13:00Z" } });
+    fireEvent.keyDown(rt, { key: "Enter" });
+    const ds = screen.getByLabelText("Day shift");
+    fireEvent.change(ds, { target: { value: "x" } });
+    fireEvent.keyDown(ds, { key: "Enter" });
+    expect(notify).toHaveBeenCalledWith({ kind: "error", text: "Day shift must be a whole number of days" });
+    fireEvent.change(ds, { target: { value: "-1" } });
+    fireEvent.keyDown(ds, { key: "Enter" });
+    await act(async () => {});
+    expect(getTextMock).toHaveBeenLastCalledWith("/api/preview/map", { product: F, format: "svg", qid: "1", runtime: "2026-11-22T13:00:00Z", dayshift: "-1" });
+  });
+});

@@ -56,17 +56,13 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState<"fit" | number>("fit");
   const [natural, setNatural] = useState(0);
-  // Dali products are not listed in any capabilities: the time is entered by hand (kept per product in this browser).
-  const timeKey = `slayer.press.time:${file}`;
-  const [time, setTime] = useState<string>(() => { try { return localStorage.getItem(timeKey) ?? ""; } catch { return ""; } });
-  const [timeText, setTimeText] = useState(time);
-  useEffect(() => { let t = ""; try { t = localStorage.getItem(timeKey) ?? ""; } catch { /* no storage */ } setTime(t); setTimeText(t); }, [timeKey]);
-  const applyTime = () => {
-    const t = timeText.trim();
-    if (t !== "" && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/.test(t)) { notify({ kind: "error", text: "Time must be UTC like 2026-11-21T06:00Z" }); return; }
-    try { if (t === "") localStorage.removeItem(timeKey); else localStorage.setItem(timeKey, t); } catch { /* no storage */ }
-    setTime(t);
-  };
+  // The render settings, entered by hand and kept per product in this browser: the data time (a press product
+  // defaults to the run hour), the run time and the day shift (press-layers.md §9.6).
+  const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/;
+  const timeF = useStoredField(`slayer.press.time:${file}`, (t) => (UTC.test(t) ? undefined : "Time must be UTC like 2026-11-21T06:00Z"), notify);
+  const runtimeF = useStoredField(`slayer.press.runtime:${file}`, (t) => (UTC.test(t) ? undefined : "Run time must be UTC like 2026-11-22T13:00Z"), notify);
+  const dayshiftF = useStoredField(`slayer.press.dayshift:${file}`, (t) => (/^-?\d{1,3}$/.test(t) ? undefined : "Day shift must be a whole number of days"), notify);
+  const time = timeF.value;
   const [boxes, setBoxes] = useState<{ qid: string; x: number; y: number; w: number; h: number }[]>([]);
   const host = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | undefined>(undefined);
@@ -76,8 +72,12 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   useEffect(() => {
     const n = ++seq.current;
     setLoading(true);
-    const iso = time === "" ? undefined : time.replace(/T(\d{2}:\d{2})Z$/, "T$1:00Z");
-    getText("/api/preview/map", { product: file, format: "svg", qid: "1", ...(iso ? { time: iso } : {}) }).then((r) => {
+    const iso = (t: string) => t.replace(/T(\d{2}:\d{2})Z$/, "T$1:00Z");
+    const params: Record<string, string> = { product: file, format: "svg", qid: "1" };
+    if (time !== "") params.time = iso(time);
+    if (runtimeF.value !== "") params.runtime = iso(runtimeF.value);
+    if (dayshiftF.value !== "") params.dayshift = dayshiftF.value;
+    getText("/api/preview/map", params).then((r) => {
       if (n !== seq.current) return;
       setLoading(false);
       if (r.ok) { setSvgText(r.value); setProblem(undefined); return; }
@@ -85,7 +85,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
       const msg = b?.error === "no-server" ? "No SmartMet Server: start one from the preview to see the page." : b?.text ?? b?.error ?? `The page could not be rendered (${r.status})`;
       setProblem(/time has not been set/i.test(msg) && time === "" ? `${msg}: enter a time inside the data period above.` : msg);
     }, (e: unknown) => { if (n === seq.current) { setLoading(false); setProblem(e instanceof Error ? e.message : String(e)); } });
-  }, [file, hash, refresh, time]);
+  }, [file, hash, refresh, time, runtimeF.value, dayshiftF.value]);
 
   // Selection that no longer exists (after an undo, ungroup, edit elsewhere) is dropped.
   useEffect(() => {
@@ -297,8 +297,11 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
         <button aria-pressed={tool === "direct"} title="Direct selection (A): selects one layer inside a group" onClick={() => setTool("direct")}>Direct</button>
         <button disabled={busy || selected.length === 0} title="Group (Ctrl-G)" onClick={group}>Group</button>
         <button disabled={busy || selNodes.length !== 1 || !selNodes[0]!.group} title="Ungroup (Shift-Ctrl-G)" onClick={ungroup}>Ungroup</button>
-        <label className="press-time">Time (UTC) <input value={timeText} placeholder="2026-11-21T06:00Z" size={18}
-          onChange={(e) => setTimeText(e.target.value)} onBlur={applyTime} onKeyDown={(e) => { if (e.key === "Enter") applyTime(); }} /></label>
+        <span className="press-time">
+          {timeF.input("Time (UTC)", "2026-11-21T06:00Z", 17, "The data time; a press product without one uses the run hour")}
+          {runtimeF.input("Run time (UTC)", "now", 17, "The run time of the product (Dali runtime): conditions, the product day, timetext now")}
+          {dayshiftF.input("Day shift", "0", 3, "Days added to the product day (Dali dayshift)")}
+        </span>
         <span className="press-zoom">
           <button aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")} title="Fit the page to the canvas width">Fit</button>
           <button aria-pressed={zoom === 1} onClick={() => setZoom(1)} title="The page's own size">100%</button>
@@ -328,6 +331,27 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
       <p className="note">Click selects a group, Shift-click adds, double-click enters a group (Esc leaves). Drag or arrow keys move (Shift: 10).</p>
     </div>
   );
+}
+
+/** A text setting applied on Enter or blur, kept in this browser under key; empty clears it. */
+function useStoredField(key: string, invalid: (t: string) => string | undefined, notify: PressViewProps["notify"]) {
+  const read = () => { try { return localStorage.getItem(key) ?? ""; } catch { return ""; } };
+  const [value, setValue] = useState<string>(read);
+  const [text, setText] = useState(value);
+  useEffect(() => { const t = read(); setValue(t); setText(t); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const apply = () => {
+    const t = text.trim();
+    if (t === value) return;
+    const why = t === "" ? undefined : invalid(t);
+    if (why) { notify({ kind: "error", text: why }); return; }
+    try { if (t === "") localStorage.removeItem(key); else localStorage.setItem(key, t); } catch { /* no storage */ }
+    setValue(t);
+  };
+  const input = (label: string, placeholder: string, size: number, title: string) => (
+    <label title={title}>{label} <input value={text} placeholder={placeholder} size={size}
+      onChange={(e) => setText(e.target.value)} onBlur={apply} onKeyDown={(e) => { if (e.key === "Enter") apply(); }} /></label>
+  );
+  return { value, input };
 }
 
 /** Rectangles over the page for the selected items, drawn in the page's coordinates. */

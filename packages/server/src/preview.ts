@@ -287,12 +287,12 @@ export function registerPreviewApi(
   };
 
   /** ISO 8601 UTC time (Z), seconds and fractions optional. */
-  const timeParam = (query: unknown): Date | undefined => {
-    const v = one(query, "time");
+  const timeParam = (query: unknown, name = "time"): Date | undefined => {
+    const v = one(query, name);
     if (v === undefined || v === "") return undefined;
     const m = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?Z$/.exec(v);
     const d = m === null ? NaN : Date.parse(v);
-    if (!Number.isFinite(d)) throw new BadParam("time must be ISO 8601 UTC, e.g. 2008-08-05T12:00:00Z");
+    if (!Number.isFinite(d)) throw new BadParam(`${name} must be ISO 8601 UTC, e.g. 2008-08-05T12:00:00Z`);
     return new Date(d);
   };
 
@@ -395,6 +395,11 @@ export function registerPreviewApi(
       const qid = one(query, "qid");
       if (qid !== undefined && qid !== "" && qid !== "0" && qid !== "1") throw new BadParam("qid must be 0 or 1");
       const marked = qid === "1";
+      // Press products: the run time and the day shift of the product day (press-layers.md §9.6), Dali only.
+      const runtime = timeParam(query, "runtime");
+      const dayshift = one(query, "dayshift");
+      if (dayshift !== undefined && dayshift !== "" && !/^-?\d{1,3}$/.test(dayshift)) throw new BadParam("dayshift must be an integer");
+      if ((runtime !== undefined || (dayshift ?? "") !== "") && t.p.root !== "dali") throw new BadParam("runtime and dayshift are for Dali products");
       if (marked && (format !== "svg" || t.p.root !== "dali")) throw new BadParam("qid marking is available for Dali SVG only");
 
       let u: Upstream;
@@ -421,6 +426,8 @@ export function registerPreviewApi(
         const params = new URLSearchParams({ customer: t.p.customer, product: t.p.name, type: format });
         if (time !== undefined) params.set("time", daliTime(time));
         if (marked) params.set("qidattributes", "1");
+        if (runtime !== undefined) params.set("runtime", runtimeOf(runtime));
+        if (dayshift !== undefined && dayshift !== "") params.set("dayshift", String(Number(dayshift)));
         u = await fetchUpstream(t.base, "/dali", params);
       }
       return isImage(u, [mime]) ? sendImage(reply, u) : serverError(reply, u);
@@ -611,6 +618,12 @@ export function cnfQuery(p: ProductRef, layer: { name: string; root?: RNode | un
 }
 
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${Math.round(n / 1024 / 1024)} MB` : `${Math.round(n / 1024)} kB`);
+
+/** Dali's runtime parameter: YYYYMMDDTHHMM in UTC. */
+function runtimeOf(d: Date): string {
+  const iso = d.toISOString();
+  return `${iso.slice(0, 4)}${iso.slice(5, 7)}${iso.slice(8, 10)}T${iso.slice(11, 13)}${iso.slice(14, 16)}`;
+}
 
 /** Dali's time parameter: YYYYMMDDHHMI in UTC. */
 function daliTime(d: Date): string {

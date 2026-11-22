@@ -233,6 +233,7 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-host { display: block; }
 .press-host svg.press-page { display: block; background: #fff; }
 .press-zoom { display: inline-flex; gap: 2px; }
+.press-time { display: inline-flex; gap: 8px; }
 .press-overlay { position: absolute; pointer-events: none; overflow: visible; }
 .press-overlay rect { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 2; }
 .press-side { width: 300px; overflow: auto; border-left: 1px solid var(--border); padding-left: 6px; }

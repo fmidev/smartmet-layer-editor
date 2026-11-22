@@ -185,6 +185,14 @@ describe("preview map", () => {
     expect(renders()[0].query).toEqual({ customer: "fmi", product: "sub/e", type: "svg", qidattributes: "1" });
   });
 
+  it("dali runtime and dayshift are passed on", async () => {
+    const r = await get(`/api/preview/map?${q({ product: "dali/customers/fmi/products/sub/e.json", runtime: "2026-11-22T13:00:00Z", dayshift: "-1" })}`);
+    expect(r.status).toBe(200);
+    expect(renders()[0].query).toEqual({ customer: "fmi", product: "sub/e", type: "png", runtime: "20261122T1300", dayshift: "-1" });
+    expect((await get(`/api/preview/map?${q({ product: "dali/customers/fmi/products/sub/e.json", dayshift: "x" })}`)).status).toBe(400);
+    expect((await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", dayshift: "1" })}`)).status).toBe(400);
+  });
+
   it("qid marking is refused for png and wms", async () => {
     let r = await get(`/api/preview/map?${q({ product: "dali/customers/fmi/products/sub/e.json", qid: "1" })}`);
     expect(r.status).toBe(400);
