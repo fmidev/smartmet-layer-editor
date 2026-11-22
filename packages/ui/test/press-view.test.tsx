@@ -128,3 +128,38 @@ describe("press view selection timing", () => {
     expect(screen.getByRole("toolbar").textContent).toContain("panel, logo");
   });
 });
+
+describe("press properties", () => {
+  it("edits a setting of the selected layer", async () => {
+    show();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Direct" }));
+    fireEvent.pointerDown(el("t"), { button: 0 }); fireEvent.pointerUp(el("t"));
+    const panel = screen.getByRole("region", { name: "Properties of t (textblock)" });
+    const width = panel.querySelector<HTMLInputElement>("#pf-views-0-layers-0-layers-0-width")!;
+    fireEvent.change(width, { target: { value: "120" } });
+    fireEvent.keyDown(width, { key: "Enter" });
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Set width", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 0, "layers", 0, "width"], value: 120 }] }] });
+  });
+  it("without a selection edits the press block, creating it", async () => {
+    show();
+    await act(async () => {});
+    const panel = screen.getByRole("region", { name: "Properties of Press settings" });
+    fireEvent.change(panel.querySelector("#pf-press-colour_mode")!, { target: { value: "cmyk" } });
+    await act(async () => {});
+    expect(lastEdit().edits[0].json).toEqual([{ op: "set", path: ["press"], value: { colour_mode: "cmyk" } }]);
+  });
+  it("refuses a bad number", async () => {
+    show();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Direct" }));
+    fireEvent.pointerDown(el("logo"), { button: 0 }); fireEvent.pointerUp(el("logo"));
+    const x = document.querySelector<HTMLInputElement>("#pf-views-0-layers-1-x")!;
+    expect(x.value).toBe("5");
+    fireEvent.change(x, { target: { value: "abc" } });
+    fireEvent.blur(x);
+    expect(x.getAttribute("aria-invalid")).toBe("true");
+    expect(postMock).not.toHaveBeenCalled();
+  });
+});

@@ -1,0 +1,143 @@
+// The property panel of the press canvas: the documented settings of the selected layer (or of the product's
+// `press` block) as form fields. Every change is one JSON edit of the product file.
+
+import { useEffect, useState } from "react";
+import { fieldKind, panelSettings, structSettings, type JsonEdit, type JsonPath, type JsonValue, type SettingDoc } from "@smartmet-layer-editor/core";
+
+type Obj = { [k: string]: JsonValue };
+const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const plain = (s: string | undefined) => (s ?? "").replace(/`/g, "");
+
+export interface PressPropertiesProps {
+  /** what is edited: a layer (its JSON object) or the press block */
+  title: string;
+  value: JsonValue | undefined;
+  path: JsonPath;
+  /** the settings of a layer type, or of a structure */
+  settings: SettingDoc[];
+  readOnly?: string;
+  onEdit: (edits: JsonEdit[], label: string) => void;
+}
+
+export function PressProperties({ title, value, path, settings, readOnly, onEdit }: PressPropertiesProps) {
+  const obj = isObj(value) ? value : {};
+  return (
+    <section className="press-props" aria-label={`Properties of ${title}`}>
+      <h3>{title}</h3>
+      {readOnly && <p className="note">{readOnly}</p>}
+      <Fields obj={obj} exists={isObj(value)} path={path} settings={settings} disabled={!!readOnly} onEdit={onEdit} />
+    </section>
+  );
+}
+
+function Fields({ obj, exists, path, settings, disabled, onEdit }: {
+  obj: Obj; exists: boolean; path: JsonPath; settings: SettingDoc[]; disabled: boolean; onEdit: PressPropertiesProps["onEdit"];
+}) {
+  // A value set inside an object not yet in the file creates the object.
+  const set = (name: string, v: JsonValue | undefined) => {
+    if (v === undefined) { if (Object.hasOwn(obj, name)) onEdit([{ op: "remove", path: [...path, name] }], `Remove ${name}`); return; }
+    onEdit([exists ? { op: "set", path: [...path, name], value: v } : { op: "set", path, value: { [name]: v } }], `Set ${name}`);
+  };
+  return (
+    <dl className="press-fields">
+      {settings.map((d) => <Field key={d.name} doc={d} value={obj[d.name]} path={[...path, d.name]} disabled={disabled} set={(v) => set(d.name, v)} onEdit={onEdit} />)}
+      {Object.keys(obj).filter((k) => !settings.some((d) => d.name === k) && !["layer_type", "qid", "tag", "layers", "attributes"].includes(k)).map((k) => (
+        <Field key={k} doc={{ name: k, doc: "Not a documented setting here" }} value={obj[k]} path={[...path, k]} disabled={disabled} set={(v) => set(k, v)} onEdit={onEdit} unknown />
+      ))}
+    </dl>
+  );
+}
+
+function Field({ doc, value, path, disabled, set, onEdit, unknown }: {
+  doc: SettingDoc; value: JsonValue | undefined; path: JsonPath; disabled: boolean; set: (v: JsonValue | undefined) => void;
+  onEdit: PressPropertiesProps["onEdit"]; unknown?: boolean;
+}) {
+  const f = fieldKind(doc);
+  const id = `pf-${path.join("-")}`;
+  const tip = `${plain(doc.type)}${doc.default ? ` — default ${plain(doc.default)}` : ""}\n${plain(doc.doc)}`;
+  const label = <dt><label htmlFor={id} title={tip} className={unknown ? "warn" : undefined}>{doc.name}</label></dt>;
+  if (f.kind === "struct" && (value === undefined || isObj(value))) {
+    return (
+      <>
+        {label}
+        <dd>
+          <details open={value !== undefined}>
+            <summary id={id}>{value === undefined ? <span className="note">not set</span> : <span className="note">{Object.keys(value).length} set</span>}</summary>
+            <Fields obj={isObj(value) ? value : {}} exists={value !== undefined} path={path} settings={structSettings(f.struct)} disabled={disabled} onEdit={onEdit} />
+            {value !== undefined && !disabled && <button className="link" onClick={() => set(undefined)}>Remove {doc.name}</button>}
+          </details>
+        </dd>
+      </>
+    );
+  }
+  let input: React.ReactNode;
+  if (f.kind === "bool") {
+    input = (
+      <select id={id} disabled={disabled} value={value === true ? "true" : value === false ? "false" : ""}
+        onChange={(e) => set(e.target.value === "" ? undefined : e.target.value === "true")}>
+        <option value="">{doc.default ? `(default ${plain(doc.default)})` : "(not set)"}</option>
+        <option value="true">true</option><option value="false">false</option>
+      </select>
+    );
+  } else if (f.kind === "enum") {
+    const v = typeof value === "string" ? value : "";
+    input = (
+      <select id={id} disabled={disabled} value={v} onChange={(e) => set(e.target.value === "" ? undefined : e.target.value)}>
+        <option value="">{doc.default ? `(default ${plain(doc.default)})` : "(not set)"}</option>
+        {[...new Set([...f.values, ...(v && !f.values.includes(v) ? [v] : [])])].map((x) => <option key={x} value={x}>{x}</option>)}
+      </select>
+    );
+  } else if (f.kind === "number" || f.kind === "string") {
+    input = <TextField id={id} disabled={disabled} value={value} numeric={f.kind === "number" ? (f.integer ? "int" : "num") : undefined} placeholder={plain(doc.default)} set={set} />;
+  } else {
+    input = <JsonField id={id} disabled={disabled} value={value} set={set} />;
+  }
+  return <>{label}<dd>{input}</dd></>;
+}
+
+/** A text or number input applied on Enter or blur; empty removes the setting. */
+function TextField({ id, value, numeric, placeholder, disabled, set }: {
+  id: string; value: JsonValue | undefined; numeric?: "int" | "num"; placeholder: string; disabled: boolean; set: (v: JsonValue | undefined) => void;
+}) {
+  const shown = value === undefined ? "" : typeof value === "string" || typeof value === "number" ? String(value) : JSON.stringify(value);
+  const [text, setText] = useState(shown);
+  const [bad, setBad] = useState(false);
+  useEffect(() => { setText(shown); setBad(false); }, [shown]);
+  const apply = () => {
+    if (text === shown) return;
+    if (text.trim() === "") { set(undefined); return; }
+    if (numeric) {
+      const n = Number(text);
+      if (!Number.isFinite(n) || (numeric === "int" && !Number.isInteger(n))) { setBad(true); return; }
+      set(n);
+    } else set(text);
+  };
+  return <input id={id} className={bad ? "bad" : undefined} aria-invalid={bad} disabled={disabled} value={text} placeholder={placeholder}
+    inputMode={numeric ? "decimal" : undefined} onChange={(e) => { setText(e.target.value); setBad(false); }} onBlur={apply}
+    onKeyDown={(e) => { if (e.key === "Enter") apply(); if (e.key === "Escape") setText(shown); }} />;
+}
+
+/** Arrays, free objects and mixed types: JSON text, applied on blur when valid. */
+function JsonField({ id, value, disabled, set }: { id: string; value: JsonValue | undefined; disabled: boolean; set: (v: JsonValue | undefined) => void }) {
+  const shown = value === undefined ? "" : JSON.stringify(value, null, 1);
+  const [text, setText] = useState(shown);
+  const [bad, setBad] = useState<string>();
+  useEffect(() => { setText(shown); setBad(undefined); }, [shown]);
+  const apply = () => {
+    if (text === shown) return;
+    if (text.trim() === "") { set(undefined); return; }
+    try { set(JSON.parse(text) as JsonValue); } catch (e) { setBad(e instanceof Error ? e.message : "Not JSON"); }
+  };
+  const rows = Math.min(12, Math.max(1, text.split("\n").length));
+  return (
+    <>
+      <textarea id={id} className={bad ? "bad" : undefined} aria-invalid={!!bad} disabled={disabled} rows={rows} spellCheck={false}
+        value={text} onChange={(e) => { setText(e.target.value); setBad(undefined); }} onBlur={apply} />
+      {bad && <span className="error" role="alert">{bad}</span>}
+    </>
+  );
+}
+
+/** The press block settings of the product (`press`), from the schema. */
+export const pressBlockSettings = (): SettingDoc[] => structSettings("Press");
+export { panelSettings };

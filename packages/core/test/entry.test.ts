@@ -175,6 +175,10 @@ describe("package entries", () => {
         "isPureTranslate",
         "parseTranslate",
         "withTranslate",
+        "enumValues",
+        "fieldKind",
+        "panelSettings",
+        "structSettings",
       ].sort(),
     );
   });

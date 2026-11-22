@@ -2,10 +2,11 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { groupEdits, moveEdits, moveKind, pressTree, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { groupEdits, moveEdits, moveKind, pressTree, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { saveBatch } from "../edit/session";
 import { nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
+import { panelSettings, pressBlockSettings, PressProperties } from "./PressProperties";
 
 export interface PressViewProps {
   file: string;
@@ -258,6 +259,24 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     setSelected((s) => (extend ? (s.includes(q) ? s.filter((x) => x !== q) : [...s, q]) : [q]));
   };
 
+  /** The panel: the one selected layer, else the product's press block. */
+  const properties = () => {
+    const edit = (edits: JsonEdit[], label: string) => { void save({ ok: true, edits }, label); };
+    if (selected.length > 1) return <p className="note">{selected.length} items selected</p>;
+    const n = selected.length === 1 ? index.get(selected[0]!) : undefined;
+    if (!n) {
+      const press = root !== null && typeof root === "object" && !Array.isArray(root) ? root.press : undefined;
+      return <PressProperties title="Press settings" value={press} path={["press"]} settings={pressBlockSettings()} onEdit={edit} />;
+    }
+    const v = valueOf(n);
+    const obj = v !== null && typeof v === "object" && !Array.isArray(v) ? v : undefined;
+    const type = n.kind === "view" ? undefined : obj && typeof obj.layer_type === "string" ? obj.layer_type : "tag";
+    const settings = type === undefined ? structSettings("Press condition").length ? [{ name: "condition", type: "Press condition", doc: "The view is generated only when this holds." }] : [] : panelSettings(type);
+    return <PressProperties key={n.qid} title={`${n.qid} (${type ?? "view"})`} value={v} path={n.path} settings={settings}
+      {...(obj ? {} : { readOnly: "Included from another file: edit it there." })} onEdit={edit} />;
+  };
+  const valueOf = (n: PressNode): JsonValue | undefined => n.path.reduce<JsonValue | undefined>((c, k) => (c !== null && typeof c === "object" ? (c as Record<string | number, JsonValue>)[k] : undefined), root ?? undefined);
+
   const selNodes = selected.map((q) => index.get(q)).filter((n): n is PressNode => n !== undefined);
   const unmovable = selNodes.filter((n) => !moveKind(n));
   const unmarked = [...index.keys()].length === 0 && svgText !== undefined;
@@ -295,6 +314,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
             <SelectionOverlay svg={svgRoot()} boxes={boxes} />
           </div>
         </div>
+        <aside className="press-side">{properties()}</aside>
       </div>
       <p className="note">Click selects a group, Shift-click adds, double-click enters a group (Esc leaves). Drag or arrow keys move (Shift: 10).</p>
     </div>

@@ -150,3 +150,4 @@ export { allowedValues, checkLayerSettings, checkProductSettings, commonSettings
 export { findNode, pressTree, walk as walkPress, type PressNode } from "./press/model.js";
 export { groupEdits, moveEdits, moveKind, ungroupEdits, XY_LAYERS, type PressEditResult } from "./press/edits.js";
 export { formatTransform, isPureTranslate, parseTranslate, withTranslate } from "./press/transform.js";
+export { enumValues, fieldKind, panelSettings, structSettings, type FieldKind } from "./press/fields.js";

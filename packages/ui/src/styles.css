@@ -235,3 +235,13 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-zoom { display: inline-flex; gap: 2px; }
 .press-overlay { position: absolute; pointer-events: none; overflow: visible; }
 .press-overlay rect { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 2; }
+.press-side { width: 300px; overflow: auto; border-left: 1px solid var(--border); padding-left: 6px; }
+.press-props h3 { margin: 0 0 4px; font-size: 13px; }
+.press-fields { display: grid; grid-template-columns: max-content 1fr; gap: 2px 6px; margin: 0; align-items: start; }
+.press-fields dt { padding-top: 3px; }
+.press-fields dd { margin: 0; min-width: 0; }
+.press-fields dd > details > .press-fields { padding-left: 8px; border-left: 2px solid var(--border); }
+.press-fields input, .press-fields select, .press-fields textarea { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--border); font: inherit; }
+.press-fields textarea { font-family: ui-monospace, monospace; font-size: 12px; }
+.press-fields .bad { border-color: var(--err); }
+.press-fields .warn { color: var(--warn); }
