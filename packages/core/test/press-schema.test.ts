@@ -18,6 +18,9 @@ describe("press schema", () => {
     expect(settingDoc("image", "condition")?.type).toBe("Press condition");
     expect(layerSchema("tag")!.settings.tags?.type).toBe("[Press tags entry]");
     expect(layerSchema("tag")!.settings.cdata).toBeDefined(); // the WMS settings of tag stay
+    expect(structAt("table", ["cells", 0, "texts", 2])?.name).toBe("Press table texts");
+    expect(structAt("pointgrid", ["locations", 3, "place"])?.name).toBe("Press pointgrid place");
+    expect(structAt("pointgrid", ["cells", 0, "aggregate"])?.name).toBe("Press aggregate");
   });
   it("flags unknown settings of press layers and their strict structures", () => {
     expect(codes({ layer_type: "timetext", kind: "valid", hourz: 1 })).toEqual([["schema-unknown-setting", "hourz"]]);

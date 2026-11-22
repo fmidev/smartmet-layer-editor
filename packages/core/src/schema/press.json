@@ -53,6 +53,29 @@
         }
       }
     },
+    "pointgrid": {
+      "layerType": "pointgrid",
+      "settings": {
+        "at": {
+          "default": "none",
+          "doc": "The one time of all locations, see 12.4. Omitted: all defaults (day 0, hour 12). The generic `time` key keeps its usual meaning, the valid time (1).",
+          "name": "at",
+          "type": "Press pointgrid at"
+        },
+        "cells": {
+          "default": "[]",
+          "doc": "Cell definitions exactly as in the table (4.8, including `texts[]`, `classes[]`, `missing` and `aggregate`), evaluated for every location. `dx`,`dy` are offsets from the location's place. Not an array throws.",
+          "name": "cells",
+          "type": "[Press table cells]"
+        },
+        "locations": {
+          "default": "required",
+          "doc": "Non-empty array, else throws. See 12.2.",
+          "name": "locations",
+          "type": "[Press pointgrid locations]"
+        }
+      }
+    },
     "table": {
       "layerType": "table",
       "settings": {
@@ -346,6 +369,12 @@
     "Press condition": {
       "name": "Press condition",
       "settings": {
+        "data": {
+          "default": "none",
+          "doc": "Data availability, see `condition.data` below. Holds when the producer's querydata has a non-missing value of the parameter at the given time.",
+          "name": "data",
+          "type": "object"
+        },
         "dates": {
           "default": "none (any date)",
           "doc": "Non-empty, each `\"ddmm-ddmm\"` with a valid day and month (2902 allowed), else throws. Holds when the product day is in any of the inclusive ranges; a range whose end is before its start wraps the year (`\"0112-2802\"` = 1.12. - 28.2.).",
@@ -472,6 +501,99 @@
         }
       }
     },
+    "Press pointgrid at": {
+      "name": "Press pointgrid at",
+      "settings": {
+        "day": {
+          "default": "0",
+          "doc": "Day offset from the product day (9.1). Not an integer throws. Negative offsets allowed.",
+          "name": "day",
+          "type": "int"
+        },
+        "hour": {
+          "default": "12",
+          "doc": "0-23, else throws. Wall clock hour of the cell time in the local time mode.",
+          "name": "hour",
+          "type": "int"
+        },
+        "localtime": {
+          "default": "by `press.compat`: `\"product\"`, or `\"legacy\"` for `compat: \"qdpress\"`",
+          "doc": "`\"utc\"`, `\"product\"`, `\"station\"` or `\"legacy\"`, else throws. See 9.1.",
+          "name": "localtime",
+          "type": "string"
+        }
+      }
+    },
+    "Press pointgrid locations": {
+      "name": "Press pointgrid locations",
+      "settings": {
+        "display": {
+          "default": "none",
+          "doc": "Accepted as in the table (4.2), not drawn.",
+          "name": "display",
+          "type": "object"
+        },
+        "latitude": {
+          "default": "required",
+          "doc": "",
+          "name": "latitude",
+          "type": "number"
+        },
+        "longitude": {
+          "default": "required",
+          "doc": "Data point: the value is read here. Throws `... needs coordinates` if missing.",
+          "name": "longitude",
+          "type": "number"
+        },
+        "name": {
+          "default": "\"\"",
+          "doc": "Name of the location, used in error messages only.",
+          "name": "name",
+          "type": "string"
+        },
+        "place": {
+          "default": "none",
+          "doc": "Drawing position, see 12.3. Omitted: the data point projected to the view.",
+          "name": "place",
+          "type": "Press pointgrid place"
+        },
+        "tz": {
+          "default": "none",
+          "doc": "Time zone name. For `localtime: \"station\"` a missing `tz` is looked up from the data point at init.",
+          "name": "tz",
+          "type": "string"
+        }
+      }
+    },
+    "Press pointgrid place": {
+      "name": "Press pointgrid place",
+      "settings": {
+        "latitude": {
+          "default": "none",
+          "doc": "Requires `longitude`.",
+          "name": "latitude",
+          "type": "number"
+        },
+        "longitude": {
+          "default": "none",
+          "doc": "Drawing position, projected with the view projection. Requires `latitude`.",
+          "name": "longitude",
+          "type": "number"
+        },
+        "x": {
+          "default": "none",
+          "doc": "Drawing position in view pixel coordinates (SVG user units), not projected. Requires `y`.",
+          "name": "x",
+          "type": "number"
+        },
+        "y": {
+          "default": "none",
+          "doc": "Requires `x`.",
+          "name": "y",
+          "type": "number"
+        }
+      }
+    },
     "Press settings file": {
       "name": "Press settings file",
       "settings": {
@@ -514,6 +636,12 @@
           "doc": "See 9.2. Absent: the value at the cell time (momentary).",
           "name": "aggregate",
           "type": "Press aggregate"
+        },
+        "circular": {
+          "default": "none",
+          "doc": "Period of the value, e.g. `360` for directions; must be positive, else throws. The value (and a `value` of an entry) is normalised into [0, circular) before matching, and an entry with `lolimit` > `hilimit` wraps around (matches v >= lolimit or v < hilimit). Without `circular` a `lolimit` > `hilimit` throws at init.",
+          "name": "circular",
+          "type": "number"
         },
         "class": {
           "default": "\"\"",
@@ -568,9 +696,15 @@
           "name": "symbols",
           "type": "[AttributeSelection]"
         },
+        "texts": {
+          "default": "required",
+          "doc": "Non-empty, else throws. Entries are described below. The first matching entry wins.",
+          "name": "texts",
+          "type": "[Press table texts]"
+        },
         "type": {
           "default": "\"number\"",
-          "doc": "`\"number\"` or `\"symbol\"`, else throws. Selects the allowed key set.",
+          "doc": "`\"number\"`, `\"symbol\"` or `\"text\"`, else throws. Selects the allowed key set.",
           "name": "type",
           "type": "string"
         }
@@ -743,6 +877,41 @@
           "doc": "First striped row.",
           "name": "offset",
           "type": "number (int)"
+        }
+      }
+    },
+    "Press table texts": {
+      "name": "Press table texts",
+      "settings": {
+        "class": {
+          "default": "\"\"",
+          "doc": "CSS class appended after the cell `class` and the matching `classes[]` class.",
+          "name": "class",
+          "type": "string"
+        },
+        "hilimit": {
+          "default": "none",
+          "doc": "Matches if value < hilimit (exclusive).",
+          "name": "hilimit",
+          "type": "number"
+        },
+        "lolimit": {
+          "default": "none",
+          "doc": "Matches if value >= lolimit (inclusive).",
+          "name": "lolimit",
+          "type": "number"
+        },
+        "text": {
+          "default": "required",
+          "doc": "The output text. A string is used in every language; an object maps languages to texts, resolved as in other Dali texts: the layer `language`, then the plugin default language, then `default`; if none exists rendering throws. Anything else throws at init. The text is XML-escaped.",
+          "name": "text",
+          "type": "string or object"
+        },
+        "value": {
+          "default": "none",
+          "doc": "Exact match. Together with `lolimit`/`hilimit` throws at init.",
+          "name": "value",
+          "type": "number"
         }
       }
     },

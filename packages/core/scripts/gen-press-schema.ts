@@ -34,8 +34,10 @@ const LINKS: Record<string, Record<string, string>> = {
   },
   "type:Press table cells": {
     classes: "[Press table classes]", aggregate: "Press aggregate", format: "Press number format",
-    symbols: "[AttributeSelection]",
+    symbols: "[AttributeSelection]", texts: "[Press table texts]",
   },
+  "layer:pointgrid": { locations: "[Press pointgrid locations]", at: "Press pointgrid at", cells: "[Press table cells]" },
+  "type:Press pointgrid locations": { place: "Press pointgrid place" },
   "type:Press": { page: "Press page" },
   "layer:tag": { tags: "[Press tags entry]" },
   common: { press: "Press", condition: "Press condition" },
@@ -54,6 +56,8 @@ function target(h2: string, h3: string | undefined, h4: string | undefined, prev
   const layer = /Layer `(\w+)`/.exec(h2)?.[1];
   if (layer) {
     if (/^`classes\[\]` entries/.test(prev)) return { owner: `type:Press ${layer} classes` };
+    // #### `name[]` under a structure: the entries of that array setting
+    if (h4 !== undefined && names(h4)[0]) return { owner: `type:Press ${layer} ${names(h4)[0]!.replace(/\[\]$/, "")}` };
     if (h3 === undefined || /Layer keys/.test(h3)) return { owner: `layer:${layer}` };
     const first = names(h3)[0]?.replace(/\[\]$/, "");
     if (!first) return undefined;
