@@ -178,6 +178,20 @@ describe("preview map", () => {
     expect(s.query).toEqual({ customer: "fmi", product: "sub/e", type: "png", time: "200808051200" });
   });
 
+  it("dali svg with qid marking asks for qidattributes", async () => {
+    answer = (_s, reply) => reply.code(200).type("image/svg+xml").send("<svg/>");
+    const r = await get(`/api/preview/map?${q({ product: "dali/customers/fmi/products/sub/e.json", format: "svg", qid: "1" })}`);
+    expect(r.status).toBe(200);
+    expect(renders()[0].query).toEqual({ customer: "fmi", product: "sub/e", type: "svg", qidattributes: "1" });
+  });
+
+  it("qid marking is refused for png and wms", async () => {
+    let r = await get(`/api/preview/map?${q({ product: "dali/customers/fmi/products/sub/e.json", qid: "1" })}`);
+    expect(r.status).toBe(400);
+    r = await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", format: "svg", qid: "1" })}`);
+    expect(r.status).toBe(400);
+  });
+
   it("upstream ServiceException → 502 text", async () => {
     answer = (_s, reply) =>
       reply

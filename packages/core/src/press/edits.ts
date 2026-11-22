@@ -1,0 +1,134 @@
+// Canvas edits of a press product: move, group and ungroup, as minimal JSON edits of the product file.
+
+import type { JsonEdit } from "../jsondoc/edit.js";
+import type { JsonPath, JsonValue } from "../types.js";
+import { findNode, pressTree, valueAt, walk, type PressNode } from "./model.js";
+import { isPureTranslate, parseTranslate, withTranslate } from "./transform.js";
+
+
+export type PressEditResult = { ok: true; edits: JsonEdit[] } | { ok: false; reason: string };
+type Obj = { [k: string]: JsonValue };
+const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const refuse = (reason: string): PressEditResult => ({ ok: false, reason });
+
+function nodesOf(product: JsonValue, qids: string[]): PressNode[] | string {
+  const tree = pressTree(product);
+  const out: PressNode[] = [];
+  for (const q of qids) {
+    const n = findNode(tree, q);
+    if (!n) return `${q} is not written in the product file`;
+    if (n.kind === "view") return `${q} is a view; views are not moved on the canvas`;
+    out.push(n);
+  }
+  return out;
+}
+
+/** Press layers placed by their own `x`, `y` keys (press-layers.md §4–7). */
+export const XY_LAYERS = new Set(["table", "timetext", "textblock", "image"]);
+
+/** How a layer is moved: a group by its translate, a press layer by x/y; others cannot be moved. */
+export function moveKind(n: PressNode): "translate" | "xy" | undefined {
+  if (n.group) return "translate";
+  if (XY_LAYERS.has(n.kind)) return "xy";
+  return undefined;
+}
+
+const num = (v: JsonValue | undefined): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const round = (n: number): number => { const r = Math.round(n * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
+
+/** Edits that move one layer by (dx, dy), or a reason it cannot be moved. */
+function shiftEdits(product: JsonValue, n: PressNode, dx: number, dy: number): JsonEdit[] | string {
+  const layer = valueAt(product, n.path);
+  if (!isObj(layer)) return `${n.qid ?? "the layer"} is included from another file`;
+  const kind = moveKind(n);
+  if (kind === "xy") {
+    const out: JsonEdit[] = [];
+    if (dx !== 0 || layer.x !== undefined) out.push({ op: "set", path: [...n.path, "x"], value: round(num(layer.x) + dx) });
+    if (dy !== 0 || layer.y !== undefined) out.push({ op: "set", path: [...n.path, "y"], value: round(num(layer.y) + dy) });
+    return out;
+  }
+  if (kind === "translate") {
+    const attrs = isObj(layer.attributes) ? layer.attributes : undefined;
+    const [x, y] = [n.translate[0] + dx, n.translate[1] + dy];
+    if (!attrs) return [{ op: "set", path: [...n.path, "attributes"], value: { transform: withTranslate(undefined, x, y) } }];
+    const cur = typeof attrs.transform === "string" ? attrs.transform : undefined;
+    return [{ op: "set", path: [...n.path, "attributes", "transform"], value: withTranslate(cur, x, y) }];
+  }
+  return `${n.qid ?? "the layer"} (${n.kind}) has no position of its own; group it to move it`;
+}
+
+/** Moves the layers by (dx, dy) in their parents' units. */
+export function moveEdits(product: JsonValue, qids: string[], dx: number, dy: number): PressEditResult {
+  const nodes = nodesOf(product, qids);
+  if (typeof nodes === "string") return refuse(nodes);
+  // A layer inside another selected layer moves with it.
+  const chosen = new Set(nodes);
+  const top = nodes.filter((n) => { for (let p = n.parent; p; p = p.parent) if (chosen.has(p)) return false; return true; });
+  const edits: JsonEdit[] = [];
+  for (const n of top) {
+    const e = shiftEdits(product, n, dx, dy);
+    if (typeof e === "string") return refuse(e);
+    edits.push(...e);
+  }
+  return { ok: true, edits };
+}
+
+function freshQid(product: JsonValue, base: string): string {
+  const used = new Set<string>();
+  for (const n of walk(pressTree(product))) if (n.qid) used.add(n.qid);
+  if (!used.has(base)) return base;
+  for (let i = 2; ; i++) if (!used.has(`${base}_${i}`)) return `${base}_${i}`;
+}
+
+const parentPath = (p: JsonPath): JsonPath => p.slice(0, -1);
+const indexOf = (p: JsonPath): number => p[p.length - 1] as number;
+const samePath = (a: JsonPath, b: JsonPath) => a.length === b.length && a.every((s, i) => s === b[i]);
+
+/** Wraps sibling layers into a new `tag: "g"` group placed where the first of them was. */
+export function groupEdits(product: JsonValue, qids: string[], qid?: string): PressEditResult {
+  if (qids.length === 0) return refuse("Nothing selected");
+  const nodes = nodesOf(product, qids);
+  if (typeof nodes === "string") return refuse(nodes);
+  const arr = parentPath(nodes[0]!.path);
+  if (!nodes.every((n) => samePath(parentPath(n.path), arr))) return refuse("Only layers of the same group can be grouped");
+  const sorted = [...nodes].sort((a, b) => indexOf(a.path) - indexOf(b.path));
+  const layers = sorted.map((n) => valueAt(product, n.path)!);
+  const group: Obj = { qid: qid ?? freshQid(product, "group"), tag: "g", attributes: { transform: "translate(0,0)" }, layers };
+  const first = indexOf(sorted[0]!.path);
+  const edits: JsonEdit[] = [...sorted].reverse().map((n) => ({ op: "remove", path: n.path }) as JsonEdit);
+  edits.push({ op: "insert", path: arr, index: first, value: group });
+  return { ok: true, edits };
+}
+
+/** Replaces a `g` group by its layers, passing the group's translate to each of them. */
+export function ungroupEdits(product: JsonValue, qid: string): PressEditResult {
+  const nodes = nodesOf(product, [qid]);
+  if (typeof nodes === "string") return refuse(nodes);
+  const g = nodes[0]!;
+  if (!g.group) return refuse(`${qid} is not a group`);
+  const v = valueAt(product, g.path) as Obj;
+  const attrs = isObj(v.attributes) ? v.attributes : {};
+  const transform = typeof attrs.transform === "string" ? attrs.transform : undefined;
+  if (Object.keys(attrs).some((k) => k !== "transform")) return refuse(`${qid} has attributes other than transform; its layers would lose them`);
+  if (!isPureTranslate(transform)) return refuse(`${qid} is rotated or scaled; only a translated group can be ungrouped`);
+  const keys = Object.keys(v).filter((k) => !["qid", "tag", "attributes", "layers"].includes(k));
+  if (keys.length > 0) return refuse(`${qid} has settings (${keys.join(", ")}) its layers would lose`);
+  const [gx, gy] = parseTranslate(transform);
+  const kids: JsonValue[] = [];
+  for (const child of g.children) {
+    const c = valueAt(product, child.path)!;
+    if (gx === 0 && gy === 0) { kids.push(c); continue; }
+    if (!isObj(c)) return refuse(`${qid} contains an included layer that cannot take the group's position`);
+    const kind = moveKind(child);
+    if (kind === "xy") { kids.push({ ...c, x: round(num(c.x) + gx), y: round(num(c.y) + gy) }); continue; }
+    if (kind !== "translate") return refuse(`${child.qid ?? "a layer"} (${child.kind}) in ${qid} has no position of its own and would lose the group's position`);
+    const a = isObj(c.attributes) ? c.attributes : {};
+    const t = typeof a.transform === "string" ? a.transform : undefined;
+    kids.push({ ...c, attributes: { ...a, transform: withTranslate(t, child.translate[0] + gx, child.translate[1] + gy) } });
+  }
+  const arr = parentPath(g.path);
+  const at = indexOf(g.path);
+  const edits: JsonEdit[] = [{ op: "remove", path: g.path }];
+  kids.forEach((k, i) => edits.push({ op: "insert", path: arr, index: at + i, value: k }));
+  return { ok: true, edits };
+}

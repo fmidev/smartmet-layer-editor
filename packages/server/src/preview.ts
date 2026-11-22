@@ -391,6 +391,11 @@ export function registerPreviewApi(
       const elevation = one(query, "elevation");
       if (elevation !== undefined && elevation !== "" && !(/^-?\d{1,7}(\.\d{1,6})?$/.test(elevation))) throw new BadParam("elevation must be a number");
       const mime = format === "png" ? "image/png" : "image/svg+xml";
+      // qid=1: Dali marks each element with its layer's qid (data-qid) for the press canvas.
+      const qid = one(query, "qid");
+      if (qid !== undefined && qid !== "" && qid !== "0" && qid !== "1") throw new BadParam("qid must be 0 or 1");
+      const marked = qid === "1";
+      if (marked && (format !== "svg" || t.p.root !== "dali")) throw new BadParam("qid marking is available for Dali SVG only");
 
       let u: Upstream;
       if (t.p.root === "wms") {
@@ -415,6 +420,7 @@ export function registerPreviewApi(
       } else {
         const params = new URLSearchParams({ customer: t.p.customer, product: t.p.name, type: format });
         if (time !== undefined) params.set("time", daliTime(time));
+        if (marked) params.set("qidattributes", "1");
         u = await fetchUpstream(t.base, "/dali", params);
       }
       return isImage(u, [mime]) ? sendImage(reply, u) : serverError(reply, u);

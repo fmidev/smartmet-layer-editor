@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import { applyJsonEdits } from "../src/jsondoc/edit.js";
+import { formatTransform, parseTranslate, withTranslate } from "../src/press/transform.js";
+import { pressTree, findNode, type PressNode } from "../src/press/model.js";
+import { groupEdits, moveEdits, ungroupEdits, type PressEditResult } from "../src/press/edits.js";
+
+const apply = (text: string, r: PressEditResult): any => {
+  if (!r.ok) throw new Error(r.reason);
+  const a = applyJsonEdits(text, r.edits);
+  if (!a.ok) throw new Error(a.reason);
+  return { text: a.text, value: JSON.parse(a.text) };
+};
+
+const P = `{
+  "title": "test",
+  "views": [
+    {
+      "qid": "page",
+      "layers": [
+        { "qid": "paper", "layer_type": "background" },
+        {
+          "qid": "title",
+          "tag": "g",
+          "attributes": { "transform": "translate(10,20)" },
+          "layers": [
+            { "qid": "title_text", "layer_type": "textblock", "text": "x" },
+            { "qid": "title_box", "tag": "rect", "attributes": { "width": "5" } }
+          ]
+        },
+        { "qid": "logo", "tag": "g", "attributes": { "transform": "translate(1 2) scale(2)" }, "layers": [] },
+        { "qid": "free", "layer_type": "image", "symbol": "a" },
+        "json:layers/included.json"
+      ]
+    }
+  ]
+}
+`;
+
+describe("transform", () => {
+  it("reads translate in its forms", () => {
+    expect(parseTranslate("translate(10,20)")).toEqual([10, 20]);
+    expect(parseTranslate("translate(1 2) scale(2)")).toEqual([1, 2]);
+    expect(parseTranslate("translate(-3.5)")).toEqual([-3.5, 0]);
+    expect(parseTranslate("rotate(4)")).toEqual([0, 0]);
+    expect(parseTranslate(undefined)).toEqual([0, 0]);
+  });
+  it("replaces or prepends translate, keeping the rest", () => {
+    expect(withTranslate("translate(1 2) scale(2)", 4, 5)).toBe("translate(4,5) scale(2)");
+    expect(withTranslate("rotate(4)", 4, 5)).toBe("translate(4,5) rotate(4)");
+    expect(withTranslate(undefined, 0.1 + 0.2, -0)).toBe("translate(0.3,0)");
+    expect(formatTransform(12.000001, 3)).toBe("translate(12,3)");
+  });
+});
+
+describe("press tree", () => {
+  it("lists views and nested layers with paths", () => {
+    const t = pressTree(JSON.parse(P));
+    expect(t.map((v) => v.qid)).toEqual(["page"]);
+    const kids = t[0]!.children;
+    expect(kids.map((n) => n.qid)).toEqual(["paper", "title", "logo", "free", undefined]);
+    expect(kids[1]!.group).toBe(true);
+    expect(kids[1]!.translate).toEqual([10, 20]);
+    expect(kids[1]!.children.map((n) => n.kind)).toEqual(["textblock", "rect"]);
+    expect(kids[1]!.children[0]!.path).toEqual(["views", 0, "layers", 1, "layers", 0]);
+    expect(kids[4]!.include).toBe("json:layers/included.json");
+    const f = findNode(t, "title_box") as PressNode;
+    expect(f.parent?.qid).toBe("title");
+  });
+});
+
+describe("press edits", () => {
+  it("moves a group by changing only its translate", () => {
+    const r = apply(P, moveEdits(JSON.parse(P), ["title"], 5, -2));
+    expect(r.value.views[0].layers[1].attributes.transform).toBe("translate(15,18)");
+    expect(r.text.replace("translate(15,18)", "translate(10,20)")).toBe(P);
+  });
+  it("keeps the other parts of the transform", () => {
+    const r = apply(P, moveEdits(JSON.parse(P), ["logo"], 1, 1));
+    expect(r.value.views[0].layers[2].attributes.transform).toBe("translate(2,3) scale(2)");
+  });
+  it("moves press layers by x and y, adding them when missing", () => {
+    const r = apply(P, moveEdits(JSON.parse(P), ["free", "title_text"], 3, 4));
+    expect(r.value.views[0].layers[3]).toMatchObject({ x: 3, y: 4 });
+    expect(r.value.views[0].layers[1].layers[0]).toMatchObject({ x: 3, y: 4 });
+  });
+  it("adds attributes to a g group without them", () => {
+    const p = JSON.parse(P);
+    delete p.views[0].layers[1].attributes;
+    const text = JSON.stringify(p, null, 2);
+    const r = apply(text, moveEdits(p, ["title"], 3, 4));
+    expect(r.value.views[0].layers[1].attributes).toEqual({ transform: "translate(3,4)" });
+  });
+  it("refuses to move a layer without a position of its own", () => {
+    const r = moveEdits(JSON.parse(P), ["title_box"], 1, 1);
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.reason).toContain("group it");
+  });
+  it("moves a child with its selected group only once", () => {
+    const r = moveEdits(JSON.parse(P), ["title", "title_text"], 1, 1);
+    expect(r.ok && r.edits.length).toBe(1);
+  });
+  it("refuses unknown qids", () => {
+    const r = moveEdits(JSON.parse(P), ["nope"], 1, 1);
+    expect(r.ok).toBe(false);
+  });
+  it("groups siblings in place with a fresh qid", () => {
+    const r = apply(P, groupEdits(JSON.parse(P), ["free", "logo"]));
+    const ls = r.value.views[0].layers;
+    expect(ls.map((l: any) => l.qid ?? l)).toEqual(["paper", "title", "group", "json:layers/included.json"]);
+    expect(ls[2]).toMatchObject({ tag: "g", attributes: { transform: "translate(0,0)" } });
+    expect(ls[2].layers.map((l: any) => l.qid)).toEqual(["logo", "free"]);
+  });
+  it("picks a qid not in use", () => {
+    const p = JSON.parse(P);
+    p.views[0].layers[0].qid = "group";
+    const r = groupEdits(p, ["free"]);
+    expect(r.ok && JSON.stringify(r.edits)).toContain("group_2");
+  });
+  it("refuses to group layers of different parents", () => {
+    const r = groupEdits(JSON.parse(P), ["free", "title_text"]);
+    expect(r.ok).toBe(false);
+  });
+  it("ungroups at the origin as is", () => {
+    const p = JSON.parse(P);
+    p.views[0].layers[1].attributes.transform = "translate(0,0)";
+    const text = JSON.stringify(p, null, 2);
+    const r = apply(text, ungroupEdits(p, "title"));
+    const ls = r.value.views[0].layers;
+    expect(ls.map((l: any) => l.qid ?? l)).toEqual(["paper", "title_text", "title_box", "logo", "free", "json:layers/included.json"]);
+    expect(ls[2]).toEqual(p.views[0].layers[1].layers[1]);
+  });
+  it("ungroups, passing the group's position to the children", () => {
+    const p = JSON.parse(P);
+    p.views[0].layers[1].layers[1] = { qid: "inner", tag: "g", attributes: { transform: "translate(1,1)" }, layers: [] };
+    const text = JSON.stringify(p, null, 2);
+    const r = apply(text, ungroupEdits(p, "title"));
+    const ls = r.value.views[0].layers;
+    expect(ls[1]).toMatchObject({ qid: "title_text", x: 10, y: 20 });
+    expect(ls[2].attributes).toEqual({ transform: "translate(11,21)" });
+  });
+  it("refuses to ungroup a moved group with a layer that has no position", () => {
+    const r = ungroupEdits(JSON.parse(P), "title");
+    expect(!r.ok && r.reason).toContain("title_box");
+  });
+  it("refuses to ungroup a group with other attributes or a non-translate transform", () => {
+    expect(ungroupEdits(JSON.parse(P), "logo").ok).toBe(false);
+    const p = JSON.parse(P);
+    p.views[0].layers[1].attributes.class = "x";
+    expect(ungroupEdits(p, "title").ok).toBe(false);
+  });
+  it("refuses to ungroup what is not a g group", () => {
+    expect(ungroupEdits(JSON.parse(P), "free").ok).toBe(false);
+  });
+});
