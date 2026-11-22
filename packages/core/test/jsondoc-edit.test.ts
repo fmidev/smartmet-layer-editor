@@ -105,7 +105,7 @@ describe("applyJsonEdits minimality", () => {
   it("set new key in tab file leaves other lines alone", () => {
     const t = '{\n\t"a": {\n\t\t"x": 1\n\t},\n\t"b": 2\n}\n';
     const r = ok(applyJsonEdits(t, [{ op: "set", path: ["a", "y"], value: { z: 1 } }]));
-    expect(r.text).toBe('{\n\t"a": {\n\t\t"x": 1,\n\t\t"y": {\n\t\t  "z": 1\n\t\t}\n\t},\n\t"b": 2\n}\n');
+    expect(r.text).toBe('{\n\t"a": {\n\t\t"x": 1,\n\t\t"y": {\n\t\t\t"z": 1\n\t\t}\n\t},\n\t"b": 2\n}\n');
   });
   it("set new key in one-line object keeps rest", () => {
     const r = ok(applyJsonEdits('{"a": 1, "b": [1, 2]}', [{ op: "set", path: ["c"], value: 3 }]));
@@ -177,5 +177,18 @@ describe("fix round 1", () => {
   });
   it("never throws", () => {
     expect(reason(applyJsonEdits("[1]", [{ op: "set", path: ["a"], value: 1 }]))).toMatch(/^path not found/);
+  });
+});
+
+describe("indentation of inserted values", () => {
+  it("follows the file's own indent step", () => {
+    const text = `{\n "a": [\n  1\n ]\n}\n`;
+    const r = applyJsonEdits(text, [{ op: "insert", path: ["a"], index: 1, value: { b: [1] } }]);
+    expect(r.ok && r.text).toBe(`{\n "a": [\n  1,\n  {\n   "b": [\n    1\n   ]\n  }\n ]\n}\n`);
+  });
+  it("uses tabs in a tab-indented file", () => {
+    const text = `{\n\t"a": {}\n}\n`;
+    const r = applyJsonEdits(text, [{ op: "set", path: ["a", "x"], value: { y: 1 } }]);
+    expect(r.ok && r.text).toBe(`{\n\t"a": {\n\t\t"x": {\n\t\t\t"y": 1\n\t\t}\n\t}\n}\n`);
   });
 });

@@ -14,6 +14,13 @@ interface Op { offset: number; length: number; replacement: string }
 
 const UNIT = "  ";
 
+/** The file's own indentation step: the indentation of the first indented line, if it is all spaces or one tab. */
+function indentUnit(text: string): string {
+  const m = /\n([ \t]+)\S/.exec(text);
+  const w = m?.[1];
+  return w !== undefined && (/^ {1,8}$/.test(w) || w === "\t") ? w : UNIT;
+}
+
 class Refusal extends Error {}
 const refuse = (reason: string): never => {
   throw new Refusal(reason);
@@ -32,8 +39,10 @@ function deepEqual(a: unknown, b: unknown): boolean {
 /** Text-aware helpers for one document. */
 class Ctx {
   readonly eol: string;
+  readonly unit: string;
   constructor(readonly text: string) {
     this.eol = text.includes("\r\n") ? "\r\n" : "\n";
+    this.unit = indentUnit(text);
   }
   lineStart(i: number): number {
     return this.text.lastIndexOf("\n", i - 1) + 1;
@@ -46,7 +55,7 @@ class Ctx {
   itemIndent(cont: Node, index: number): string {
     const items = cont.children ?? [];
     const sib = items[Math.min(index, items.length - 1)];
-    return sib && this.startsLine(sib.offset) ? this.lead(sib.offset) : this.lead(cont.offset) + UNIT;
+    return sib && this.startsLine(sib.offset) ? this.lead(sib.offset) : this.lead(cont.offset) + this.unit;
   }
   /** True when only whitespace precedes offset i on its line. */
   startsLine(i: number): boolean {
@@ -54,7 +63,7 @@ class Ctx {
   }
   /** Value text, 2-space indented, continuation lines prefixed with indent. */
   serialize(value: JsonValue, indent: string): string {
-    return JSON.stringify(value, null, UNIT).split("\n").join(this.eol + indent);
+    return JSON.stringify(value, null, this.unit).split("\n").join(this.eol + indent);
   }
   /** Offset of a comma that is the next significant token at or after pos, else undefined. */
   commaAfter(pos: number): number | undefined {
@@ -121,7 +130,7 @@ function insertItem(c: Ctx, cont: Node, index: number, item: string): Op[] {
     const open = cont.offset + 1;
     const close = cont.offset + cont.length - 1;
     const closeIndent = c.lead(cont.offset);
-    const ind = closeIndent + UNIT;
+    const ind = closeIndent + c.unit;
     const between = t.slice(open, close);
     if (/^\s*$/.test(between)) return [{ offset: open, length: between.length, replacement: c.eol + ind + item + c.eol + closeIndent }];
     // Comments inside: keep them, add the item right after the opening bracket.

@@ -229,6 +229,9 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .press-host { display: inline-block; outline: none; }
 .press-host[data-tool="direct"] { cursor: crosshair; }
-.press-host svg.press-page { display: block; max-width: 100%; height: auto; background: #fff; }
+.press-stage { position: relative; display: inline-block; min-width: 100%; }
+.press-host { display: block; }
+.press-host svg.press-page { display: block; background: #fff; }
+.press-zoom { display: inline-flex; gap: 2px; }
 .press-overlay { position: absolute; pointer-events: none; overflow: visible; }
 .press-overlay rect { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 2; }

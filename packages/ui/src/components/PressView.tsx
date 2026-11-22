@@ -40,11 +40,31 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   const [problem, setProblem] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [tool, setTool] = useState<Tool>("select");
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelectedState] = useState<string[]>([]);
+  // The selection as of the last event: two clicks before a re-render must not read a stale one.
+  const selectedRef = useRef<string[]>([]);
+  const setSelected = (v: string[] | ((s: string[]) => string[])) => {
+    const next = typeof v === "function" ? v(selectedRef.current) : v;
+    selectedRef.current = next;
+    setSelectedState(next);
+  };
   const [isolation, setIsolation] = useState<string>();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [locked, setLocked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [zoom, setZoom] = useState<"fit" | number>("fit");
+  const [natural, setNatural] = useState(0);
+  // Dali products are not listed in any capabilities: the time is entered by hand (kept per product in this browser).
+  const timeKey = `slayer.press.time:${file}`;
+  const [time, setTime] = useState<string>(() => { try { return localStorage.getItem(timeKey) ?? ""; } catch { return ""; } });
+  const [timeText, setTimeText] = useState(time);
+  useEffect(() => { let t = ""; try { t = localStorage.getItem(timeKey) ?? ""; } catch { /* no storage */ } setTime(t); setTimeText(t); }, [timeKey]);
+  const applyTime = () => {
+    const t = timeText.trim();
+    if (t !== "" && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/.test(t)) { notify({ kind: "error", text: "Time must be UTC like 2026-11-21T06:00Z" }); return; }
+    try { if (t === "") localStorage.removeItem(timeKey); else localStorage.setItem(timeKey, t); } catch { /* no storage */ }
+    setTime(t);
+  };
   const [boxes, setBoxes] = useState<{ qid: string; x: number; y: number; w: number; h: number }[]>([]);
   const host = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | undefined>(undefined);
@@ -54,14 +74,16 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   useEffect(() => {
     const n = ++seq.current;
     setLoading(true);
-    getText("/api/preview/map", { product: file, format: "svg", qid: "1" }).then((r) => {
+    const iso = time === "" ? undefined : time.replace(/T(\d{2}:\d{2})Z$/, "T$1:00Z");
+    getText("/api/preview/map", { product: file, format: "svg", qid: "1", ...(iso ? { time: iso } : {}) }).then((r) => {
       if (n !== seq.current) return;
       setLoading(false);
       if (r.ok) { setSvgText(r.value); setProblem(undefined); return; }
       const b = r.body as { error?: string; text?: string } | undefined;
-      setProblem(b?.error === "no-server" ? "No SmartMet Server: start one from the preview to see the page." : b?.text ?? b?.error ?? `The page could not be rendered (${r.status})`);
+      const msg = b?.error === "no-server" ? "No SmartMet Server: start one from the preview to see the page." : b?.text ?? b?.error ?? `The page could not be rendered (${r.status})`;
+      setProblem(/time has not been set/i.test(msg) && time === "" ? `${msg}: enter a time inside the data period above.` : msg);
     }, (e: unknown) => { if (n === seq.current) { setLoading(false); setProblem(e instanceof Error ? e.message : String(e)); } });
-  }, [file, hash, refresh]);
+  }, [file, hash, refresh, time]);
 
   // Selection that no longer exists (after an undo, ungroup, edit elsewhere) is dropped.
   useEffect(() => {
@@ -69,6 +91,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     setIsolation((g) => (g !== undefined && !index.get(g)?.group ? undefined : g));
   }, [index]);
 
+  const currentScale = (): number => { const svg = svgRoot(); return svg && natural > 0 ? svg.getBoundingClientRect().width / natural || 1 : 1; };
   const svgRoot = (): SVGSVGElement | null => host.current?.querySelector("svg") ?? null;
   const elementsOf = (qid: string): Element[] => Array.from(host.current?.querySelectorAll(`[data-qid="${cssEscape(qid)}"]`) ?? []);
 
@@ -80,8 +103,21 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     const svg = sanitizeSvg(svgText);
     if (typeof svg === "string") { setProblem(svg); h.replaceChildren(); return; }
     svg.classList.add("press-page");
+    // Without a viewBox the page cannot be scaled: give it one from its width and height.
+    const w = parseFloat(svg.getAttribute("width") ?? ""), ht = parseFloat(svg.getAttribute("height") ?? "");
+    if (!svg.hasAttribute("viewBox") && w > 0 && ht > 0) svg.setAttribute("viewBox", `0 0 ${w} ${ht}`);
+    if (w > 0) setNatural(w);
     h.replaceChildren(document.importNode(svg, true));
   }, [svgText]);
+
+  // Zoom: "fit" fills the canvas width; otherwise a factor of the page's own size.
+  useEffect(() => {
+    const svg = svgRoot();
+    if (!svg) return;
+    svg.style.width = zoom === "fit" ? "100%" : `${natural * zoom}px`;
+    svg.style.height = "auto";
+    measure();
+  }, [zoom, natural, svgText]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Hidden layers (session only) and the selection boxes, in the page's own coordinates.
   const measure = useCallback(() => {
@@ -143,9 +179,10 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     const pick = hit ? pickTarget(hit, tool, isoNode, lockedNodes) : undefined;
     if (!pick?.qid) { if (!e.shiftKey) setSelected([]); return; }
     const q = pick.qid;
-    let next = selected;
-    if (e.shiftKey) next = selected.includes(q) ? selected.filter((s) => s !== q) : [...selected, q];
-    else if (!selected.includes(q)) next = [q];
+    const cur = selectedRef.current;
+    let next = cur;
+    if (e.shiftKey) next = cur.includes(q) ? cur.filter((s) => s !== q) : [...cur, q];
+    else if (!cur.includes(q)) next = [q];
     setSelected(next);
     if (!next.includes(q)) return;
     const els = next.flatMap((s) => elementsOf(s)).map((el) => ({ el, base: el.getAttribute("transform") }));
@@ -232,6 +269,14 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
         <button aria-pressed={tool === "direct"} title="Direct selection (A): selects one layer inside a group" onClick={() => setTool("direct")}>Direct</button>
         <button disabled={busy || selected.length === 0} title="Group (Ctrl-G)" onClick={group}>Group</button>
         <button disabled={busy || selNodes.length !== 1 || !selNodes[0]!.group} title="Ungroup (Shift-Ctrl-G)" onClick={ungroup}>Ungroup</button>
+        <label className="press-time">Time (UTC) <input value={timeText} placeholder="2026-11-21T06:00Z" size={18}
+          onChange={(e) => setTimeText(e.target.value)} onBlur={applyTime} onKeyDown={(e) => { if (e.key === "Enter") applyTime(); }} /></label>
+        <span className="press-zoom">
+          <button aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")} title="Fit the page to the canvas width">Fit</button>
+          <button aria-pressed={zoom === 1} onClick={() => setZoom(1)} title="The page's own size">100%</button>
+          <button aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(0.25, (z === "fit" ? currentScale() : z) / 1.25))}>−</button>
+          <button aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(16, (z === "fit" ? currentScale() : z) * 1.25))}>+</button>
+        </span>
         {isolation !== undefined && <span className="press-iso">Inside {isolation} <button onClick={() => setIsolation(undefined)} title="Leave the group (Esc)">Leave</button></span>}
         {loading && <span className="note">Rendering…</span>}
         {selNodes.length > 0 && <span className="note">{selNodes.map(label).join(", ")}{unmovable.length > 0 ? ` — ${unmovable.map(label).join(", ")} cannot be moved; group to move` : ""}</span>}
@@ -244,9 +289,11 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
             onPick={selectFromList} onHide={(q) => toggle(hidden, q, setHidden)} onLock={(q) => toggle(locked, q, setLocked)} />
         </aside>
         <div className="press-canvas" tabIndex={0} aria-label="Page" onKeyDown={onKeyDown}>
-          <div ref={host} className="press-host" data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick} tabIndex={-1} />
-          <SelectionOverlay svg={svgRoot()} boxes={boxes} />
+          <div className="press-stage">
+            <div ref={host} className="press-host" data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick} tabIndex={-1} />
+            <SelectionOverlay svg={svgRoot()} boxes={boxes} />
+          </div>
         </div>
       </div>
       <p className="note">Click selects a group, Shift-click adds, double-click enters a group (Esc leaves). Drag or arrow keys move (Shift: 10).</p>
@@ -259,11 +306,10 @@ function SelectionOverlay({ svg, boxes }: { svg: SVGSVGElement | null; boxes: { 
   if (!svg || boxes.length === 0) return null;
   const vb = svg.viewBox?.baseVal;
   const r = svg.getBoundingClientRect();
-  const parent = svg.parentElement?.getBoundingClientRect();
   const w = vb && vb.width > 0 ? vb.width : r.width, h = vb && vb.height > 0 ? vb.height : r.height;
   const x0 = vb && vb.width > 0 ? vb.x : 0, y0 = vb && vb.height > 0 ? vb.y : 0;
   return (
-    <svg className="press-overlay" style={{ left: r.left - (parent?.left ?? 0), top: r.top - (parent?.top ?? 0), width: r.width, height: r.height }}
+    <svg className="press-overlay" style={{ left: 0, top: 0, width: r.width, height: r.height }}
       viewBox={`${x0} ${y0} ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
       {boxes.map((b, i) => <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} vectorEffect="non-scaling-stroke" />)}
     </svg>

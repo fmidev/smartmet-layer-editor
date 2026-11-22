@@ -103,3 +103,28 @@ describe("press view", () => {
     expect(screen.getByRole("alert").textContent).toBe("Unknown layer_type");
   });
 });
+
+describe("press view time", () => {
+  it("a time entered is sent with the render", async () => {
+    try { localStorage.clear(); } catch { /* none */ }
+    show();
+    await act(async () => {});
+    const input = screen.getByLabelText("Time (UTC)");
+    fireEvent.change(input, { target: { value: "2026-11-21T06:00Z" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await act(async () => {});
+    expect(getTextMock).toHaveBeenLastCalledWith("/api/preview/map", { product: F, format: "svg", qid: "1", time: "2026-11-21T06:00:00Z" });
+  });
+});
+
+describe("press view selection timing", () => {
+  it("two clicks before a re-render both count", async () => {
+    show();
+    await act(async () => {});
+    act(() => {
+      fireEvent.pointerDown(el("t"), { button: 0 }); fireEvent.pointerUp(el("t"));
+      fireEvent.pointerDown(el("logo"), { button: 0, shiftKey: true }); fireEvent.pointerUp(el("logo"));
+    });
+    expect(screen.getByRole("toolbar").textContent).toContain("panel, logo");
+  });
+});
