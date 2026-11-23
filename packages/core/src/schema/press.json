@@ -157,6 +157,18 @@
           "name": "at",
           "type": "Press pointgrid at"
         },
+        "class": {
+          "default": "none",
+          "doc": "Base CSS class of the `<text>`; the matching `classes` rule's class is appended. Not a string throws.",
+          "name": "class",
+          "type": "string"
+        },
+        "classes": {
+          "default": "[]",
+          "doc": "Value classes, the table cell `classes` rules (9.1: `lolimit`, `hilimit`, `negative`, `class`), the first match wins. Evaluated on the extreme value with `format`. Not an array or an unknown key throws.",
+          "name": "classes",
+          "type": "array of object"
+        },
         "companions": {
           "default": "{}",
           "doc": "Companion values by placeholder name, see `companions.<name>`. A name that is not letters, digits and `_` (not starting with a digit) or is `value`, `place` or `time` throws.",
@@ -198,6 +210,12 @@
           "doc": "The parameter of the extreme (generic layer key), e.g. `Temperature`. Not available in the data throws.",
           "name": "parameter",
           "type": "string"
+        },
+        "parts": {
+          "default": "false",
+          "doc": "`true`: every placeholder is a `<tspan class=\"extreme-<name>\">` inside the `<text>`, see above. Not a boolean throws.",
+          "name": "parts",
+          "type": "boolean"
         },
         "text": {
           "default": "\"{value} {place}\"",
