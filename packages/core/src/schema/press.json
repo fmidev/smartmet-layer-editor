@@ -1318,9 +1318,15 @@
           "type": "number"
         },
         "format": {
-          "doc": "Number format of a number cell, see 9.3 (default: the page defaults, precision 0). Not accepted by a symbol cell.",
+          "doc": "Number format of a number cell, see 9.3 (default: the page defaults, precision 0). Not accepted by a symbol cell. In a time cell: Time format tokens (9.4); an invalid format throws at render.",
           "name": "format",
-          "type": "Press number format"
+          "type": "Press number format or string"
+        },
+        "language": {
+          "default": "the layer language",
+          "doc": "`\"fi\"`, `\"sv\"` or `\"en\"` (9.4), else throws at render.",
+          "name": "language",
+          "type": "string"
         },
         "missing": {
           "default": "none",
@@ -1333,6 +1339,12 @@
           "doc": "Symbol drawn instead of the missing text when the cell value is missing (as the multisymbol key). Must be a non-empty string, else throws. Class: `class` + `missing.class`; never rotated; `scale` applies. Also in a `pointgrid`.",
           "name": "missing_symbol",
           "type": "string"
+        },
+        "night": {
+          "default": "none",
+          "doc": "Night variants of the rule symbols, see `night`.",
+          "name": "night",
+          "type": "object"
         },
         "parameter": {
           "default": "required",
@@ -1384,8 +1396,14 @@
         },
         "type": {
           "default": "\"number\"",
-          "doc": "`\"number\"`, `\"symbol\"`, `\"text\"`, `\"multisymbol\"` or `\"name\"`, else throws. Selects the allowed key set. `multisymbol` and `name` cells have their own key sets, see below.",
+          "doc": "`\"number\"`, `\"symbol\"`, `\"text\"`, `\"multisymbol\"`, `\"name\"` or `\"time\"`, else throws. Selects the allowed key set. `multisymbol`, `name` and `time` cells have their own key sets, see below.",
           "name": "type",
+          "type": "string"
+        },
+        "tz": {
+          "default": "the `tz` of the table time header if it has one, else `press.tz`",
+          "doc": "A zone name (unknown throws at init) or `\"legacy\"`: the qdpress station local time of the cell's location, the same rule as the header `tz` (Finland box: `Europe/Helsinki`, elsewhere the longitude offset). Empty throws.",
+          "name": "tz",
           "type": "string"
         }
       }

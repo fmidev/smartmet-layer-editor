@@ -100,7 +100,8 @@ export function SettingField({ doc, value, path, disabled, set, onEdit, unknown,
         {[...new Set([...f.values, ...(v && !f.values.includes(v) ? [v] : [])])].map((x) => <option key={x} value={x}>{x}</option>)}
       </select>
     );
-  } else if (f.kind === "number" || f.kind === "string") {
+  } else if (f.kind === "number" || f.kind === "string" || (f.kind === "struct" && typeof value === "string")) {
+    // a struct-or-string setting holding a string (the format of a time cell) is edited as text
     input = <TextField id={id} disabled={disabled} value={value} numeric={f.kind === "number" ? (f.integer ? "int" : "num") : undefined} placeholder={plain(doc.default)} set={set} />;
   } else {
     input = <JsonField id={id} disabled={disabled} value={value} set={set} />;

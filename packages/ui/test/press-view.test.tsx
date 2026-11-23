@@ -200,3 +200,19 @@ describe("press view stations", () => {
     expect(lastEdit().edits[0].json).toEqual([{ op: "set", path: ["views", 0, "layers", 0, "locations", 0, "place"], value: { dx: -1, dy: 0 } }]);
   });
 });
+
+describe("press properties of a struct-or-string setting", () => {
+  it("the string format of a time cell is a text field, applied as a string", async () => {
+    const { SettingField } = await import("../src/components/PressProperties");
+    const { structSettings } = await import("@smartmet-layer-editor/core");
+    const doc = structSettings("Press table cells").find((d) => d.name === "format")!;
+    const set = vi.fn();
+    render(<dl><SettingField doc={doc} value="%H.%M" path={["views", 0, "layers", 0, "cells", 0, "format"]} disabled={false} set={set} onEdit={vi.fn()} /></dl>);
+    const input = screen.getByLabelText("format") as HTMLInputElement;
+    expect(input.tagName).toBe("INPUT");
+    expect(input.value).toBe("%H.%M");
+    fireEvent.change(input, { target: { value: "%H:%M" } });
+    fireEvent.blur(input);
+    expect(set).toHaveBeenCalledWith("%H:%M");
+  });
+});

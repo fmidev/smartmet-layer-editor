@@ -54,8 +54,8 @@ const LINKS: Record<string, Record<string, string>> = {
 const HEADING_LINKS: Record<string, Record<string, string>> = {};
 
 /** Settings the reference describes in prose only. */
-const PROSE: { owner: string; doc: SettingDoc }[] = [
-  { owner: "type:Press table cells", doc: { name: "format", type: "object", doc: "Number format of a number cell, see 9.3 (default: the page defaults, precision 0). Not accepted by a symbol cell." } },
+const PROSE: { owner: string; doc: SettingDoc; also?: string }[] = [
+  { owner: "type:Press table cells", doc: { name: "format", type: "object", doc: "Number format of a number cell, see 9.3 (default: the page defaults, precision 0). Not accepted by a symbol cell." }, also: "In a time cell:" },
   { owner: "common", doc: { name: "press", type: "object", doc: "Press print settings; its presence makes the product a press product (press-layers.md §3)." } },
   { owner: "common", doc: { name: "condition", type: "object", doc: "Press condition: the layer or view is generated only when it holds (press-layers.md §9.6)." } },
 ];
@@ -136,7 +136,11 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
     }
     prev = "";
   }
-  for (const p of PROSE) settingsOf(p.owner)[p.doc.name] ??= p.doc;
+  // A prose description comes first; a table row for the same key (e.g. the `format` of time cells) is appended.
+  for (const p of PROSE) {
+    const s = settingsOf(p.owner), had = s[p.doc.name];
+    s[p.doc.name] = had ? { ...p.doc, type: `${p.doc.type} or ${had.type ?? "string"}`, doc: `${p.doc.doc} ${p.also ?? "Also:"} ${had.doc}` } : p.doc;
+  }
   for (const [owner, links] of Object.entries(HEADING_LINKS)) {
     const s = settingsOf(owner);
     for (const [name, struct] of Object.entries(links))
@@ -144,7 +148,9 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
   }
   for (const [owner, links] of Object.entries(LINKS)) {
     const s = settingsOf(owner);
-    for (const [name, type] of Object.entries(links)) if (s[name]) s[name] = { ...s[name]!, type };
+    // "object or string" (a key of several cell types): the link names the object form
+    for (const [name, type] of Object.entries(links))
+      if (s[name]) s[name] = { ...s[name]!, type: /^object or /.test(s[name]!.type ?? "") ? s[name]!.type!.replace(/^object/, type) : type };
   }
   return out;
 }

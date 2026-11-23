@@ -35,6 +35,15 @@ describe("press schema", () => {
   });
 });
 
+describe("press schema generator", () => {
+  it("a key both in prose and in a table keeps the prose first and both forms", () => {
+    const md = "## 4. Layer `table`\n\n### 4.8 `cells[]`\n\n| Key | Type | Default | Validation |\n|---|---|---|---|\n| `format` | string | none | Time format tokens. |\n";
+    const f = buildPressSchema(md).types["Press table cells"]!.settings.format!;
+    expect(f.type).toBe("Press number format or string");
+    expect(f.doc).toMatch(/^Number format of a number cell.* In a time cell: Time format tokens\.$/);
+  });
+});
+
 describe("press schema is up to date", () => {
   const ref = pressReferencePath();
   const present = fs.existsSync(ref);
