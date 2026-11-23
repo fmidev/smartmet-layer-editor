@@ -119,6 +119,8 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
     i = j - 1;
     if (header[0] !== "Key") continue;
     const t = target(h2, h3, h4, prev);
+    // A #### subsection describes one structure: its first table. Later tables belong to the ### section again.
+    h4 = undefined;
     if (!t) continue;
     const hasDefault = header[2] === "Default";
     for (const r of rows) {
