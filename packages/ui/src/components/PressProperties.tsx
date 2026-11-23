@@ -1,12 +1,16 @@
 // The property panel of the press canvas: the documented settings of the selected layer (or of the product's
 // `press` block) as form fields. Every change is one JSON edit of the product file.
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { fieldKind, panelSettings, structSettings, type JsonEdit, type JsonPath, type JsonValue, type SettingDoc } from "@smartmet-layer-editor/core";
 
 type Obj = { [k: string]: JsonValue };
 const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const plain = (s: string | undefined) => (s ?? "").replace(/`/g, "");
+
+/** When given, each setting can be exposed as (or removed from) a template field of the customiser. */
+export interface ExposeControl { exposed: (path: JsonPath) => boolean; toggle: (path: JsonPath, name: string) => void }
+export const ExposeContext = createContext<ExposeControl | undefined>(undefined);
 
 export interface PressPropertiesProps {
   /** what is edited: a layer (its JSON object) or the press block */
@@ -40,22 +44,31 @@ function Fields({ obj, exists, path, settings, disabled, onEdit }: {
   };
   return (
     <dl className="press-fields">
-      {settings.map((d) => <Field key={d.name} doc={d} value={obj[d.name]} path={[...path, d.name]} disabled={disabled} set={(v) => set(d.name, v)} onEdit={onEdit} />)}
+      {settings.map((d) => <SettingField key={d.name} doc={d} value={obj[d.name]} path={[...path, d.name]} disabled={disabled} set={(v) => set(d.name, v)} onEdit={onEdit} />)}
       {Object.keys(obj).filter((k) => !settings.some((d) => d.name === k) && !["layer_type", "qid", "tag", "layers", "attributes"].includes(k)).map((k) => (
-        <Field key={k} doc={{ name: k, doc: "Not a documented setting here" }} value={obj[k]} path={[...path, k]} disabled={disabled} set={(v) => set(k, v)} onEdit={onEdit} unknown />
+        <SettingField key={k} doc={{ name: k, doc: "Not a documented setting here" }} value={obj[k]} path={[...path, k]} disabled={disabled} set={(v) => set(k, v)} onEdit={onEdit} unknown />
       ))}
     </dl>
   );
 }
 
-function Field({ doc, value, path, disabled, set, onEdit, unknown }: {
+/** One setting as a form field (a nested form for a documented structure). */
+export function SettingField({ doc, value, path, disabled, set, onEdit, unknown, labelText }: {
   doc: SettingDoc; value: JsonValue | undefined; path: JsonPath; disabled: boolean; set: (v: JsonValue | undefined) => void;
-  onEdit: PressPropertiesProps["onEdit"]; unknown?: boolean;
+  onEdit: PressPropertiesProps["onEdit"]; unknown?: boolean; labelText?: string;
 }) {
+  const expose = useContext(ExposeContext);
   const f = fieldKind(doc);
   const id = `pf-${path.join("-")}`;
   const tip = `${plain(doc.type)}${doc.default ? ` — default ${plain(doc.default)}` : ""}\n${plain(doc.doc)}`;
-  const label = <dt><label htmlFor={id} title={tip} className={unknown ? "warn" : undefined}>{doc.name}</label></dt>;
+  const on = expose?.exposed(path) ?? false;
+  const label = (
+    <dt>
+      {expose && !disabled && <button className="icon star" aria-pressed={on} aria-label={`${on ? "Remove" : "Add"} ${doc.name} ${on ? "from" : "to"} the template`}
+        title={on ? "A template field: shown in the customiser" : "Show in the template customiser"} onClick={() => expose.toggle(path, doc.name)}>{on ? "★" : "☆"}</button>}
+      <label htmlFor={id} title={tip} className={unknown ? "warn" : undefined}>{labelText ?? doc.name}</label>
+    </dt>
+  );
   if (f.kind === "struct" && (value === undefined || isObj(value))) {
     return (
       <>

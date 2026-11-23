@@ -253,3 +253,17 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-settings td { padding: 1px 2px; }
 .press-settings input, .press-settings select { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--border); font: inherit; }
 .press-add { display: flex; gap: 4px; margin: 2px 0 8px; }
+.press-template { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 6px; }
+.press-template h3 { margin: 0 0 4px; font-size: 13px; }
+.press-template-fields { padding-left: 18px; margin: 4px 0; }
+.press-template-fields li { display: flex; gap: 4px; align-items: center; }
+.press-template-fields input { flex: 1; min-width: 0; background: var(--bg); color: var(--fg); border: 1px solid var(--border); font: inherit; }
+.press-fields .star { border: none; background: none; color: var(--accent); cursor: pointer; padding: 0 2px; }
+.press-customiser { display: flex; gap: 12px; flex: 1; min-height: 0; }
+.press-form { width: 420px; overflow: auto; }
+.press-preview { flex: 1; overflow: auto; }
+.press-preview-page svg { display: block; background: #fff; }
+.press-locations { border-collapse: collapse; width: 100%; }
+.press-locations th { text-align: left; font-weight: normal; color: var(--muted); font-size: 12px; }
+.press-locations input { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--border); font: inherit; }
+.press-locations input.bad { border-color: var(--err); }

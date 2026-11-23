@@ -151,3 +151,4 @@ export { findNode, pressTree, walk as walkPress, type PressNode } from "./press/
 export { groupEdits, moveEdits, moveKind, stationOf, ungroupEdits, XY_LAYERS, type PressEditResult } from "./press/edits.js";
 export { formatTransform, isPureTranslate, parseTranslate, withTranslate } from "./press/transform.js";
 export { enumValues, fieldKind, panelSettings, structSettings, type FieldKind } from "./press/fields.js";
+export { docAt, exposeEdits, isExposed, templateFields, templateInfo, type TemplateField } from "./press/template.js";

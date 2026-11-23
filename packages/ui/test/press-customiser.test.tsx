@@ -1,0 +1,90 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JsonValue } from "@smartmet-layer-editor/core";
+
+const postMock = vi.fn();
+const getTextMock = vi.fn();
+vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()),
+  post: (...a: unknown[]) => postMock(...a), getText: (...a: unknown[]) => getTextMock(...a) }));
+const { PressCustomiser } = await import("../src/components/PressCustomiser");
+const { PressView } = await import("../src/components/PressView");
+
+const F = "dali/customers/press/products/p.json";
+const product: JsonValue = {
+  language: "fi",
+  press: { page: { width: 148, height: 210 } },
+  template: { title: "City table", description: "Cities and temperatures", fields: [
+    { label: "Language", key: "language" },
+    { label: "Cities", qid: "tbl", key: "locations" },
+    { label: "Date format", qid: "date", key: "format" },
+  ] },
+  views: [{ qid: "page", layers: [
+    { qid: "tbl", layer_type: "table", locations: [{ name: "Oulu", longitude: 25.5, latitude: 65 }], times: { days: [0] }, geometry: { row_height: 10, column_width: 20 } },
+    { qid: "date", layer_type: "timetext", format: "%A" },
+  ] }],
+};
+const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g data-qid="page"><text data-qid="date">ma</text></g></svg>`;
+const notify = vi.fn();
+const onSaved = vi.fn(() => Promise.resolve());
+const lastEdit = () => postMock.mock.calls.at(-1)![1];
+
+beforeEach(() => {
+  postMock.mockReset(); getTextMock.mockReset(); notify.mockReset();
+  getTextMock.mockResolvedValue({ ok: true, value: SVG });
+  postMock.mockResolvedValue({ status: 200, body: { files: [{ file: F, hash: "h1" }], undoId: "u" } });
+});
+afterEach(cleanup);
+
+describe("template customiser", () => {
+  it("shows the fields with their labels and the page", async () => {
+    render(<PressCustomiser file={F} hash="h0" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    expect(screen.getByRole("heading", { name: "City table" })).toBeTruthy();
+    expect(screen.getByText("Language")).toBeTruthy();
+    expect(screen.getByLabelText("Name of location 1")).toHaveProperty("value", "Oulu");
+    expect(screen.getByRole("region", { name: "Page preview" }).querySelector("svg")).toBeTruthy();
+    expect(getTextMock).toHaveBeenCalledWith("/api/preview/map", { product: F, format: "svg" });
+  });
+
+  it("edits a location and adds one", async () => {
+    render(<PressCustomiser file={F} hash="h0" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    const name = screen.getByLabelText("Name of location 1");
+    fireEvent.change(name, { target: { value: "Kemi" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    await act(async () => {});
+    expect(lastEdit().edits[0].json).toEqual([{ op: "set", path: ["views", 0, "layers", 0, "locations", 0, "name"], value: "Kemi" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Add location" }));
+    await act(async () => {});
+    expect(lastEdit().edits[0].json).toEqual([{ op: "insert", path: ["views", 0, "layers", 0, "locations"], index: 1, value: { name: "New place", longitude: 0, latitude: 0 } }]);
+  });
+
+  it("edits a plain field at its product path", async () => {
+    render(<PressCustomiser file={F} hash="h0" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    const f = document.querySelector<HTMLInputElement>("#pf-views-0-layers-1-format")!;
+    fireEvent.change(f, { target: { value: "%a %-d.%-m." } });
+    fireEvent.blur(f);
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Set Date format", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 1, "format"], value: "%a %-d.%-m." }] }] });
+  });
+});
+
+describe("template fields from the press view", () => {
+  it("a setting's star adds it to the template; the template list reorders", async () => {
+    render(<PressView file={F} hash="h0" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Direct" }));
+    const el = screen.getByLabelText("Page").querySelector('[data-qid="date"]')!;
+    fireEvent.pointerDown(el, { button: 0 }); fireEvent.pointerUp(el);
+    expect(screen.getByRole("button", { name: "Remove format from the template" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add kind to the template" }));
+    await act(async () => {});
+    expect(lastEdit().edits[0].json).toEqual([{ op: "insert", path: ["template", "fields"], index: 3, value: { label: "kind", qid: "date", key: "kind" } }]);
+    fireEvent.keyDown(screen.getByLabelText("Page"), { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Move field 1 down" }));
+    await act(async () => {});
+    expect(lastEdit().edits[0].json).toEqual([{ op: "remove", path: ["template", "fields", 0] },
+      { op: "insert", path: ["template", "fields"], index: 1, value: { label: "Language", key: "language" } }]);
+  });
+});

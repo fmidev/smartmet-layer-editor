@@ -2,11 +2,12 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { groupEdits, moveEdits, moveKind, pressTree, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { exposeEdits, groupEdits, isExposed, moveEdits, moveKind, pressTree, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { saveBatch } from "../edit/session";
 import { nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
-import { panelSettings, pressBlockSettings, PressProperties } from "./PressProperties";
+import { ExposeContext, panelSettings, pressBlockSettings, PressProperties } from "./PressProperties";
+import { PressTemplate } from "./PressTemplate";
 import { PressSettingsFile } from "./PressSettingsFile";
 
 export interface PressViewProps {
@@ -293,6 +294,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
           {settingsFile !== undefined
             ? <PressSettingsFile productFile={file} setting={settingsFile} notify={notify} />
             : <p className="note">Set <code>settings</code> above (e.g. press/settings.json) to keep customer switches such as snow_season.</p>}
+          <PressTemplate root={root} onEdit={edit} />
         </>
       );
     }
@@ -345,7 +347,12 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
             <SelectionOverlay svg={svgRoot()} boxes={boxes} />
           </div>
         </div>
-        <aside className="press-side">{properties()}</aside>
+        <aside className="press-side">
+          <ExposeContext.Provider value={{
+            exposed: (p) => isExposed(root ?? null, p),
+            toggle: (p, name) => { const on = isExposed(root ?? null, p); void save(exposeEdits(root ?? null, p, on ? undefined : name), on ? `Remove template field ${name}` : `Template field ${name}`); },
+          }}>{properties()}</ExposeContext.Provider>
+        </aside>
       </div>
       <p className="note">Click selects a group, Shift-click adds, double-click enters a group (Esc leaves). Drag or arrow keys move (Shift: 10).</p>
     </div>
