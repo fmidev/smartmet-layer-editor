@@ -1,27 +1,69 @@
 // Press maintenance endpoints: the locations of a customer's press products (Dali products with a `press` block).
 
 import type { FastifyInstance } from "fastify";
-import { groupLocations, listCustomers, listProducts, parseJsonDoc, type Checkout, type JsonValue } from "@smartmet-layer-editor/core";
-import type { PressLocationsDto } from "./dto.js";
-import { toRel } from "./paths.js";
+import { groupLocations, listCustomers, listProducts, parseJsonDoc, symbolRefs, type Checkout, type JsonValue } from "@smartmet-layer-editor/core";
+import type { PressLocationsDto, PressSymbolsDto } from "./dto.js";
+import { toAbs, toRel } from "./paths.js";
 import { sha256 } from "./write.js";
 
-export function pressLocations(co: Checkout, customer: string): PressLocationsDto | undefined {
-  if (!co.roots.includes("dali") || !listCustomers(co, "dali").includes(customer)) return undefined;
-  const products: PressLocationsDto["products"] = [];
-  const values: { file: string; value: JsonValue }[] = [];
+/** The customer's Dali products as parsed JSON objects with their hashes; onlyPress: only those with `press`. */
+function readProducts(co: Checkout, customer: string, onlyPress: boolean): { file: string; hash: string; value: JsonValue }[] {
+  const out: { file: string; hash: string; value: JsonValue }[] = [];
   for (const p of listProducts(co, "dali", customer)) {
     const bytes = co.fs.readBytes?.(p.file);
     if (bytes === undefined) continue;
     let text: string;
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { continue; }
     const value = parseJsonDoc(text).value;
-    if (value === null || typeof value !== "object" || Array.isArray(value) || !("press" in value)) continue;
-    const rel = toRel(co, p.file);
-    products.push({ file: rel, hash: sha256(bytes) });
-    values.push({ file: rel, value });
+    if (value === null || value === undefined || typeof value !== "object" || Array.isArray(value)) continue;
+    if (onlyPress && !("press" in value)) continue;
+    out.push({ file: toRel(co, p.file), hash: sha256(bytes), value });
   }
-  return { customer, products, groups: groupLocations(values) };
+  return out;
+}
+
+const SYMBOL_NAME = /^[\w.-]+(\/[\w.-]+)*$/;
+const MAX_SYMBOL_BYTES = 1_000_000;
+
+/** The symbol sets (directories with symbol files) of the customer and which products use each symbol. */
+export function pressSymbols(co: Checkout, customer: string): PressSymbolsDto | undefined {
+  if (!co.roots.includes("dali") || !listCustomers(co, "dali").includes(customer)) return undefined;
+  const base = toAbs(co, `dali/customers/${customer}/symbols`);
+  const sets = new Map<string, string[]>();
+  const walk = (abs: string, rel: string, depth: number) => {
+    if (depth > 6) return;
+    for (const e of co.fs.list(abs)) {
+      if (e.isSymlink || e.name.startsWith(".")) continue;
+      const r = rel === "" ? e.name : `${rel}/${e.name}`;
+      if (e.isDir) walk(`${abs}/${e.name}`, r, depth + 1);
+      else if (rel !== "") { const l = sets.get(rel) ?? []; l.push(e.name); sets.set(rel, l); }
+    }
+  };
+  if (base !== undefined && co.fs.isDir(base)) walk(base, "", 0);
+  const products = readProducts(co, customer, false);
+  const uses: Record<string, string[]> = {};
+  for (const p of products) for (const r of symbolRefs(p.value)) (uses[r.symbol] ??= []).includes(p.file) || uses[r.symbol]!.push(p.file);
+  return {
+    customer,
+    products: products.map((p) => ({ file: p.file, hash: p.hash })),
+    sets: [...sets.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([set, names]) => ({ set, names: names.sort() })),
+    uses,
+  };
+}
+
+/** The text of one symbol file, or undefined. */
+export function pressSymbolText(co: Checkout, customer: string, name: string): string | undefined {
+  if (!SYMBOL_NAME.test(name) || name.split("/").includes("..")) return undefined;
+  const abs = toAbs(co, `dali/customers/${customer}/symbols/${name}`);
+  const bytes = abs === undefined ? undefined : co.fs.readBytes?.(abs);
+  if (bytes === undefined || bytes.length > MAX_SYMBOL_BYTES) return undefined;
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return undefined; }
+}
+
+export function pressLocations(co: Checkout, customer: string): PressLocationsDto | undefined {
+  if (!co.roots.includes("dali") || !listCustomers(co, "dali").includes(customer)) return undefined;
+  const products = readProducts(co, customer, true);
+  return { customer, products: products.map((p) => ({ file: p.file, hash: p.hash })), groups: groupLocations(products) };
 }
 
 export function registerPressApi(app: FastifyInstance, co: Checkout): void {
@@ -31,5 +73,19 @@ export function registerPressApi(app: FastifyInstance, co: Checkout): void {
     if (!/^[\w.-]+$/.test(customer)) return reply.code(400).send({ error: "customer is required" });
     const dto = pressLocations(co, customer);
     return dto ?? reply.code(404).send({ error: "No such Dali customer" });
+  });
+  app.get("/api/press/symbols", async (request, reply) => {
+    const q = request.query as Record<string, unknown>;
+    const customer = typeof q.customer === "string" ? q.customer : "";
+    if (!/^[\w.-]+$/.test(customer)) return reply.code(400).send({ error: "customer is required" });
+    return pressSymbols(co, customer) ?? reply.code(404).send({ error: "No such Dali customer" });
+  });
+  app.get("/api/press/symbol", async (request, reply) => {
+    const q = request.query as Record<string, unknown>;
+    const customer = typeof q.customer === "string" ? q.customer : "";
+    const name = typeof q.name === "string" ? q.name : "";
+    if (!/^[\w.-]+$/.test(customer)) return reply.code(400).send({ error: "customer is required" });
+    const text = pressSymbolText(co, customer, name);
+    return text === undefined ? reply.code(404).send({ error: "No such symbol" }) : { text };
   });
 }

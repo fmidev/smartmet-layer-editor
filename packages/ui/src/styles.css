@@ -276,3 +276,12 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-palette-table input.bad { border-color: var(--err); }
 .swatch { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--border); vertical-align: middle; margin-right: 4px; }
 .press-palette-missing .chip { margin: 2px; display: inline-flex; align-items: center; }
+.press-symbol-sets { border-collapse: collapse; width: 100%; }
+.press-symbol-sets td, .press-symbol-sets th { text-align: left; vertical-align: top; padding: 2px 6px; }
+.press-symbol-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; padding: 4px 0; margin: 0; }
+.press-symbol-grid li { display: flex; flex-direction: column; align-items: center; border: 1px solid var(--border); padding: 4px; font-size: 11px; word-break: break-all; text-align: center; }
+.press-symbol-preview { display: inline-block; width: 48px; height: 48px; background: #fff; }
+.press-symbol-preview svg { width: 48px; height: 48px; }
+.press-swap { margin: 8px 0; padding: 6px; border: 1px solid var(--border); }
+.press-swap h3 { margin: 0 0 4px; font-size: 13px; }
+.warn { color: var(--warn); }

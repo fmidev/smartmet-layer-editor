@@ -5,6 +5,7 @@ import { ConfirmDialog } from "./components/ConfirmDialog";
 import { fetchHistory, hasUnsavedEdits, onHistoryChanged, undoRedo } from "./edit/session";
 import { DuplicatesView } from "./components/DuplicatesView";
 import { PressLocationsView } from "./components/PressLocationsView";
+import { PressSymbolsView } from "./components/PressSymbolsView";
 import { FileView } from "./components/FileView";
 import { GitBanner, GitPanel } from "./components/GitPanel";
 import { Home } from "./components/Home";
@@ -40,6 +41,7 @@ function View({ route, tree, status, change, origin, git, onGit }: {
   }
   if (route.view === "duplicates") return <DuplicatesView />;
   if (route.view === "press-locations") return <PressLocationsView customer={route.customer} />;
+  if (route.view === "press-symbols") return <PressSymbolsView customer={route.customer} />;
   if (route.view === "product") return <div className="view-col"><GitBanner git={git} /><ProductView route={route} change={change} /></div>;
   return <div className="view-col"><GitBanner git={git} /><FileView route={route} change={change} fromProduct={origin} /></div>;
 }

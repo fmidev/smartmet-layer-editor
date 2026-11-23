@@ -317,7 +317,10 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
           {press !== null && typeof press === "object" && !Array.isArray(press) && typeof press.palette === "string" && press.palette !== ""
             && <PressPalette productFile={file} palette={press.palette} svgText={svgText} notify={notify} />}
           <PressTemplate root={root} onEdit={edit} />
-          {customerOf(file) && <p><a href={formatRoute({ view: "press-locations", customer: customerOf(file)! })}>All locations of the {customerOf(file)} press products</a></p>}
+          {customerOf(file) && <p className="press-links">
+            <a href={formatRoute({ view: "press-locations", customer: customerOf(file)! })}>Locations of all {customerOf(file)} press products</a>
+            {" · "}<a href={formatRoute({ view: "press-symbols", customer: customerOf(file)! })}>Symbol sets of {customerOf(file)}</a>
+          </p>}
         </>
       );
     }

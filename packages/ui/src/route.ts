@@ -13,7 +13,9 @@ export type Route =
   | { view: "git"; files?: string[]; title?: string; handoff?: string }
   | { view: "duplicates" }
   /** maintenance: the locations of a customer's press products */
-  | { view: "press-locations"; customer: string };
+  | { view: "press-locations"; customer: string }
+  /** maintenance: the symbol sets of a customer */
+  | { view: "press-symbols"; customer: string };
 
 const int = (s: string | null): number | undefined => {
   if (s === null || !/^\d+$/.test(s)) return undefined;
@@ -27,6 +29,7 @@ export function parseRoute(hash: string): Route {
   const q = new URLSearchParams(m[2] ?? "");
   if (head === "problems" && rest.length === 0) return { view: "problems" };
   if (head === "duplicates" && rest.length === 0) return { view: "duplicates" };
+  if (head === "press-symbols" && rest.length === 1 && /^[\w.-]+$/.test(rest[0]!)) return { view: "press-symbols", customer: rest[0]! };
   if (head === "press-locations" && rest.length === 1 && /^[\w.-]+$/.test(rest[0]!)) return { view: "press-locations", customer: rest[0]! };
   if (head === "git" && rest.length === 0) {
     const files = q.getAll("file").filter((f) => f !== "");
@@ -63,6 +66,7 @@ export function formatRoute(r: Route): string {
     case "problems": return "#/problems";
     case "duplicates": return "#/duplicates";
     case "press-locations": return `#/press-locations/${r.customer}`;
+    case "press-symbols": return `#/press-symbols/${r.customer}`;
     case "git": {
       const q = new URLSearchParams();
       for (const f of r.files ?? []) q.append("file", f);

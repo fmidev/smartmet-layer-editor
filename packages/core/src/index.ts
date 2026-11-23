@@ -153,3 +153,4 @@ export { formatTransform, isPureTranslate, parseTranslate, withTranslate } from 
 export { enumValues, fieldKind, panelSettings, structSettings, type FieldKind } from "./press/fields.js";
 export { docAt, exposeEdits, isExposed, templateFields, templateInfo, type TemplateField } from "./press/template.js";
 export { findLocations, groupLocations, locationEdits, type FoundLocation, type LocationGroup, type LocationUse } from "./press/locations.js";
+export { swapSetEdits, symbolRefs, symbolSet } from "./press/symbols.js";

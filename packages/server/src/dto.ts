@@ -457,3 +457,14 @@ export interface PressLocationsDto {
   products: { file: RelPath; hash: string }[];
   groups: import("@smartmet-layer-editor/core").LocationGroup[];
 }
+
+/** GET /api/press/symbols?customer=: the symbol sets of the customer and the products using each symbol. */
+export interface PressSymbolsDto {
+  customer: string;
+  /** every Dali product of the customer with its hash (the base of edits) */
+  products: { file: RelPath; hash: string }[];
+  /** a set is a directory under symbols/ (e.g. "dalipress/laitos"); names are its symbol files */
+  sets: { set: string; names: string[] }[];
+  /** "<set>/<name>" → the products referring to it */
+  uses: Record<string, RelPath[]>;
+}
