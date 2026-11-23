@@ -722,7 +722,7 @@
         },
         "class": {
           "default": "\"series\"",
-          "doc": "CSS class of the `<polyline>`s, `<rect>`s or reference `<line>`s.",
+          "doc": "CSS class of the `<polyline>`s, `<rect>`s or reference `<line>`s. Bars default to `fill=\"black\"` and lines to `fill=\"none\" stroke=\"black\"` presentation attributes, which any CSS rule of the class overrides.",
           "name": "class",
           "type": "string"
         },
@@ -743,6 +743,12 @@
           "doc": "The local time mode of `hour` and of the aggregate window (9.1): `utc`, `product`, `station` or `legacy`, else throws.",
           "name": "localtime",
           "type": "string"
+        },
+        "min_value": {
+          "default": "none",
+          "doc": "A finite number, else throws. Daily values below it are raised to it before the days of a slot are combined: with `0`, trace precipitation (`-1` in FMI data) counts as 0, so a day slot of trace precipitation has no bar and the axis does not go below 0.",
+          "name": "min_value",
+          "type": "number"
         },
         "offset": {
           "default": "0",
@@ -874,7 +880,7 @@
       "settings": {
         "data": {
           "default": "none",
-          "doc": "Data availability, see `condition.data` below. Holds when the producer's querydata has a non-missing value of the parameter at the given time.",
+          "doc": "Data availability, see `condition.data` below. Holds when the producer's querydata has the given time and, by default, a non-missing value of the parameter at it.",
           "name": "data",
           "type": "Press condition data"
         },
@@ -927,7 +933,7 @@
         },
         "location": {
           "default": "none (any location)",
-          "doc": "`{\"longitude\": 24.94, \"latitude\": 60.17}`, both required numbers. Tests that point only: the nearest station of point data, or the interpolated value of grid data (missing outside the grid). Without it any location or grid point with a value at that time makes the condition hold; grid data is scanned until the first valid value.",
+          "doc": "`{\"longitude\": 24.94, \"latitude\": 60.17}`, both required numbers. Tests that point only: the nearest station of point data (without a distance limit: any station of the data counts, however far), or the value of grid data interpolated in space at the exact time (missing outside the grid). Without it any location or grid point with a value at that time makes the condition hold; grid data is scanned until the first valid value. Not used with `require: \"time\"`.",
           "name": "location",
           "type": "object"
         },
@@ -941,6 +947,12 @@
           "default": "required",
           "doc": "Querydata producer. An unknown producer (no data for it) throws; it is a configuration error, not a false condition.",
           "name": "producer",
+          "type": "string"
+        },
+        "require": {
+          "default": "\"value\"",
+          "doc": "`value`, `time`, else throws. `value`: the data has the time and a non-missing value. `time`: the data has the time, whatever the values (as qdpress, which keeps a segment whose data time exists).",
+          "name": "require",
           "type": "string"
         }
       }
