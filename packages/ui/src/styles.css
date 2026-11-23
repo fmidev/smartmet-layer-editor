@@ -267,3 +267,12 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-locations th { text-align: left; font-weight: normal; color: var(--muted); font-size: 12px; }
 .press-locations input { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--border); font: inherit; }
 .press-locations input.bad { border-color: var(--err); }
+.press-palette { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 6px; }
+.press-palette h3 { margin: 0 0 4px; font-size: 13px; }
+.press-palette-table { border-collapse: collapse; }
+.press-palette-table th { font-weight: normal; color: var(--muted); font-size: 12px; text-align: left; }
+.press-palette-table td { padding: 1px 2px; }
+.press-palette-table input { width: 3.5em; background: var(--bg); color: var(--fg); border: 1px solid var(--border); font: inherit; }
+.press-palette-table input.bad { border-color: var(--err); }
+.swatch { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--border); vertical-align: middle; margin-right: 4px; }
+.press-palette-missing .chip { margin: 2px; display: inline-flex; align-items: center; }

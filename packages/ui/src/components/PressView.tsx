@@ -9,6 +9,7 @@ import { saveBatch } from "../edit/session";
 import { nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
 import { ExposeContext, panelSettings, pressBlockSettings, PressProperties } from "./PressProperties";
 import { PressTemplate } from "./PressTemplate";
+import { PressPalette } from "./PressPalette";
 import { PressSettingsFile } from "./PressSettingsFile";
 
 export interface PressViewProps {
@@ -311,6 +312,8 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
           {settingsFile !== undefined
             ? <PressSettingsFile productFile={file} setting={settingsFile} notify={notify} />
             : <p className="note">Set <code>settings</code> above (e.g. press/settings.json) to keep customer switches such as snow_season.</p>}
+          {press !== null && typeof press === "object" && !Array.isArray(press) && typeof press.palette === "string" && press.palette !== ""
+            && <PressPalette productFile={file} palette={press.palette} svgText={svgText} notify={notify} />}
           <PressTemplate root={root} onEdit={edit} />
         </>
       );
