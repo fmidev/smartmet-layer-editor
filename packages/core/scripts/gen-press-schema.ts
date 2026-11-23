@@ -131,7 +131,7 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
         const s: SettingDoc = { name: n, doc };
         if (r[1]) s.type = r[1];
         if (hasDefault && r[2]) s.default = r[2].replace(/^`(.*)`$/, "$1");
-        settingsOf(owner)[n] = s;
+        settingsOf(owner)[n] ??= s; // a key of several cell types: its first (general) description
       }
     }
     prev = "";

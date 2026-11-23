@@ -246,6 +246,12 @@
     "image": {
       "layerType": "image",
       "settings": {
+        "clip": {
+          "default": "none",
+          "doc": "Clip rectangle, see below. The generic boolean layer key `clip` does not apply to `image`.",
+          "name": "clip",
+          "type": "Press image clip"
+        },
         "height": {
           "default": "none",
           "doc": "> 0 when given.",
@@ -295,7 +301,7 @@
         },
         "cells": {
           "default": "[]",
-          "doc": "Cell definitions exactly as in the table (4.8, including `texts[]`, `classes[]`, `missing` and `aggregate`), evaluated for every location. `dx`,`dy` are offsets from the location's place. Not an array throws.",
+          "doc": "Cell definitions exactly as in the table (4.8, including `texts[]`, `classes[]`, `missing`, `aggregate` and `name` cells), evaluated for every location. `dx`,`dy` are offsets from the location's place. `active_rows` lists location indexes (0-based), `active_columns` throws. Not an array throws.",
           "name": "cells",
           "type": "[Press table cells]"
         },
@@ -386,6 +392,12 @@
     "textblock": {
       "layerType": "textblock",
       "settings": {
+        "align": {
+          "default": "\"left\"",
+          "doc": "`\"left\"` or `\"justify\"`, else throws. See below.",
+          "name": "align",
+          "type": "string"
+        },
         "line_height": {
           "default": "derived: `1.2 *` the height of \"Ag\" in the layer font",
           "doc": "Must be > 0 when given. Distance between baselines.",
@@ -992,6 +1004,35 @@
         }
       }
     },
+    "Press image clip": {
+      "name": "Press image clip",
+      "settings": {
+        "height": {
+          "default": "required",
+          "doc": "Size of the rectangle, must be > 0, else throws.",
+          "name": "height",
+          "type": "number"
+        },
+        "width": {
+          "default": "required",
+          "doc": "Size of the rectangle, must be > 0, else throws.",
+          "name": "width",
+          "type": "number"
+        },
+        "x": {
+          "default": "required",
+          "doc": "Top-left corner of the rectangle in the parent coordinates (the page, or the group origin inside a `tag: \"g\"` group). Not a number throws.",
+          "name": "x",
+          "type": "number"
+        },
+        "y": {
+          "default": "required",
+          "doc": "Top-left corner of the rectangle in the parent coordinates (the page, or the group origin inside a `tag: \"g\"` group). Not a number throws.",
+          "name": "y",
+          "type": "number"
+        }
+      }
+    },
     "Press number format": {
       "name": "Press number format",
       "settings": {
@@ -1114,7 +1155,7 @@
       "settings": {
         "display": {
           "default": "none",
-          "doc": "Accepted as in the table (4.2), not drawn.",
+          "doc": "As in the table (4.2); drawn by `name` cells.",
           "name": "display",
           "type": "object"
         },
@@ -1228,6 +1269,18 @@
     "Press table cells": {
       "name": "Press table cells",
       "settings": {
+        "active_columns": {
+          "default": "none",
+          "doc": "As `active_rows` for the columns (the times, or the locations with `transpose`). Not allowed in a `pointgrid` (throws). A cell must be active in both its row and its column.",
+          "name": "active_columns",
+          "type": "array of int"
+        },
+        "active_rows": {
+          "default": "none",
+          "doc": "The cell is drawn only in these table rows (0-based, rows as drawn: the locations, or the times with `transpose`). Non-empty array of integers >= 0, else throws. Absent: every row. In a `pointgrid` the location indexes. Replaces qdpress `StationTableActive`/`TimeTableActive`; the converter enumerates their start/step/stop.",
+          "name": "active_rows",
+          "type": "array of int"
+        },
         "aggregate": {
           "default": "none",
           "doc": "See 9.2. Absent: the value at the cell time (momentary).",
@@ -1275,17 +1328,35 @@
           "name": "missing",
           "type": "object"
         },
+        "missing_symbol": {
+          "default": "none",
+          "doc": "Symbol drawn instead of the missing text when the cell value is missing (as the multisymbol key). Must be a non-empty string, else throws. Class: `class` + `missing.class`; never rotated; `scale` applies. Also in a `pointgrid`.",
+          "name": "missing_symbol",
+          "type": "string"
+        },
         "parameter": {
           "default": "required",
           "doc": "Querydata parameter name (e.g. `Temperature`, `WeatherSymbol3`); malformed names throw at init; a parameter that is not in the data throws at render (`parameter not available in the data`).",
           "name": "parameter",
           "type": "string"
         },
+        "parameters": {
+          "default": "required",
+          "doc": "Non-empty array of querydata parameter names, else throws; malformed names throw at init, a parameter not in the data throws at render. The values are momentary at the cell time (aggregate blocks per parameter are not supported).",
+          "name": "parameters",
+          "type": "array of string"
+        },
         "rotate": {
           "default": "none",
           "doc": "Rotates the symbol by a direction parameter, see below.",
           "name": "rotate",
           "type": "Press table rotate"
+        },
+        "rules": {
+          "default": "none",
+          "doc": "The decision table inline, see `rules[]`. Exactly one of `rules` and `table` must be given, else throws.",
+          "name": "rules",
+          "type": "array"
         },
         "scale": {
           "default": "1",
@@ -1299,6 +1370,12 @@
           "name": "symbols",
           "type": "[AttributeSelection]"
         },
+        "table": {
+          "default": "none",
+          "doc": "Name of a shared rules file `mappings/<table>.json` in the customer directory (subdirectories allowed; empty, absolute or `..` names throw at init). The file is read at render (cached by path, modification time and size); a missing or invalid file throws naming the path.",
+          "name": "table",
+          "type": "string"
+        },
         "texts": {
           "default": "required",
           "doc": "Non-empty, else throws. Entries are described below. The first matching entry wins.",
@@ -1307,7 +1384,7 @@
         },
         "type": {
           "default": "\"number\"",
-          "doc": "`\"number\"`, `\"symbol\"` or `\"text\"`, else throws. Selects the allowed key set.",
+          "doc": "`\"number\"`, `\"symbol\"`, `\"text\"`, `\"multisymbol\"` or `\"name\"`, else throws. Selects the allowed key set. `multisymbol` and `name` cells have their own key sets, see below.",
           "name": "type",
           "type": "string"
         }
@@ -1405,6 +1482,12 @@
           "name": "class",
           "type": "string"
         },
+        "draw": {
+          "default": "true",
+          "doc": "Not a boolean throws. `false`: the block emits no header texts at all (the header size in `geometry` still applies).",
+          "name": "draw",
+          "type": "bool"
+        },
         "dx": {
           "default": "0",
           "doc": "Offset from the header rectangle's top-left.",
@@ -1422,6 +1505,18 @@
           "doc": "Time format (9.4); used only by the block that shows times, ignored on the location block. Invalid format throws at render.",
           "name": "format",
           "type": "string"
+        },
+        "tz": {
+          "default": "none",
+          "doc": "Only on the block that shows times (on the location block throws). A time zone name (unknown throws at init), or `\"legacy\"`: the qdpress station local time, see below. Empty throws.",
+          "name": "tz",
+          "type": "string"
+        },
+        "tz_location": {
+          "default": "0",
+          "doc": "Only on the block that shows times (on the location block throws). Index into `locations` (out of range or negative throws): the location whose cell times the headers show and whose coordinates `\"legacy\"` uses. Without `tz` it has no effect.",
+          "name": "tz_location",
+          "type": "int"
         }
       }
     },
@@ -1430,9 +1525,21 @@
       "settings": {
         "display": {
           "default": "none",
-          "doc": "`{ \"<language>\": \"<text>\" }`, values must be strings. The language is the layer language.",
+          "doc": "`{ \"<language>\": \"<text>\" }`, values must be strings. The language is the layer language. Used by the headers and by `name` cells.",
           "name": "display",
           "type": "object"
+        },
+        "dx": {
+          "default": "0",
+          "doc": "Not a number throws. Added to the x of the whole row of the location (its column with `transpose`): cells, the location header and the stripe of the row. Keeps an irregular station block (qdpress station lists with their own positions) one table. Not allowed in `pointgrid`, `extreme` or `chart` locations (unknown key throws).",
+          "name": "dx",
+          "type": "number"
+        },
+        "dy": {
+          "default": "0",
+          "doc": "As `dx` for y.",
+          "name": "dy",
+          "type": "number"
         },
         "latitude": {
           "default": "required",
@@ -1460,6 +1567,17 @@
         }
       }
     },
+    "Press table night": {
+      "name": "Press table night",
+      "settings": {
+        "suffix": {
+          "default": "\"_night\"",
+          "doc": "Appended to the symbol name of the matching rule. Must be a non-empty string, else throws.",
+          "name": "suffix",
+          "type": "string"
+        }
+      }
+    },
     "Press table rotate": {
       "name": "Press table rotate",
       "settings": {
@@ -1477,12 +1595,29 @@
         }
       }
     },
+    "Press table rules": {
+      "name": "Press table rules",
+      "settings": {
+        "symbol": {
+          "default": "required",
+          "doc": "Symbol name in the customer symbol directory. `null`: the rule matches but draws nothing (qdpress `None`).",
+          "name": "symbol",
+          "type": "string or null"
+        },
+        "when": {
+          "default": "required",
+          "doc": "One entry per parameter (count mismatch throws). An entry is `[lo, hi]` or `null`. A bound is a number or a string `\"$<name>\"` naming a settings variable (9.6, `settings.variables`), resolved per request; an unknown variable is a render error naming it. A range with `lo > hi` (given or resolved) never matches, as in qdpress; the render logs one warning per process naming the rule, it is not an error.",
+          "name": "when",
+          "type": "array"
+        }
+      }
+    },
     "Press table stripes": {
       "name": "Press table stripes",
       "settings": {
         "class": {
           "default": "\"\"",
-          "doc": "CSS class of the `<rect>`s (full table width, row height, header row excluded). Fill and colour come from CSS.",
+          "doc": "CSS class of the `<rect>`s (full table width, row height, header row excluded). Fill and colour come from CSS. Moved by the location `dx`,`dy` of the row when not transposed.",
           "name": "class",
           "type": "string"
         },
@@ -1546,9 +1681,15 @@
         },
         "hour": {
           "default": "12",
-          "doc": "0-23, else throws. Wall clock hour of the cell time in the local time mode.",
+          "doc": "0-23, else throws. Wall clock hour of the cell time in the local time mode, the same for every column.",
           "name": "hour",
           "type": "int"
+        },
+        "hours": {
+          "default": "none",
+          "doc": "One hour 0-23 per entry of `days` (same length), else throws; together with `hour` throws. Column `j` is the product day + `days[j]` at `hours[j]` in the local time mode, so one table can have sub-daily columns (e.g. `\"days\": [0, 0, 1, 1], \"hours\": [12, 18, 0, 6]`). The time headers and the cell times use `hours[j]`.",
+          "name": "hours",
+          "type": "array of int"
         },
         "localtime": {
           "default": "by `press.compat`: `\"product\"`, or `\"legacy\"` for `compat: \"qdpress\"`",
