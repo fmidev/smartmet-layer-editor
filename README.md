@@ -184,6 +184,34 @@ actions, conflicts and undo, the preview, git and linters, and suggestions and r
 - **History**: undo and redo in the status bar, across all files; an undo restores the files byte for byte.
 - **Problems**: products with errors or warnings, sortable and filterable by issue code.
 
+## Press products
+
+Dali products with a `press` block (newspaper pages, see the WMS plugin's `docs/press-layers.md`) have two more
+modes, and the press settings panel links to two maintenance views. The page is rendered by your SmartMet Server, so
+the preview needs a server with press support; edits go to the files like any other edit (minimal changes, conflict
+check, undo). The server sees a changed Dali file after about 10 s; the page is rendered again then.
+
+- **Press** (`?mode=press`): the page as a canvas.
+  - Select (V) picks a top-level group; Shift-click adds or removes; double-click enters a group (Esc leaves);
+    Direct (A) picks one layer inside a group, or one station of a `pointgrid`.
+  - Drag or arrow keys (Shift: 10) move: a `tag: "g"` group by its `translate`, `table`, `timetext`, `textblock`,
+    `image`, `extreme` and `chart` by `x`/`y`, a station by its `place` (a pixel offset, so it stays at its town).
+    Other layers are grouped (Ctrl-G) to move them; Shift-Ctrl-G ungroups.
+  - The corner handle resizes a `chart`, an `image` (keeping its proportions unless Shift is held) or the wrap width
+    of a `textblock`.
+  - The layer list hides and locks layers on the page (not saved).
+  - The property panel shows the documented settings of the selected layer (generated from `press-layers.md`:
+    `npm run gen-press-schema -w @smartmet-layer-editor/core`); without a selection it edits the `press` block, the
+    customer settings file (`press.settings`: switches and variables), the CMYK palette (`press.palette`, with the
+    page colours not in it) and the template.
+  - Time, run time and day shift of the render are entered in the toolbar (kept per product in the browser).
+- **Customise** (`?mode=customise`, when the product has a `template`): only the fields the template exposes, with
+  their labels, next to the page. A setting becomes a field with its ☆ in the property panel.
+- **Locations** (`#/press-locations/<customer>`): every place of the customer's press products; renaming or moving a
+  place changes all products at once.
+- **Symbol sets** (`#/press-symbols/<customer>`): the sets with previews and usage, symbols referred to but missing,
+  and switching a product to another set.
+
 ## Screenshots
 
 The pictures were taken on a copy of the checkout with the managed SmartMet Server and its test data.
