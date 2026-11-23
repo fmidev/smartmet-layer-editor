@@ -176,6 +176,8 @@ describe("package entries", () => {
         "parseTranslate",
         "withTranslate",
         "stationOf",
+        "resizeEdits",
+        "RESIZABLE",
         "docAt",
         "exposeEdits",
         "isExposed",

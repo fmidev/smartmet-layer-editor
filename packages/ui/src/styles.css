@@ -285,3 +285,4 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-swap { margin: 8px 0; padding: 6px; border: 1px solid var(--border); }
 .press-swap h3 { margin: 0 0 4px; font-size: 13px; }
 .warn { color: var(--warn); }
+.press-overlay .press-handle { fill: var(--accent); stroke: #fff; pointer-events: all; cursor: nwse-resize; stroke-dasharray: none; }

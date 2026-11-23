@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyJsonEdits } from "../src/jsondoc/edit.js";
 import { formatTransform, parseTranslate, withTranslate } from "../src/press/transform.js";
 import { pressTree, findNode, type PressNode } from "../src/press/model.js";
-import { groupEdits, moveEdits, ungroupEdits, type PressEditResult } from "../src/press/edits.js";
+import { groupEdits, moveEdits, resizeEdits, ungroupEdits, type PressEditResult } from "../src/press/edits.js";
 
 const apply = (text: string, r: PressEditResult): any => {
   if (!r.ok) throw new Error(r.reason);
@@ -191,5 +191,20 @@ describe("pointgrid stations", () => {
   });
   it("a station index out of range is not a station", () => {
     expect(moveEdits(p(), ["pg/7"], 1, 1).ok).toBe(false);
+  });
+});
+
+describe("resize", () => {
+  const R = `{ "views": [ { "qid": "v", "layers": [
+    { "qid": "c", "layer_type": "chart", "x": 0, "y": 0, "width": 100, "height": 50 },
+    { "qid": "t", "layer_type": "textblock", "width": 80 },
+    { "qid": "m", "layer_type": "symbol" }
+  ] } ] }`;
+  it("sets the size keys of the layer type", () => {
+    const r = resizeEdits(JSON.parse(R), "c", 120.04, 49.96);
+    expect(r.ok && r.edits).toEqual([{ op: "set", path: ["views", 0, "layers", 0, "width"], value: 120 }]);
+    const t = resizeEdits(JSON.parse(R), "t", 60, 999);
+    expect(t.ok && t.edits).toEqual([{ op: "set", path: ["views", 0, "layers", 1, "width"], value: 60 }]);
+    expect(resizeEdits(JSON.parse(R), "m", 1, 1).ok).toBe(false);
   });
 });

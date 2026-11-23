@@ -164,3 +164,24 @@ export function ungroupEdits(product: JsonValue, qid: string): PressEditResult {
   kids.forEach((k, i) => edits.push({ op: "insert", path: arr, index: at + i, value: k }));
   return { ok: true, edits };
 }
+
+/** Press layers sized by their own keys: both width and height, or only the wrap width. */
+export const RESIZABLE: Record<string, ("width" | "height")[]> = { chart: ["width", "height"], image: ["width", "height"], textblock: ["width"] };
+
+/** Edits that give a layer a new size (rounded to 0.1; at least 1), for the keys its type has. */
+export function resizeEdits(product: JsonValue, qid: string, width: number, height: number): PressEditResult {
+  const nodes = nodesOf(product, [qid]);
+  if (typeof nodes === "string") return refuse(nodes);
+  const n = nodes[0]!;
+  const keys = RESIZABLE[n.kind];
+  if (!keys) return refuse(`${qid} (${n.kind}) has no size of its own`);
+  const layer = valueAt(product, n.path);
+  if (!isObj(layer)) return refuse(`${qid} is included from another file`);
+  const size = { width, height };
+  const edits: JsonEdit[] = [];
+  for (const k of keys) {
+    const v = Math.max(1, Math.round(size[k] * 10) / 10);
+    if (layer[k] !== v) edits.push({ op: "set", path: [...n.path, k], value: v });
+  }
+  return { ok: true, edits };
+}

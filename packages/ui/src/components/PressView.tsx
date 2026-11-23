@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { exposeEdits, groupEdits, isExposed, moveEdits, moveKind, pressTree, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { exposeEdits, groupEdits, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
@@ -333,6 +333,39 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   };
   const valueOf = (n: PressNode): JsonValue | undefined => n.path.reduce<JsonValue | undefined>((c, k) => (c !== null && typeof c === "object" ? (c as Record<string | number, JsonValue>)[k] : undefined), root ?? undefined);
 
+  // Resizing: one chart, image or textblock; the corner handle changes width/height (an image keeps its proportions
+  // unless Shift is held; a textblock has only a wrap width).
+  const resizeNode = selected.length === 1 ? index.get(selected[0]!) : undefined;
+  const resizable = resizeNode !== undefined && RESIZABLE[resizeNode.kind] !== undefined && !busy;
+  const startResize = (e: PointerEvent<SVGRectElement>, box: { x: number; y: number; w: number; h: number }) => {
+    const n = resizeNode!, el = elementsOf(n.qid!)[0];
+    const v = valueOf(n);
+    const o = v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
+    const parent = el?.parentElement as unknown as SVGGraphicsElement | undefined;
+    const base = { w: typeof o.width === "number" ? o.width : box.w, h: typeof o.height === "number" ? o.height : box.h };
+    const start = { x: e.clientX, y: e.clientY };
+    const sizeAt = (ev: globalThis.PointerEvent) => {
+      const [dx, dy] = parent ? toUserVector(parent, ev.clientX - start.x, ev.clientY - start.y) : [0, 0];
+      let w = Math.max(1, base.w + dx), h = Math.max(1, base.h + dy);
+      if (n.kind === "image" && !ev.shiftKey && base.w > 0) h = Math.max(1, w * (base.h / base.w));
+      return { w, h };
+    };
+    const move = (ev: globalThis.PointerEvent) => {
+      // The outline grows in proportion; the page itself is rendered again after the save.
+      const { w, h } = sizeAt(ev);
+      setBoxes([{ qid: n.qid!, x: box.x, y: box.y, w: box.w * (w / base.w), h: n.kind === "textblock" ? box.h : box.h * (h / base.h) }]);
+    };
+    const up = (ev: globalThis.PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      const { w, h } = sizeAt(ev);
+      if (Math.abs(w - base.w) < 0.05 && Math.abs(h - base.h) < 0.05) { measure(); return; }
+      void save(resizeEdits(root ?? null, n.qid!, w, h), `Resize ${n.qid}`);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
   const selNodes = selected.map((q) => index.get(q)).filter((n): n is PressNode => n !== undefined);
   const unmovable = selNodes.filter((n) => !moveKind(n));
   const unmarked = [...index.keys()].length === 0 && svgText !== undefined;
@@ -370,7 +403,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
           <div className="press-stage">
             <div ref={host} className="press-host" data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick} tabIndex={-1} />
-            <SelectionOverlay svg={svgRoot()} boxes={boxes} />
+            <SelectionOverlay svg={svgRoot()} boxes={boxes} {...(resizable ? { onResizeStart: startResize } : {})} />
           </div>
         </div>
         <aside className="press-side">
@@ -407,7 +440,11 @@ function useStoredField(key: string, invalid: (t: string) => string | undefined,
 }
 
 /** Rectangles over the page for the selected items, drawn in the page's coordinates. */
-function SelectionOverlay({ svg, boxes }: { svg: SVGSVGElement | null; boxes: { qid: string; x: number; y: number; w: number; h: number }[] }) {
+function SelectionOverlay({ svg, boxes, onResizeStart }: {
+  svg: SVGSVGElement | null; boxes: { qid: string; x: number; y: number; w: number; h: number }[];
+  /** given for one resizable selected layer: its corner handle starts a resize */
+  onResizeStart?: (e: PointerEvent<SVGRectElement>, box: { x: number; y: number; w: number; h: number }) => void;
+}) {
   if (!svg || boxes.length === 0) return null;
   const vb = svg.viewBox?.baseVal;
   const r = svg.getBoundingClientRect();
@@ -417,6 +454,11 @@ function SelectionOverlay({ svg, boxes }: { svg: SVGSVGElement | null; boxes: { 
     <svg className="press-overlay" style={{ left: 0, top: 0, width: r.width, height: r.height }}
       viewBox={`${x0} ${y0} ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
       {boxes.map((b, i) => <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} vectorEffect="non-scaling-stroke" />)}
+      {onResizeStart && boxes.length === 1 && (() => {
+        const b = boxes[0]!, k = (w / Math.max(1, r.width)) * 10; // a 10 px square at any zoom
+        return <rect className="press-handle" role="button" aria-label="Resize" x={b.x + b.w - k / 2} y={b.y + b.h - k / 2} width={k} height={k}
+          onPointerDown={(e) => { e.stopPropagation(); onResizeStart(e, b); }} />;
+      })()}
     </svg>
   );
 }
