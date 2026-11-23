@@ -159,7 +159,7 @@
         },
         "class": {
           "default": "none",
-          "doc": "Base CSS class of the `<text>`; the matching `classes` rule's class is appended. Not a string throws.",
+          "doc": "Base CSS class of the `<text>`; without `parts` the matching `classes` rule's class is appended. Not a string throws.",
           "name": "class",
           "type": "string"
         },
