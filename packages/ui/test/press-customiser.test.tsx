@@ -88,3 +88,20 @@ describe("template fields from the press view", () => {
       { op: "insert", path: ["template", "fields"], index: 1, value: { label: "Language", key: "language" } }]);
   });
 });
+
+describe("page render after a save", () => {
+  it("waits for the server to see the changed file", async () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(<PressCustomiser file={F} hash="h0" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+      await act(async () => {});
+      expect(getTextMock).toHaveBeenCalledTimes(1);
+      rerender(<PressCustomiser file={F} hash="h1" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+      await act(async () => {});
+      expect(getTextMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("status").textContent).toContain("10 s");
+      await act(async () => { vi.advanceTimersByTime(12_000); });
+      expect(getTextMock).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+});

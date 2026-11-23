@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { exposeEdits, groupEdits, isExposed, moveEdits, moveKind, pressTree, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
+import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
 import { nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
 import { ExposeContext, panelSettings, pressBlockSettings, PressProperties } from "./PressProperties";
@@ -65,6 +66,8 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [locked, setLocked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [again, setAgain] = useState(0); // bumped after a failed save: the page is rendered again at once
   const [zoom, setZoom] = useState<"fit" | number>("fit");
   const [natural, setNatural] = useState(0);
   // The render settings, entered by hand and kept per product in this browser: the data time (a press product
@@ -80,23 +83,33 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   const seq = useRef(0);
 
   // The page: rendered again after every save (the file hash changes) and on refresh.
+  // After a change of the file the server sees it only after a while (Dali files, ~12 s): the page is rendered
+  // then; meanwhile the canvas keeps showing the change itself (moved elements stay where they were put).
+  const shownHash = useRef(hash);
   useEffect(() => {
     const n = ++seq.current;
+    const changed = shownHash.current !== hash;
+    shownHash.current = hash;
     setLoading(true);
+    setUpdating(changed);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const iso = (t: string) => t.replace(/T(\d{2}:\d{2})Z$/, "T$1:00Z");
     const params: Record<string, string> = { product: file, format: "svg", qid: "1" };
     if (time !== "") params.time = iso(time);
     if (runtimeF.value !== "") params.runtime = iso(runtimeF.value);
     if (dayshiftF.value !== "") params.dayshift = dayshiftF.value;
-    getText("/api/preview/map", params).then((r) => {
+    const fetchPage = () => getText("/api/preview/map", params).then((r) => {
       if (n !== seq.current) return;
       setLoading(false);
+      setUpdating(false);
       if (r.ok) { setSvgText(r.value); setProblem(undefined); return; }
       const b = r.body as { error?: string; text?: string } | undefined;
       const msg = b?.error === "no-server" ? "No SmartMet Server: start one from the preview to see the page." : b?.text ?? b?.error ?? `The page could not be rendered (${r.status})`;
       setProblem(/time has not been set/i.test(msg) && time === "" ? `${msg}: enter a time inside the data period above.` : msg);
-    }, (e: unknown) => { if (n === seq.current) { setLoading(false); setProblem(e instanceof Error ? e.message : String(e)); } });
-  }, [file, hash, refresh, time, runtimeF.value, dayshiftF.value]);
+    }, (e: unknown) => { if (n === seq.current) { setLoading(false); setUpdating(false); setProblem(e instanceof Error ? e.message : String(e)); } });
+    if (changed) timer = setTimeout(() => { void fetchPage(); }, SLOW_MS); else void fetchPage();
+    return () => clearTimeout(timer);
+  }, [file, hash, refresh, time, runtimeF.value, dayshiftF.value, again]);
 
   // Selection that no longer exists (after an undo, ungroup, edit elsewhere) is dropped.
   useEffect(() => {
@@ -173,6 +186,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     try {
       const out = await saveBatch({ edits: [{ file, baseHash: hash, json: r.edits as JsonEdit[] }], label: what });
       if (out.kind === "saved") { await onSaved(); return true; }
+      setAgain((a) => a + 1);
       notify({ kind: "error", text: out.kind === "conflict" ? "The file changed meanwhile; it was read again, try once more." : out.kind === "refused" ? out.reason : out.message });
       if (out.kind === "conflict") await onSaved();
       return false;
@@ -256,7 +270,10 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
       e.preventDefault();
       const k = e.shiftKey ? 10 : 1;
       const [ax, ay] = arrows[e.key]!;
-      void save(moveEdits(root ?? null, selected, ax * k, ay * k), `Move ${selected.length === 1 ? selected[0] : `${selected.length} items`}`);
+      // Shown at once; the page is rendered again once the server has the file.
+      const r = moveEdits(root ?? null, selected, ax * k, ay * k);
+      if (r.ok) for (const q of selected) for (const el of elementsOf(q)) el.setAttribute("transform", `translate(${ax * k},${ay * k})${el.getAttribute("transform") ? ` ${el.getAttribute("transform")}` : ""}`);
+      void save(r, `Move ${selected.length === 1 ? selected[0] : `${selected.length} items`}`);
     } else if (mod && e.key.toLowerCase() === "g") {
       e.preventDefault();
       if (e.shiftKey) ungroup(); else group();
@@ -330,7 +347,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
           <button aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(16, (z === "fit" ? currentScale() : z) * 1.25))}>+</button>
         </span>
         {isolation !== undefined && <span className="press-iso">Inside {isolation} <button onClick={() => setIsolation(undefined)} title="Leave the group (Esc)">Leave</button></span>}
-        {loading && <span className="note">Rendering…</span>}
+        {updating ? <span className="note" role="status">Saved; the server shows the change in about 10 s…</span> : loading && <span className="note">Rendering…</span>}
         {selNodes.length > 0 && <span className="note">{selNodes.map(label).join(", ")}{unmovable.length > 0 ? ` — ${unmovable.map(label).join(", ")} cannot be moved; group to move` : ""}</span>}
       </div>
       {problem && <p className="error" role="alert">{problem}</p>}

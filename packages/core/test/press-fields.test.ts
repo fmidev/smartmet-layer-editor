@@ -16,6 +16,7 @@ describe("press fields", () => {
     expect(fieldKind(settingDoc("table", "locations")!)).toEqual({ kind: "json" });
     expect(fieldKind(settingDoc("textblock", "text")!)).toEqual({ kind: "json" });
     expect(fieldKind({ name: "b", type: "bool", doc: "" })).toEqual({ kind: "bool" });
+    expect(fieldKind(settingDoc(undefined, "language")!)).toEqual({ kind: "string" });
   });
   it("lists a layer's panel settings with the condition last", () => {
     const names = panelSettings("timetext").map((d) => d.name);

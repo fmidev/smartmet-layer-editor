@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { templateFields, templateInfo, type JsonEdit, type JsonPath, type JsonValue, type TemplateField } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
+import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
 import { sanitizeSvg } from "../press/select";
 import { SettingField } from "./PressProperties";
@@ -110,10 +111,17 @@ function PagePreview({ file, hash, refresh }: { file: string; hash: string; refr
   const host = useRef<HTMLDivElement>(null);
   const [problem, setProblem] = useState<string>();
   const seq = useRef(0);
+  const shownHash = useRef(hash);
+  const [updating, setUpdating] = useState(false);
   useEffect(() => {
     const n = ++seq.current;
-    getText("/api/preview/map", { product: file, format: "svg" }).then((r) => {
+    // A changed file reaches the server only after a while (Dali files, ~12 s).
+    const changed = shownHash.current !== hash;
+    shownHash.current = hash;
+    setUpdating(changed);
+    const fetchPage = () => getText("/api/preview/map", { product: file, format: "svg" }).then((r) => {
       if (n !== seq.current || !host.current) return;
+      setUpdating(false);
       if (!r.ok) { const b = r.body as { error?: string; text?: string } | undefined; setProblem(b?.error === "no-server" ? "No SmartMet Server for the preview." : b?.text ?? b?.error ?? `The page could not be rendered (${r.status})`); return; }
       const svg = sanitizeSvg(r.value);
       if (typeof svg === "string") { setProblem(svg); return; }
@@ -122,10 +130,14 @@ function PagePreview({ file, hash, refresh }: { file: string; hash: string; refr
       svg.setAttribute("width", "100%"); svg.removeAttribute("height");
       setProblem(undefined);
       host.current.replaceChildren(document.importNode(svg, true));
-    }, (e: unknown) => { if (n === seq.current) setProblem(e instanceof Error ? e.message : String(e)); });
+    }, (e: unknown) => { if (n === seq.current) { setUpdating(false); setProblem(e instanceof Error ? e.message : String(e)); } });
+    const timer = changed ? setTimeout(() => { void fetchPage(); }, SLOW_MS) : undefined;
+    if (!changed) void fetchPage();
+    return () => clearTimeout(timer);
   }, [file, hash, refresh]);
   return (
     <section className="press-preview" aria-label="Page preview">
+      {updating && <p className="note" role="status">Saved; the page shows the change in about 10 s…</p>}
       {problem && <p className="error" role="alert">{problem}</p>}
       <div ref={host} className="press-preview-page" />
     </section>

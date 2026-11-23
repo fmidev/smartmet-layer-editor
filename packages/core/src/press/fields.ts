@@ -21,7 +21,8 @@ export function enumValues(doc: string): string[] | undefined {
 }
 
 export function fieldKind(d: SettingDoc): FieldKind {
-  const t = (d.type ?? "").trim().toLowerCase();
+  // The WMS reference marks types as "(string)" or "_string_": the bare type counts.
+  const t = (d.type ?? "").replace(/[()_*]/g, "").trim().toLowerCase();
   const forms = typeForms(d.type);
   if (forms.object && !forms.array) return { kind: "struct", struct: forms.object };
   if (t === "number") return { kind: "number", integer: false };
