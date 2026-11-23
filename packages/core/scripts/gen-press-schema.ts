@@ -34,11 +34,11 @@ const LINKS: Record<string, Record<string, string>> = {
   },
   "type:Press table cells": {
     classes: "[Press table classes]", aggregate: "Press aggregate", format: "Press number format",
-    symbols: "[AttributeSelection]", texts: "[Press table texts]",
+    symbols: "[AttributeSelection]", texts: "[Press table texts]", rotate: "Press table rotate",
   },
   "layer:pointgrid": { locations: "[Press pointgrid locations]", at: "Press pointgrid at", cells: "[Press table cells]" },
   "type:Press pointgrid locations": { place: "Press pointgrid place" },
-  "layer:extreme": { at: "Press pointgrid at", aggregate: "Press aggregate", locations: "[Press table locations]", format: "Press number format" },
+  "layer:extreme": { at: "Press pointgrid at", aggregate: "Press aggregate", locations: "[Press table locations]", format: "Press number format", classes: "[Press table classes]" },
   "type:Press condition": { data: "Press condition data" },
   "layer:centres": { at: "Press pointgrid at" },
   "type:Press centres value": { format: "Press number format" },

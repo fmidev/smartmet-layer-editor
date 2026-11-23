@@ -167,7 +167,7 @@
           "default": "[]",
           "doc": "Value classes, the table cell `classes` rules (9.1: `lolimit`, `hilimit`, `negative`, `class`), the first match wins. Evaluated on the extreme value with `format`. Not an array or an unknown key throws.",
           "name": "classes",
-          "type": "array of object"
+          "type": "[Press table classes]"
         },
         "companions": {
           "default": "{}",
@@ -1234,12 +1234,6 @@
           "name": "aggregate",
           "type": "Press aggregate"
         },
-        "circular": {
-          "default": "none",
-          "doc": "Period of the value, e.g. `360` for directions; must be positive, else throws. The value (and a `value` of an entry) is normalised into [0, circular) before matching, and an entry with `lolimit` > `hilimit` wraps around (matches v >= lolimit or v < hilimit). Without `circular` a `lolimit` > `hilimit` throws at init.",
-          "name": "circular",
-          "type": "number"
-        },
         "class": {
           "default": "\"\"",
           "doc": "Base CSS class; the value class of `classes[]` is appended after a space.",
@@ -1281,6 +1275,12 @@
           "name": "parameter",
           "type": "string"
         },
+        "rotate": {
+          "default": "none",
+          "doc": "Rotates the symbol by a direction parameter, see below.",
+          "name": "rotate",
+          "type": "Press table rotate"
+        },
         "scale": {
           "default": "1",
           "doc": "Multiplied with `symbols[].attributes.scale` (which is consumed) and written as `scale(s)` after `translate(x,y)` of the `<use>` transform.",
@@ -1292,12 +1292,6 @@
           "doc": "Non-empty. Each entry is an attribute selection as in the `symbol` layer: `value` (exact match) or `lolimit` (inclusive) / `hilimit` (exclusive), `symbol` (symbol name in the customer symbol directory), `attributes`, `translation`, `qid`; unknown keys throw. The first matching entry wins. An entry with neither `value` nor limits matches every value (catch-all). An entry with `value` together with limits throws when it is matched, at render time, not at init. A value without a matching entry or without `symbol` draws nothing. A missing value never matches limit based entries.",
           "name": "symbols",
           "type": "[AttributeSelection]"
-        },
-        "texts": {
-          "default": "required",
-          "doc": "Non-empty, else throws. Entries are described below. The first matching entry wins.",
-          "name": "texts",
-          "type": "[Press table texts]"
         },
         "type": {
           "default": "\"number\"",
@@ -1451,6 +1445,35 @@
           "doc": "Time zone name. For `localtime: \"station\"` a missing `tz` is looked up from the coordinates at init.",
           "name": "tz",
           "type": "string"
+        }
+      }
+    },
+    "Press table rotate": {
+      "name": "Press table rotate",
+      "settings": {
+        "circular": {
+          "default": "none",
+          "doc": "Period of the value, e.g. `360` for directions; must be positive, else throws. The value (and a `value` of an entry) is normalised into [0, circular) before matching, and an entry with `lolimit` > `hilimit` wraps around (matches v >= lolimit or v < hilimit). Without `circular` a `lolimit` > `hilimit` throws at init.",
+          "name": "circular",
+          "type": "number"
+        },
+        "offset": {
+          "default": "0",
+          "doc": "Degrees added to the direction.",
+          "name": "offset",
+          "type": "number"
+        },
+        "parameter": {
+          "default": "required",
+          "doc": "Direction parameter, e.g. `WindDirection`. Throws if empty.",
+          "name": "parameter",
+          "type": "string"
+        },
+        "texts": {
+          "default": "required",
+          "doc": "Non-empty, else throws. Entries are described below. The first matching entry wins.",
+          "name": "texts",
+          "type": "array"
         }
       }
     },
