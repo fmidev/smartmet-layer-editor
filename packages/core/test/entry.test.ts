@@ -184,6 +184,7 @@ describe("package entries", () => {
         "findLocations",
         "groupLocations",
         "locationEdits",
+        "spreadNames",
         "swapSetEdits",
         "symbolRefs",
         "symbolSet",

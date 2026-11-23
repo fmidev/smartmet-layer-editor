@@ -54,3 +54,20 @@ export function locationEdits(g: LocationGroup, change: { name?: string; longitu
   }
   return out;
 }
+
+/**
+ * Names whose places are more than `limit` degrees apart in latitude or longitude: usually a deliberate data point
+ * (qdpress reads data at one point and draws at the town), but FMI's old coordinate list has degrees.minutes read as
+ * decimal degrees (up to ~0.4° off), so a large spread is worth a look.
+ */
+export function spreadNames(groups: LocationGroup[], limit = 0.3): Map<string, { lat: number; lon: number }> {
+  const by = new Map<string, LocationGroup[]>();
+  for (const g of groups) if (g.name !== "") by.set(g.name, [...(by.get(g.name) ?? []), g]);
+  const out = new Map<string, { lat: number; lon: number }>();
+  for (const [name, gs] of by) {
+    const lats = gs.map((g) => g.latitude), lons = gs.map((g) => g.longitude);
+    const lat = Math.max(...lats) - Math.min(...lats), lon = Math.max(...lons) - Math.min(...lons);
+    if (lat > limit || lon > limit) out.set(name, { lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100 });
+  }
+  return out;
+}

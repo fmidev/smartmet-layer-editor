@@ -2,7 +2,7 @@
 // moving a location changes it in all products at once (one undo step).
 
 import { useCallback, useEffect, useState } from "react";
-import { locationEdits, type LocationGroup } from "@smartmet-layer-editor/core";
+import { locationEdits, spreadNames, type LocationGroup } from "@smartmet-layer-editor/core";
 import type { PressLocationsDto } from "@smartmet-layer-editor/server/dto";
 import { api } from "../api";
 import { saveBatch } from "../edit/session";
@@ -39,6 +39,7 @@ export function PressLocationsView({ customer }: { customer: string }) {
   const key = (g: LocationGroup) => `${g.name}|${g.longitude}|${g.latitude}`;
   const f = filter.trim().toLowerCase();
   const groups = dto.groups.filter((g) => f === "" || g.name.toLowerCase().includes(f));
+  const spread = spreadNames(dto.groups);
   const sameName = new Map<string, number>();
   for (const g of dto.groups) sameName.set(g.name, (sameName.get(g.name) ?? 0) + 1);
 
@@ -59,7 +60,8 @@ export function PressLocationsView({ customer }: { customer: string }) {
               <tr key={k}>
                 <td>
                   <Cell label={`Name of ${g.name}`} value={g.name} disabled={busy} onApply={(t) => { void change(g, { name: t }); }} />
-                  {(sameName.get(g.name) ?? 0) > 1 && <span className="note" title="The same name has other coordinates in other rows: often on purpose (data read at a representative point), sometimes a typo"> also elsewhere</span>}
+                  {spread.has(g.name) && <span className="warn" title={`The places named ${g.name} are ${spread.get(g.name)!.lat}° apart in latitude and ${spread.get(g.name)!.lon}° in longitude. Often a deliberate data point, but old coordinates in degrees.minutes read as decimal degrees are up to ~0.4° off.`}> ⚠ {Math.max(spread.get(g.name)!.lat, spread.get(g.name)!.lon)}° apart</span>}
+                  {!spread.has(g.name) && (sameName.get(g.name) ?? 0) > 1 && <span className="note" title="The same name has other coordinates in other rows: often on purpose (data read at a representative point), sometimes a typo"> also elsewhere</span>}
                 </td>
                 <td><Cell label={`Longitude of ${g.name}`} numeric value={String(g.longitude)} disabled={busy} onApply={(t) => { void change(g, { longitude: Number(t) }); }} /></td>
                 <td><Cell label={`Latitude of ${g.name}`} numeric value={String(g.latitude)} disabled={busy} onApply={(t) => { void change(g, { latitude: Number(t) }); }} /></td>

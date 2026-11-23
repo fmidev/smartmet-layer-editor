@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findLocations, groupLocations, locationEdits } from "../src/press/locations.js";
+import { findLocations, groupLocations, locationEdits, spreadNames } from "../src/press/locations.js";
 
 const a = { views: [{ layers: [
   { layer_type: "table", locations: [{ name: "Oulu", longitude: 25.47, latitude: 65.01 }, { name: "Kemi", longitude: 24.56, latitude: 65.74 }] },
@@ -29,5 +29,13 @@ describe("press locations", () => {
       { op: "set", path: ["views", 0, "layers", 1, "locations", 0, "latitude"], value: 64.93 },
     ]);
     expect(e.get("b.json")).toHaveLength(2);
+  });
+});
+
+describe("spread of a name", () => {
+  it("flags names more than 0.3 degrees apart", () => {
+    const g = (name: string, longitude: number, latitude: number) => ({ name, longitude, latitude, uses: [] });
+    const s = spreadNames([g("Oslo", 10.45, 59.55), g("Oslo", 10.75, 59.91), g("Oulu", 25.47, 65.01), g("Oulu", 25.5, 65.0)]);
+    expect([...s]).toEqual([["Oslo", { lat: 0.36, lon: 0.3 }]]);
   });
 });
