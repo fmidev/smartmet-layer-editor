@@ -59,7 +59,7 @@ export function PressLocationsView({ customer }: { customer: string }) {
               <tr key={k}>
                 <td>
                   <Cell label={`Name of ${g.name}`} value={g.name} disabled={busy} onApply={(t) => { void change(g, { name: t }); }} />
-                  {(sameName.get(g.name) ?? 0) > 1 && <span className="warn" title="The same name with other coordinates in other products"> ⚠ differs elsewhere</span>}
+                  {(sameName.get(g.name) ?? 0) > 1 && <span className="note" title="The same name has other coordinates in other rows: often on purpose (data read at a representative point), sometimes a typo"> also elsewhere</span>}
                 </td>
                 <td><Cell label={`Longitude of ${g.name}`} numeric value={String(g.longitude)} disabled={busy} onApply={(t) => { void change(g, { longitude: Number(t) }); }} /></td>
                 <td><Cell label={`Latitude of ${g.name}`} numeric value={String(g.latitude)} disabled={busy} onApply={(t) => { void change(g, { latitude: Number(t) }); }} /></td>

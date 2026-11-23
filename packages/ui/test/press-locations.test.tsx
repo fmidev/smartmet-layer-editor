@@ -30,10 +30,10 @@ describe("press locations view", () => {
     expect(formatRoute({ view: "press-locations", customer: "fmi" })).toBe("#/press-locations/fmi");
     expect(parseRoute("#/press-locations/a%2Fb")).toEqual({ view: "home" });
   });
-  it("renames a place in every product as one batch, and warns about differing coordinates", async () => {
+  it("renames a place in every product as one batch, and notes the name at other coordinates", async () => {
     render(<PressLocationsView customer="fmi" />);
     await act(async () => {});
-    expect(screen.getAllByText(/differs elsewhere/)).toHaveLength(2);
+    expect(screen.getAllByText(/also elsewhere/)).toHaveLength(2);
     const name = screen.getAllByLabelText("Name of Oulu")[0]!;
     fireEvent.change(name, { target: { value: "Oulu lentoasema" } });
     fireEvent.keyDown(name, { key: "Enter" });

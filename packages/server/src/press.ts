@@ -36,7 +36,7 @@ export function pressSymbols(co: Checkout, customer: string): PressSymbolsDto | 
       if (e.isSymlink || e.name.startsWith(".")) continue;
       const r = rel === "" ? e.name : `${rel}/${e.name}`;
       if (e.isDir) walk(`${abs}/${e.name}`, r, depth + 1);
-      else if (rel !== "") { const l = sets.get(rel) ?? []; l.push(e.name); sets.set(rel, l); }
+      else { const l = sets.get(rel) ?? []; l.push(e.name); sets.set(rel, l); } // rel "": files directly under symbols/
     }
   };
   if (base !== undefined && co.fs.isDir(base)) walk(base, "", 0);

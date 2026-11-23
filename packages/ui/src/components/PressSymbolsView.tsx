@@ -9,6 +9,8 @@ import { saveBatch } from "../edit/session";
 import { sanitizeSvg } from "../press/select";
 import { formatRoute } from "../route";
 
+/** Whether a symbol reference names a file of a set ("" = directly under symbols/). */
+const exists = (dto: PressSymbolsDto, u: string) => dto.sets.some((s) => symbolSet(u) === s.set && s.names.includes(s.set === "" ? u : u.slice(s.set.length + 1)));
 const short = (file: string) => file.replace(/^dali\/customers\/[^/]+\/products\//, "");
 
 export function PressSymbolsView({ customer }: { customer: string }) {
@@ -32,7 +34,7 @@ export function PressSymbolsView({ customer }: { customer: string }) {
         <tbody>
           {dto.sets.map((s) => (
             <tr key={s.set}>
-              <td><button className="link" aria-expanded={open === s.set} onClick={() => setOpen(open === s.set ? undefined : s.set)}>{s.set}</button>
+              <td><button className="link" aria-expanded={open === s.set} onClick={() => setOpen(open === s.set ? undefined : s.set)}>{s.set || "(directly under symbols/)"}</button>
                 {open === s.set && <SymbolGrid customer={customer} set={s.set} names={s.names} uses={dto.uses} />}</td>
               <td>{s.names.length}</td>
               <td>{usedIn(s.set)} product{usedIn(s.set) === 1 ? "" : "s"}</td>
@@ -40,10 +42,11 @@ export function PressSymbolsView({ customer }: { customer: string }) {
           ))}
         </tbody>
       </table>
-      {Object.keys(dto.uses).some((u) => !dto.sets.some((s) => symbolSet(u) === s.set && s.names.includes(u.slice(s.set.length + 1)))) && (
+      {Object.keys(dto.uses).some((u) => !exists(dto, u)) && (
         <section aria-label="Missing symbols">
-          <h3>Symbols the products use that are not in any set</h3>
-          <ul>{Object.entries(dto.uses).filter(([u]) => !dto.sets.some((s) => symbolSet(u) === s.set && s.names.includes(u.slice(s.set.length + 1)))).map(([u, files]) => (
+          <h3>Symbols the products refer to that are not in any set</h3>
+          <p className="note">A missing file draws nothing. Names without a set (such as a legend's <code>rect</code>) may be shapes the server draws itself.</p>
+          <ul>{Object.entries(dto.uses).filter(([u]) => !exists(dto, u)).map(([u, files]) => (
             <li key={u}><code>{u}</code> <span className="note">in {files.map(short).join(", ")}</span></li>
           ))}</ul>
         </section>
