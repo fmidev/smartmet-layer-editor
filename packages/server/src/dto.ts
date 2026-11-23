@@ -449,3 +449,11 @@ export interface RefactorCheckEvent {
   differences: { layer: string; what: "name" | "title" | "abstract" | "stage4"; detail: string }[];
   error?: string;
 }
+
+/** GET /api/press/locations?customer=: the locations of the customer's press products (Dali products with `press`). */
+export interface PressLocationsDto {
+  customer: string;
+  /** the press products read, with their hashes (the base of the edits) */
+  products: { file: RelPath; hash: string }[];
+  groups: import("@smartmet-layer-editor/core").LocationGroup[];
+}

@@ -70,6 +70,7 @@ import { registerPreviewApi, type PreviewOptions } from "./preview.js";
 import { registerRefactorApi, type RefactorOptions } from "./refactor.js";
 import { registerScaleApi } from "./scale.js";
 import { registerSmoothingApi } from "./smoothing.js";
+import { registerPressApi } from "./press.js";
 import type { SmartmetManager } from "./smartmetd.js";
 import { sha256, type Editor, type Outcome } from "./write.js";
 
@@ -473,6 +474,7 @@ export function registerApi(
   const helpers = { rel: m.rel, message: m.message, issue: m.issue, entry: m.entry, lineFinder: () => lineFinder(co), productAt: (rel: string, abs: string) => productAt(co, rel, abs) };
   registerScaleApi(app, co, state, editor, helpers);
   registerSmoothingApi(app, co, state, helpers);
+  registerPressApi(app, co);
 
   registerPreviewApi(app, co, smartmet, (rel, abs) => productAt(co, rel, abs), preview);
 

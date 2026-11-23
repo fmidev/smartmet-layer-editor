@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { exposeEdits, groupEdits, isExposed, moveEdits, moveKind, pressTree, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
+import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
 import { nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
@@ -27,6 +28,7 @@ export interface PressViewProps {
 interface Drag { x: number; y: number; dx: number; dy: number; moved: boolean; els: { el: Element; base: string | null }[] }
 
 const MARK = "[data-qid]";
+const customerOf = (file: string): string | undefined => /^dali\/customers\/([^/]+)\//.exec(file)?.[1];
 
 /** The `<qid>/<i>` mark of the station group around el inside the pointgrid layer qid, if any. */
 function stationMark(el: Element, qid: string): string | undefined {
@@ -315,6 +317,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
           {press !== null && typeof press === "object" && !Array.isArray(press) && typeof press.palette === "string" && press.palette !== ""
             && <PressPalette productFile={file} palette={press.palette} svgText={svgText} notify={notify} />}
           <PressTemplate root={root} onEdit={edit} />
+          {customerOf(file) && <p><a href={formatRoute({ view: "press-locations", customer: customerOf(file)! })}>All locations of the {customerOf(file)} press products</a></p>}
         </>
       );
     }
