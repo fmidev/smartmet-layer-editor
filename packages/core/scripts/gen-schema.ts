@@ -1,6 +1,6 @@
 // Generates src/schema/layers.json from the SmartMet WMS plugin reference (docs/reference.md).
 //   npm run gen-schema -w @smartmet-layer-editor/core
-// The plugin directory is $WMS_PLUGIN_DIR (default ~/hub/brainstorm/plugins/wms). Run with Node's
+// The plugin directory is $WMS_PLUGIN_DIR (default: the dalipress worktree of ~/hub/brainstorm/plugins/wms while it exists, else the checkout). Run with Node's
 // type stripping (no imports of local files here: node needs the .ts extension, tsc does not).
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -184,7 +184,10 @@ function sortKeys(v: unknown): unknown {
 export const serializeSchema = (s: SchemaFile): string => JSON.stringify(sortKeys(s), null, 2) + "\n";
 
 export function referencePath(): string {
-  const dir = process.env.WMS_PLUGIN_DIR ?? path.join(os.homedir(), "hub/brainstorm/plugins/wms");
+  // the press work of the plugin (dalipress worktree) while it exists, else the plugin checkout
+  const plugin = path.join(os.homedir(), "hub/brainstorm/plugins/wms");
+  const press = path.join(plugin, ".claude/worktrees/dalipress");
+  const dir = process.env.WMS_PLUGIN_DIR ?? (fs.existsSync(path.join(press, "docs", "reference.md")) ? press : plugin);
   return path.join(dir, "docs/reference.md");
 }
 

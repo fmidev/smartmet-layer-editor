@@ -1,6 +1,6 @@
 // Generates src/schema/press.json from the press layer reference of the WMS plugin (docs/press-layers.md).
 //   npm run gen-press-schema -w @smartmet-layer-editor/core
-// The plugin directory is $WMS_PLUGIN_DIR (default: the dalipress worktree of ~/hub/brainstorm/plugins/wms).
+// The plugin directory is $WMS_PLUGIN_DIR (default: the dalipress worktree of ~/hub/brainstorm/plugins/wms while it exists, else the checkout).
 // Run with Node's type stripping (no imports of local files).
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -160,7 +160,10 @@ const sortKeys = (v: unknown): unknown =>
     ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys((v as Record<string, unknown>)[k])])) : v;
 
 export function pressReferencePath(): string {
-  const dir = process.env.WMS_PLUGIN_DIR ?? path.join(os.homedir(), "hub/brainstorm/plugins/wms/.claude/worktrees/dalipress");
+  // the press work of the plugin (dalipress worktree) while it exists, else the plugin checkout
+  const plugin = path.join(os.homedir(), "hub/brainstorm/plugins/wms");
+  const press = path.join(plugin, ".claude/worktrees/dalipress");
+  const dir = process.env.WMS_PLUGIN_DIR ?? (fs.existsSync(path.join(press, "docs", "press-layers.md")) ? press : plugin);
   return path.join(dir, "docs/press-layers.md");
 }
 

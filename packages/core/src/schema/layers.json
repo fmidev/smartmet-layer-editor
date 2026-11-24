@@ -1310,6 +1310,12 @@
           "name": "tfp",
           "type": "object"
         },
+        "time_aggregate": {
+          "default": "-",
+          "doc": "\"sum\": contour the sum of the querydata time steps in (valid time - interval_start, valid time], e.g. a 72 hour precipitation sum of Precipitation1h with interval_start 4320. Needs a positive interval_start; not with tfp, heatmap or sampling. A grid point missing at any step is missing.",
+          "name": "time_aggregate",
+          "type": "string"
+        },
         "unit_conversion": {
           "default": "-",
           "doc": "Name of desired unit conversion defined in the configuration file.",
