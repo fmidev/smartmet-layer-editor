@@ -50,11 +50,10 @@ const LINKS: Record<string, Record<string, string>> = {
   common: { press: "Press", condition: "Press condition" },
 };
 
-/** Structures the reference describes as another one plus keys of their own (in prose). */
-const DERIVED: { name: string; from: string; add: SettingDoc[] }[] = [
-  { name: "Press chart location", from: "Press table locations", add: [
-    { name: "fmisid", type: "int", doc: "The station of the observation series of the chart (chart only): their values come from the observation engine for this station, while forecasts and climatology are read at the longitude and latitude." },
-  ] },
+/** Structures the reference describes as another one: a copy, and keys of the original only the copy accepts. */
+const DERIVED: { name: string; from: string; move: string[] }[] = [
+  // the table location row `fmisid` is chart only: any other layer throws on it
+  { name: "Press chart location", from: "Press table locations", move: ["fmisid"] },
 ];
 
 /** Filled while parsing: the structures the ### headings of a layer section name. */
@@ -149,8 +148,9 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
     s[p.doc.name] = had ? { ...p.doc, type: `${p.doc.type} or ${had.type ?? "string"}`, doc: `${p.doc.doc} ${p.also ?? "Also:"} ${had.doc}` } : p.doc;
   }
   for (const d of DERIVED) {
-    const s = settingsOf(`type:${d.from}`), into = settingsOf(`type:${d.name}`);
-    Object.assign(into, s, Object.fromEntries(d.add.map((a) => [a.name, a])));
+    const from = settingsOf(`type:${d.from}`);
+    Object.assign(settingsOf(`type:${d.name}`), from);
+    for (const k of d.move) delete from[k];
   }
   for (const [owner, links] of Object.entries(HEADING_LINKS)) {
     const s = settingsOf(owner);
@@ -163,6 +163,24 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
     for (const [name, type] of Object.entries(links))
       if (s[name]) s[name] = { ...s[name]!, type: /^object or /.test(s[name]!.type ?? "") ? s[name]!.type!.replace(/^object/, type) : type };
   }
+  // A row `a.b` is the key b of the object a: of the structure a holds, else of a new one named after a.
+  const owners: [string, Record<string, { settings: Settings }>][] = [["layer", out.layers], ["type", out.types]];
+  for (const [kind, map] of owners)
+    for (const [name, entry] of Object.entries(map)) {
+      const s = entry.settings;
+      for (const key of Object.keys(s)) {
+        const dot = key.indexOf("."), parent = dot > 0 ? s[key.slice(0, dot)] : undefined;
+        if (!parent) continue;
+        const a = key.slice(0, dot), b = key.slice(dot + 1);
+        let struct = (parent.type ?? "").split(/\s+or\s+/).map((t) => t.replace(/^\[|\]$/g, "")).find((t) => /^Press /.test(t));
+        if (!struct) {
+          struct = `${kind === "layer" ? `Press ${name}` : name} ${a}`;
+          s[a] = { ...parent, type: /\bobject\b/.test(parent.type ?? "") ? parent.type!.replace(/\bobject\b/, struct) : struct };
+        }
+        settingsOf(`type:${struct}`)[b] = { ...s[key]!, name: b };
+        delete s[key];
+      }
+    }
   return out;
 }
 

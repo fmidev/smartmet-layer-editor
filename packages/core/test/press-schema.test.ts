@@ -38,10 +38,20 @@ describe("press schema", () => {
     // a chart location is a table location plus the observation station; fmisid is chart only
     expect(codes({ layer_type: "chart", location: { name: "A", latitude: 62.4, longitude: 32700, fmisid: 101339 } })).toEqual([["schema-value", "location.longitude"]]);
     expect(codes({ layer_type: "table", locations: [{ name: "A", latitude: 60, longitude: 25, fmisid: 1 }] })).toEqual([["schema-unknown-setting", "locations.0.fmisid"]]);
+    // `from.day` rows: the keys of the object form of `from`
+    expect(codes({ layer_type: "chart", period: { from: { month_start: true, months: -11 }, to: { day: 0 } } })).toEqual([]);
+    expect(codes({ layer_type: "chart", period: { from: "month_start", to: { weeks: 1 } } })).toEqual([["schema-unknown-setting", "period.to.weeks"]]);
   });
 });
 
 describe("press schema generator", () => {
+  it("a row `a.b` is a key of the object a", () => {
+    const md = "## 15. Layer `chart`\n\n| Key | Type | Default | Meaning |\n|---|---|---|---|\n| `when` | string or object | - | A time. |\n| `when.day` | int | `0` | Days. |\n";
+    const out = buildPressSchema(md);
+    expect(out.layers.chart!.settings.when!.type).toBe("string or Press chart when");
+    expect(out.types["Press chart when"]!.settings.day!.type).toBe("int");
+    expect(out.layers.chart!.settings["when.day"]).toBeUndefined();
+  });
   it("a key both in prose and in a table keeps the prose first and both forms", () => {
     const md = "## 4. Layer `table`\n\n### 4.8 `cells[]`\n\n| Key | Type | Default | Validation |\n|---|---|---|---|\n| `format` | string | none | Time format tokens. |\n";
     const f = buildPressSchema(md).types["Press table cells"]!.settings.format!;
