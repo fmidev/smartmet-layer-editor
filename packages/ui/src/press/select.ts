@@ -15,6 +15,18 @@ export function qidIndex(tree: PressNode[]): Map<string, PressNode> {
 export const nodeOfMark = (index: Map<string, PressNode>, mark: string): PressNode | undefined =>
   index.get(mark) ?? index.get(mark.replace(/\/\d+$/, ""));
 
+/**
+ * The node a click hits, from the `data-qid` marks around the clicked element (nearest first). Inside a layer whose
+ * inner layers come from another file (a live partial view), the click hits that layer: the marks inside belong to
+ * the other file, and their qids may be unknown here or equal to qids of this product. Otherwise the nearest mark
+ * of this product.
+ */
+export function hitOfMarks(index: Map<string, PressNode>, marks: string[]): PressNode | undefined {
+  const nodes = marks.map((m) => nodeOfMark(index, m));
+  for (let i = nodes.length - 1; i >= 0; i--) if (nodes[i]?.layersFrom !== undefined) return nodes[i];
+  return nodes.find((n) => n !== undefined);
+}
+
 const ancestors = (n: PressNode): PressNode[] => { const a: PressNode[] = []; for (let p: PressNode | undefined = n; p; p = p.parent) a.push(p); return a; };
 
 /** True when the node or one of its ancestors is in the set. */

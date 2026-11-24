@@ -13,6 +13,8 @@ export interface PressNode {
   translate: [number, number];
   /** an include string ("json:...") in place of a layer: not editable here */
   include?: string;
+  /** `layers` given as a reference ("ref:refs.x.layers", "json:..."): the inner layers come from another file */
+  layersFrom?: string;
   children: PressNode[];
   parent?: PressNode;
 }
@@ -35,6 +37,7 @@ function node(v: JsonValue, path: JsonPath, parent: PressNode | undefined, isVie
     path,
     group: !isView && v.tag === "g" && Array.isArray(v.layers),
     translate: parseTranslate(str(attrs?.transform)),
+    ...(typeof v.layers === "string" ? { layersFrom: v.layers } : {}),
     children: [],
     ...(parent ? { parent } : {}),
   };

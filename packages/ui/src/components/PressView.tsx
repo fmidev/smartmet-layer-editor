@@ -7,7 +7,7 @@ import { getText } from "../api";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
-import { nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
+import { hitOfMarks, nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
 import { ExposeContext, panelSettings, pressBlockSettings, PressProperties } from "./PressProperties";
 import { PressTemplate } from "./PressTemplate";
 import { PressPalette } from "./PressPalette";
@@ -197,9 +197,9 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   };
 
   const hitNode = (target: EventTarget | null): PressNode | undefined => {
-    const el = target instanceof Element ? target.closest(MARK) : null;
-    const mark = el?.getAttribute("data-qid");
-    return mark ? nodeOfMark(index, mark) : undefined;
+    const marks: string[] = [];
+    for (let el = target instanceof Element ? target.closest(MARK) : null; el; el = el.parentElement?.closest(MARK) ?? null) marks.push(el.getAttribute("data-qid")!);
+    return hitOfMarks(index, marks);
   };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -480,7 +480,7 @@ function PressLayers({ nodes, selected, hidden, locked, isolation, onPick, onHid
             <button className="link" disabled={n.qid === undefined || n.kind === "view"} onClick={(e) => onPick(n, e.shiftKey)}>
               {n.qid ?? (n.include ?? "(no qid)")}
             </button>
-            <span className="note"> {n.kind}{n.group ? " group" : ""}</span>
+            <span className="note" title={n.layersFrom ? `Its layers come from ${n.layersFrom}; they are edited there` : undefined}> {n.kind}{n.group ? " group" : ""}{n.layersFrom ? `, layers from ${n.layersFrom.replace(/^(ref|json):/, "")}` : ""}</span>
           </span>
           {n.children.length > 0 && <PressLayers nodes={n.children} selected={selected} hidden={hidden} locked={locked} isolation={isolation} onPick={onPick} onHide={onHide} onLock={onLock} />}
         </li>

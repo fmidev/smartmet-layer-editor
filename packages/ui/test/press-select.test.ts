@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pressTree, type JsonValue } from "@smartmet-layer-editor/core";
-import { nodeOfMark, pickTarget, qidIndex, sanitizeSvg } from "../src/press/select";
+import { hitOfMarks, nodeOfMark, pickTarget, qidIndex, sanitizeSvg } from "../src/press/select";
 
 const product = {
   views: [{ qid: "page", layers: [
@@ -50,5 +50,26 @@ describe("sanitizeSvg", () => {
   it("refuses what is not SVG", () => {
     expect(typeof sanitizeSvg("<html/>")).toBe("string");
     expect(typeof sanitizeSvg("not xml")).toBe("string");
+  });
+});
+
+describe("clicks inside a live partial view", () => {
+  const live = pressTree({ views: [{ qid: "page", layers: [
+    { qid: "txt", layer_type: "textblock" },
+    { qid: "map", tag: "g", layer_type: "tag", attributes: { transform: "translate(5,6) scale(0.3)" }, layers: "ref:refs.m.layers" },
+  ] }] } as unknown as JsonValue);
+  const lx = qidIndex(live);
+  it("the model knows where the inner layers come from", () => {
+    expect(lx.get("map")!.layersFrom).toBe("ref:refs.m.layers");
+    expect(lx.get("map")!.group).toBe(false);
+  });
+  it("a mark of the other file, unknown or equal to a qid here, hits the partial layer", () => {
+    expect(hitOfMarks(lx, ["isobands", "map", "page"])?.qid).toBe("map");
+    expect(hitOfMarks(lx, ["txt", "map", "page"])?.qid).toBe("map");
+  });
+  it("elsewhere the nearest known mark", () => {
+    expect(hitOfMarks(lx, ["txt", "page"])?.qid).toBe("txt");
+    expect(hitOfMarks(lx, ["unknown", "txt", "page"])?.qid).toBe("txt");
+    expect(hitOfMarks(lx, [])).toBeUndefined();
   });
 });
