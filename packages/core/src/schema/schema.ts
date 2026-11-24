@@ -179,6 +179,13 @@ const RANGES: Record<string, { min?: number; max?: number; error: boolean; doc: 
   "Isofilter bezier.maxdepth": { min: 1, max: 20, error: false, doc: "between 1 and 20" },
   "isoband.subdivide": { min: 0, max: 10, error: false, doc: "0 or 2..10" },
   "isoline.subdivide": { min: 0, max: 10, error: false, doc: "0 or 2..10" },
+  // press locations: a converted qdpress missing value (32700) is not a coordinate
+  "Press table locations.latitude": { min: -90, max: 90, error: false, doc: "between -90 and 90 degrees" },
+  "Press table locations.longitude": { min: -180, max: 180, error: false, doc: "between -180 and 180 degrees" },
+  "Press pointgrid locations.latitude": { min: -90, max: 90, error: false, doc: "between -90 and 90 degrees" },
+  "Press pointgrid locations.longitude": { min: -180, max: 180, error: false, doc: "between -180 and 180 degrees" },
+  "Press pointgrid place.latitude": { min: -90, max: 90, error: false, doc: "between -90 and 90 degrees" },
+  "Press pointgrid place.longitude": { min: -180, max: 180, error: false, doc: "between -180 and 180 degrees" },
 };
 
 /**

@@ -32,6 +32,9 @@ describe("press schema", () => {
     expect(codes({ layer_type: "table", locations: [], times: { days: [0] }, geometry: { row_height: 1, column_width: 1 },
       cells: [{ parameter: "T", classes: [{ lolimit: 0, colour: "x" }] }] })).toEqual([["schema-unknown-setting", "cells.0.classes.0.colour"]]);
     expect(codes({ layer_type: "image", symbol: "a", condition: { weekdays: [1], when: 1 } })).toEqual([["schema-unknown-setting", "condition.when"]]);
+    // a qdpress missing value (32700) is not a coordinate
+    expect(codes({ layer_type: "table", locations: [{ name: "A", latitude: 32700, longitude: 21.4 }] })).toEqual([["schema-value", "locations.0.latitude"]]);
+    expect(codes({ layer_type: "pointgrid", locations: [{ name: "A", latitude: 60, longitude: 32700, place: { x: 0, y: 0 } }] })).toEqual([["schema-value", "locations.0.longitude"]]);
   });
 });
 

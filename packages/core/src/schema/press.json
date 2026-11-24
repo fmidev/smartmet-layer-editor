@@ -932,6 +932,12 @@
           "name": "not",
           "type": "bool"
         },
+        "on": {
+          "default": "\"product\"",
+          "doc": "`product`, `run`, else throws. The day `weekdays` and `dates` refer to: `product` the product day (including `dayshift`), `run` the day of the run time in `press.tz` without `dayshift`. qdpress evaluates its weekday and date directives on the run day (`-s` shifts only the data days), so converted products use `run`. `switch` and `data` always use the product day.",
+          "name": "on",
+          "type": "string"
+        },
         "switch": {
           "default": "none",
           "doc": "Any non-empty name, else throws. Holds when the customer switch is on for the product day (see `settings` below).",
@@ -1348,7 +1354,7 @@
         },
         "parameter": {
           "default": "required",
-          "doc": "Querydata parameter name (e.g. `Temperature`, `WeatherSymbol3`); malformed names throw at init; a parameter that is not in the data throws at render (`parameter not available in the data`).",
+          "doc": "Querydata parameter name (e.g. `Temperature`, `WeatherSymbol3`); malformed names throw at init; a parameter that is not in the data throws at render (`parameter not available in the data`), except `SolarElevation`, see below.",
           "name": "parameter",
           "type": "string"
         },
@@ -1599,6 +1605,12 @@
     "Press table rotate": {
       "name": "Press table rotate",
       "settings": {
+        "north": {
+          "default": "\"grid\"",
+          "doc": "`\"grid\"`: the direction is drawn as is (relative to the page up). `\"true\"`: the direction is from true north; the grid north convergence of the layer projection at the location (its `place` longitude/latitude, else the data point) is added, computed as in the `arrow` layer (`Fmi::OGR::gridNorth`). Pointgrid only: a table throws (`rotate 'north' 'true' needs a map (pointgrid)`). Other values throw.",
+          "name": "north",
+          "type": "string"
+        },
         "offset": {
           "default": "0",
           "doc": "Degrees added to the direction.",
