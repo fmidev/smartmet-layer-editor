@@ -82,9 +82,9 @@
         },
         "location": {
           "default": "required",
-          "doc": "The location of all series, a table location (4.2): `name`, `display`, `longitude`, `latitude`, `tz`. The time zone is looked up by coordinates when a series uses `localtime: \"station\"` and `tz` is not given.",
+          "doc": "The location of all series, a table location (4.2): `name`, `display`, `longitude`, `latitude`, `tz`, and the chart-only `fmisid`. The time zone is looked up by coordinates when a series uses `localtime: \"station\"` and `tz` is not given. `fmisid` (positive int, else throws; the other layers throw on it as an unknown key) is the observation station of the observation series; it is required when any series has an observation producer, else throws `Chart layer: an observation series needs location.fmisid`. Querydata series read at `longitude` and `latitude`, so the station and the data point may differ.",
           "name": "location",
-          "type": "Press table locations"
+          "type": "Press chart location"
         },
         "margins": {
           "default": "{}",
@@ -689,6 +689,58 @@
         }
       }
     },
+    "Press chart location": {
+      "name": "Press chart location",
+      "settings": {
+        "display": {
+          "default": "none",
+          "doc": "`{ \"<language>\": \"<text>\" }`, values must be strings. The language is the layer language. Used by the headers and by `name` cells.",
+          "name": "display",
+          "type": "object"
+        },
+        "dx": {
+          "default": "0",
+          "doc": "Not a number throws. Added to the x of the whole row of the location (its column with `transpose`): cells, the location header and the stripe of the row. Keeps an irregular station block (qdpress station lists with their own positions) one table. Not allowed in `pointgrid`, `extreme` or `chart` locations (unknown key throws).",
+          "name": "dx",
+          "type": "number"
+        },
+        "dy": {
+          "default": "0",
+          "doc": "As `dx` for y.",
+          "name": "dy",
+          "type": "number"
+        },
+        "fmisid": {
+          "doc": "The station of the observation series of the chart (chart only): their values come from the observation engine for this station, while forecasts and climatology are read at the longitude and latitude.",
+          "name": "fmisid",
+          "type": "int"
+        },
+        "latitude": {
+          "default": "required",
+          "doc": "",
+          "name": "latitude",
+          "type": "number"
+        },
+        "longitude": {
+          "default": "required",
+          "doc": "Throws `... needs coordinates` if missing.",
+          "name": "longitude",
+          "type": "number"
+        },
+        "name": {
+          "default": "\"\"",
+          "doc": "The row/column header text when there is no display name for the language.",
+          "name": "name",
+          "type": "string"
+        },
+        "tz": {
+          "default": "none",
+          "doc": "Time zone name. For `localtime: \"station\"` a missing `tz` is looked up from the coordinates at init.",
+          "name": "tz",
+          "type": "string"
+        }
+      }
+    },
     "Press chart margins": {
       "name": "Press chart margins",
       "settings": {
@@ -723,7 +775,7 @@
       "settings": {
         "from": {
           "default": "\"month_start\"",
-          "doc": "`\"month_start\"` (the first day of the month of the product day) or `{\"day\": N}` (N days from the product day, an int within ±366), else throws.",
+          "doc": "`\"month_start\"` (the first day of the month of the product day) or `{\"day\": N, \"months\": M}`: the product day shifted by M whole calendar months (an int within ±12, default 0; the day of the month is clamped to the last day of the target month, 31.3. one month back is 28.2.) and then by N days (an int within ±366, default 0), else throws. `{\"months\": -1}` is the same date one month ago, 24.10. for the product day 24.11.",
           "name": "from",
           "type": "string or object"
         },
@@ -735,7 +787,7 @@
         },
         "to": {
           "default": "{\"day\": 0}",
-          "doc": "`{\"day\": N}`, the last day of the period; a string throws. A `from.day` greater than `to.day` throws, a period of more than 366 days throws at render.",
+          "doc": "`{\"day\": N, \"months\": M}` as above, the last day of the period; a string throws. A `from.day` greater than `to.day` with equal `months` throws; a period of more than 367 days throws at render.",
           "name": "to",
           "type": "object"
         }
@@ -746,7 +798,7 @@
       "settings": {
         "aggregate": {
           "default": "none",
-          "doc": "Time aggregation over a window of each day, the table cell `aggregate` block (9.2), e.g. `{\"function\": \"max\", \"hours\": [8, 19]}`. Climatology: `years` reads the same day of the given year. Its `function` also combines the daily values of a month slot, and its `allow_missing` lets a slot skip missing days (see above). Required with `period.step: \"month\"`.",
+          "doc": "Time aggregation over a window of each day, the table cell `aggregate` block (9.2), e.g. `{\"function\": \"max\", \"hours\": [8, 19]}`. Climatology: `years` reads the same day of the given year. Its `function` also combines the daily values of a month slot, and its `allow_missing` lets a slot skip missing days (see above). Required with `period.step: \"month\"`. An observation series accepts only `function` and `allow_missing` (the values are already daily or monthly, `hours` is not needed), any other key throws; e.g. `{\"function\": \"sum\", \"allow_missing\": true}` for `rrmon` month slots.",
           "name": "aggregate",
           "type": "Press aggregate"
         },
@@ -764,13 +816,13 @@
         },
         "hour": {
           "default": "12",
-          "doc": "The hour of each day, 0-23, else throws. Without `aggregate` the value at this hour; with it the window is resolved on the local day of this hour (and from it with `relative`).",
+          "doc": "The hour of each day, 0-23, else throws. Without `aggregate` the value at this hour; with it the window is resolved on the local day of this hour (and from it with `relative`). Ignored by observation series.",
           "name": "hour",
           "type": "int"
         },
         "localtime": {
           "default": "by the page `compat`",
-          "doc": "The local time mode of `hour` and of the aggregate window (9.1): `utc`, `product`, `station` or `legacy`, else throws.",
+          "doc": "The local time mode of `hour` and of the aggregate window (9.1): `utc`, `product`, `station` or `legacy`, else throws. Ignored by observation series (the UTC date of the time stamp is used).",
           "name": "localtime",
           "type": "string"
         },
@@ -788,13 +840,13 @@
         },
         "parameter": {
           "default": "required",
-          "doc": "The parameter, e.g. `Temperature`, `NormalMaxTemperatureF50`. Not available in the data throws at render.",
+          "doc": "The parameter, e.g. `Temperature`, `NormalMaxTemperatureF50`; for an observation series the observation engine parameter name, e.g. `MaximumTemperature`, `rrday`, `rrmon`. Not available in the data throws at render.",
           "name": "parameter",
           "type": "string"
         },
         "producer": {
           "default": "layer producer",
-          "doc": "The querydata of the series, else the layer `producer`, else the plugin default model. An observation producer throws.",
+          "doc": "The querydata of the series, else the layer `producer`, else the plugin default model. An observation station type makes it an observation series (needs `location.fmisid`).",
           "name": "producer",
           "type": "string"
         },
@@ -829,8 +881,14 @@
         },
         "format": {
           "default": "none",
-          "doc": "Time format (9.4) of the product day in the layer language, e.g. `\"%~B %Y\"` = `Elokuu 2008`.",
+          "doc": "Time format (9.4) of the last day of the period (the product day when the period ends on it) in the layer language, e.g. `\"%~B %Y\"` = `Elokuu 2008`.",
           "name": "format",
+          "type": "string"
+        },
+        "range_format": {
+          "default": "none",
+          "doc": "Needs `format`, else throws. When the first and the last day of the period format differently with `range_format`, the title is `range_format` of the first day, the literal ` - `, then `format` of the last day: `\"range_format\": \"%~B\"` with `\"format\": \"%~B %Y\"` gives `Lokakuu - Marraskuu 2026` for 24.10.-23.11. and `Marraskuu 2026` for 1.11.-23.11.; `\"%Y\"` and `\"%Y\"` give `2025 - 2026` for a period over a year change.",
+          "name": "range_format",
           "type": "string"
         },
         "text": {
@@ -896,6 +954,12 @@
           "doc": "Number format of the tick labels (9.3) with the page defaults (`zero_sign`, `decimal_separator`). Without an explicit `precision` the decimals of the tick step are used (step 5: 0 decimals, 0.5: 1, 0.25: 2), so labels never repeat.",
           "name": "format",
           "type": "object"
+        },
+        "label_every": {
+          "default": "1",
+          "doc": "A label on every N-th tick starting from the lowest, so `2` labels the ticks -10, 0, 10 of -10, -5, 0, 5, 10 (as the matplotlib graphs). The grid lines are drawn at every tick. Less than 1 throws.",
+          "name": "label_every",
+          "type": "int"
         },
         "max_ticks": {
           "default": "6",

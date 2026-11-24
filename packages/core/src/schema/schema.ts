@@ -182,6 +182,8 @@ const RANGES: Record<string, { min?: number; max?: number; error: boolean; doc: 
   // press locations: a converted qdpress missing value (32700) is not a coordinate
   "Press table locations.latitude": { min: -90, max: 90, error: false, doc: "between -90 and 90 degrees" },
   "Press table locations.longitude": { min: -180, max: 180, error: false, doc: "between -180 and 180 degrees" },
+  "Press chart location.latitude": { min: -90, max: 90, error: false, doc: "between -90 and 90 degrees" },
+  "Press chart location.longitude": { min: -180, max: 180, error: false, doc: "between -180 and 180 degrees" },
   "Press pointgrid locations.latitude": { min: -90, max: 90, error: false, doc: "between -90 and 90 degrees" },
   "Press pointgrid locations.longitude": { min: -180, max: 180, error: false, doc: "between -180 and 180 degrees" },
   "Press pointgrid place.latitude": { min: -90, max: 90, error: false, doc: "between -90 and 90 degrees" },

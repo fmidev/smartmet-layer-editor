@@ -42,13 +42,20 @@ const LINKS: Record<string, Record<string, string>> = {
   "type:Press condition": { data: "Press condition data" },
   "layer:centres": { at: "Press pointgrid at" },
   "type:Press centres value": { format: "Press number format" },
-  "layer:chart": { location: "Press table locations" },
+  "layer:chart": { location: "Press chart location" },
   "type:Press chart series": { aggregate: "Press aggregate" },
   "type:Press condition data": { at: "Press pointgrid at", locations: "[Press table locations]" },
   "type:Press": { page: "Press page" },
   "layer:tag": { tags: "[Press tags entry]" },
   common: { press: "Press", condition: "Press condition" },
 };
+
+/** Structures the reference describes as another one plus keys of their own (in prose). */
+const DERIVED: { name: string; from: string; add: SettingDoc[] }[] = [
+  { name: "Press chart location", from: "Press table locations", add: [
+    { name: "fmisid", type: "int", doc: "The station of the observation series of the chart (chart only): their values come from the observation engine for this station, while forecasts and climatology are read at the longitude and latitude." },
+  ] },
+];
 
 /** Filled while parsing: the structures the ### headings of a layer section name. */
 const HEADING_LINKS: Record<string, Record<string, string>> = {};
@@ -140,6 +147,10 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
   for (const p of PROSE) {
     const s = settingsOf(p.owner), had = s[p.doc.name];
     s[p.doc.name] = had ? { ...p.doc, type: `${p.doc.type} or ${had.type ?? "string"}`, doc: `${p.doc.doc} ${p.also ?? "Also:"} ${had.doc}` } : p.doc;
+  }
+  for (const d of DERIVED) {
+    const s = settingsOf(`type:${d.from}`), into = settingsOf(`type:${d.name}`);
+    Object.assign(into, s, Object.fromEntries(d.add.map((a) => [a.name, a])));
   }
   for (const [owner, links] of Object.entries(HEADING_LINKS)) {
     const s = settingsOf(owner);

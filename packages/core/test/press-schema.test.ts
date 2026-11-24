@@ -35,6 +35,9 @@ describe("press schema", () => {
     // a qdpress missing value (32700) is not a coordinate
     expect(codes({ layer_type: "table", locations: [{ name: "A", latitude: 32700, longitude: 21.4 }] })).toEqual([["schema-value", "locations.0.latitude"]]);
     expect(codes({ layer_type: "pointgrid", locations: [{ name: "A", latitude: 60, longitude: 32700, place: { x: 0, y: 0 } }] })).toEqual([["schema-value", "locations.0.longitude"]]);
+    // a chart location is a table location plus the observation station; fmisid is chart only
+    expect(codes({ layer_type: "chart", location: { name: "A", latitude: 62.4, longitude: 32700, fmisid: 101339 } })).toEqual([["schema-value", "location.longitude"]]);
+    expect(codes({ layer_type: "table", locations: [{ name: "A", latitude: 60, longitude: 25, fmisid: 1 }] })).toEqual([["schema-unknown-setting", "locations.0.fmisid"]]);
   });
 });
 
