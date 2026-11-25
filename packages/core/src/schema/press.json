@@ -201,7 +201,7 @@
         },
         "names": {
           "default": "{}",
-          "doc": "Display names of data station names: `{\"<station name in data>\": {\"fi\": \"...\", \"sv\": \"...\"}}`. The layer language, then the plugin's default language, else the data name. Not an object throws.",
+          "doc": "Display names of data station names: `{\"<station name in data>\": {\"fi\": \"...\", \"sv\": \"...\"}}`. The layer language (with the tag fallback of 9.4), then the plugin's default language, else the data name. Not an object throws.",
           "name": "names",
           "type": "object"
         },
@@ -412,7 +412,7 @@
         },
         "text": {
           "default": "none",
-          "doc": "Inline text. A string, or `{ \"fi\": \"...\", \"sv\": \"...\", \"default\": \"...\" }` per language (string values; an `attributes` key is also accepted and ignored here). Language choice, in order: the layer language, the plugin's default language, then `default`; if none exists the render throws.",
+          "doc": "Inline text. A string, or `{ \"fi\": \"...\", \"sv\": \"...\", \"default\": \"...\" }` per language (string values; an `attributes` key is also accepted and ignored here). Language choice, in order: the layer language (with the tag fallback of 9.4: `sv-FI` finds `sv`), the plugin's default language, then `default`; if none exists the render throws.",
           "name": "text",
           "type": "string or object"
         },
@@ -447,7 +447,7 @@
         },
         "format": {
           "default": "\"%A %-d.%-m.\"",
-          "doc": "Time format (9.4). Checked at render.",
+          "doc": "Time format (9.4). Checked at init.",
           "name": "format",
           "type": "string"
         },
@@ -529,6 +529,18 @@
           "doc": "Path relative to the customer directory, same path rules; must be a CMYK profile — ICC profile for the colours not in the palette.",
           "name": "icc_profile",
           "type": "string"
+        },
+        "names": {
+          "default": "none",
+          "doc": "An object `{ \"<language tag>\": { ... } }`, or a path relative to the customer directory (same path rules as `palette`, checked for every output type) of a JSON file holding that object. Per language tag the optional keys `weekdays`, `weekdays_abbr` (7 strings, Monday first), `months`, `months_abbr`, `months_in_date` (12 strings); an unknown key, a non-array, a wrong length or a non-string throws, as does an invalid language tag, an empty path or any other type. — House-style names that replace the built-in or ICU names of the time tokens `%A`, `%a`, `%B`, `%b` and `%#B` (9.4) for that language, one list at a time (a list that is not given keeps the built-in or ICU names). The tag is looked up with the fallback of 9.4 (`sv-FI` finds `sv`). Not used by `%{...}`. A file is read once per request and its path, modification time and size are part of the product hash (a missing file throws). Nothing ships with it: converted products have no `names`.",
+          "name": "names",
+          "type": "object or string"
+        },
+        "number_locale": {
+          "default": "false",
+          "doc": "`true` or `false`, else throws — Default of the number format `locale` (9.3): numbers of all cells use the decimal separator, minus sign and digits of the layer language.",
+          "name": "number_locale",
+          "type": "bool"
         },
         "page": {
           "default": "none",
@@ -694,7 +706,7 @@
       "settings": {
         "display": {
           "default": "none",
-          "doc": "`{ \"<language>\": \"<text>\" }`, values must be strings. The language is the layer language. Used by the headers and by `name` cells.",
+          "doc": "`{ \"<language>\": \"<text>\" }`, values must be strings. The language is the layer language, looked up with the tag fallback of 9.4 (`sv-FI` finds `sv`). Used by the headers and by `name` cells.",
           "name": "display",
           "type": "object"
         },
@@ -934,7 +946,7 @@
         },
         "text": {
           "default": "none",
-          "doc": "The title, or per language `{\"fi\": \"...\", \"sv\": \"...\"}`: the layer language, then the plugin's default language, else empty. Exactly one of `text` and `format` is required, else throws.",
+          "doc": "The title, or per language `{\"fi\": \"...\", \"sv\": \"...\"}`: the layer language (with the tag fallback of 9.4), then the plugin's default language, else empty. Exactly one of `text` and `format` is required, else throws.",
           "name": "text",
           "type": "string or object"
         }
@@ -1152,6 +1164,12 @@
           "doc": "Replaces the decimal point.",
           "name": "decimal_separator",
           "type": "string"
+        },
+        "locale": {
+          "default": "page `number_locale` (`false`)",
+          "doc": "`true` or `false`, else throws. `true`: the decimal separator, the minus sign and the digits come from the ICU number symbols of the layer language (the `-u-nu-` extension of the tag picks the digits: `ar-u-nu-arab` prints `١٢٫٥`); the explicit `decimal_separator` and `minus` of this format still win over them (the page `decimal_separator` does not). `zero_sign`, `precision`, `whole_from`, `plus`, `prefix` and `suffix` work as without it; `plus` still prints an ASCII `+`. The `negative` class condition tests the sign of the value as before (it does not depend on the localised minus text). Without a language (init time checks) it is not applied. A language ICU has no data for throws. Applies also to numbers without a `format` object when `press.number_locale` is true.",
+          "name": "locale",
+          "type": "bool"
         },
         "minus": {
           "default": "\"-\"",
@@ -1429,13 +1447,13 @@
           "type": "number"
         },
         "format": {
-          "doc": "Number format of a number cell, see 9.3 (default: the page defaults, precision 0). Not accepted by a symbol cell. In a time cell: Time format tokens (9.4); an invalid format throws at render.",
+          "doc": "Number format of a number cell, see 9.3 (default: the page defaults, precision 0). Not accepted by a symbol cell. In a time cell: Time format tokens (9.4); an invalid format (unknown token, bad flag, bad `%{...}`) throws at init.",
           "name": "format",
           "type": "Press number format or string"
         },
         "language": {
           "default": "the layer language",
-          "doc": "`\"fi\"`, `\"sv\"` or `\"en\"` (9.4), else throws at render.",
+          "doc": "A BCP 47 language tag (9.4); a tag that does not parse or a language ICU has no data for throws at init.",
           "name": "language",
           "type": "string"
         },
@@ -1654,7 +1672,7 @@
       "settings": {
         "display": {
           "default": "none",
-          "doc": "`{ \"<language>\": \"<text>\" }`, values must be strings. The language is the layer language. Used by the headers and by `name` cells.",
+          "doc": "`{ \"<language>\": \"<text>\" }`, values must be strings. The language is the layer language, looked up with the tag fallback of 9.4 (`sv-FI` finds `sv`). Used by the headers and by `name` cells.",
           "name": "display",
           "type": "object"
         },
@@ -1793,7 +1811,7 @@
         },
         "text": {
           "default": "required",
-          "doc": "The output text. A string is used in every language; an object maps languages to texts, resolved as in other Dali texts: the layer `language`, then the plugin default language, then `default`; if none exists rendering throws. Anything else throws at init. The text is XML-escaped.",
+          "doc": "The output text. A string is used in every language; an object maps languages to texts, resolved as in other Dali texts, with the tag fallback of 9.4: the layer `language` (`sv-FI` finds `sv`), then the plugin default language, then `default`; if none exists rendering throws. Anything else throws at init. The text is XML-escaped.",
           "name": "text",
           "type": "string or object"
         },
@@ -1845,7 +1863,7 @@
         },
         "cdata": {
           "default": "none",
-          "doc": "Element content as for `cdata` of a tag layer (string or per language object, language chosen as for `textblock.text`: layer language, plugin default language, `default`), XML-escaped. Without it the element is self-closing.",
+          "doc": "Element content as for `cdata` of a tag layer (string or per language object, language chosen as for `textblock.text`: layer language, plugin default language, `default`; Dali's tag layer itself does not use the tag fallback of 9.4, so an `sv-FI` layer needs an `sv-FI` key here), XML-escaped. Without it the element is self-closing.",
           "name": "cdata",
           "type": "string or object"
         },
