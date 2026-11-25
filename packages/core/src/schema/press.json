@@ -217,6 +217,12 @@
           "name": "parts",
           "type": "boolean"
         },
+        "place": {
+          "default": "{}",
+          "doc": "How `{place}` is written (qdpress `#ExtremePlace` `MaxLength`, `Capitalize`, `FillWithUnderScore`), see `place`. Unknown keys throw.",
+          "name": "place",
+          "type": "Press extreme place"
+        },
         "text": {
           "default": "\"{value} {place}\"",
           "doc": "The text template. Placeholders: `{value}`, `{place}`, `{time}` and the companion names. An unknown placeholder, an empty one or an unterminated `{` throws at init. Other text is copied.",
@@ -433,6 +439,12 @@
           "doc": "Must be > 0 when given. Distance between baselines.",
           "name": "line_height",
           "type": "number"
+        },
+        "prefix": {
+          "default": "none",
+          "doc": "Text put in front of the `text` or the `source` text before it is laid out (qdpress `AddInFront`: `Bottenviken: ` before the sea area forecast). Written as `text`: a string, or an object per language with the same language rules (a missing language throws at render). Nothing is added to an empty or unreadable source text. Include the space yourself.",
+          "name": "prefix",
+          "type": "string or object"
         },
         "shape": {
           "default": "none",
@@ -1128,9 +1140,15 @@
         },
         "hour": {
           "default": "required",
-          "doc": "0-23 else throws. Wall clock hour in `press.tz` on that day; a nonexistent local hour (spring forward) moves one hour forward, as in `table`.",
+          "doc": "0-23 else throws. Wall clock hour in `hour_tz` (default `press.tz`) on that day; a nonexistent local hour (spring forward) moves one hour forward, as in `table`.",
           "name": "hour",
           "type": "int"
+        },
+        "hour_tz": {
+          "default": "press.tz",
+          "doc": "A time zone name (unknown or empty throws): the zone of `hour`, as in `timetext`. `\"UTC\"` gives a fixed UTC hour that does not move with daylight saving time (the converter uses it: a segment qdpress places at 12 UTC is found at 12 UTC in summer and winter). The day offset is counted from the product day in that zone as the date of the hour.",
+          "name": "hour_tz",
+          "type": "string"
         },
         "location": {
           "default": "none (any location)",
@@ -1171,6 +1189,35 @@
           "default": "required",
           "doc": "Parameter read at the extreme's place and time, e.g. `Year`. Not available in the data throws.",
           "name": "parameter",
+          "type": "string"
+        }
+      }
+    },
+    "Press extreme place": {
+      "name": "Press extreme place",
+      "settings": {
+        "capitalize": {
+          "default": "false",
+          "doc": "`true`: qdpress `Capitalize`: the text is lower cased, then the first letter and the letter after every space is upper cased (`KEMI-TORNIO ÄÄNEKOSKI` gives `Kemi-tornio Äänekoski`).",
+          "name": "capitalize",
+          "type": "bool"
+        },
+        "fill": {
+          "default": "none",
+          "doc": "One character, else throws; needs `max_length`, else throws. The place is padded on the right to `max_length` characters with it (qdpress `FillWithUnderScore` pads with `_`).",
+          "name": "fill",
+          "type": "string"
+        },
+        "max_length": {
+          "default": "none",
+          "doc": "At least 1, else throws. The longest text in characters (a UTF-8 `ä` counts one). A longer place is cut as qdpress `CutOffString`: at the last comma or space, the text before it without trailing commas and spaces, repeated until it fits; a text without any separator is cut to `max_length` characters plus a `.` (one character over the maximum).",
+          "name": "max_length",
+          "type": "int"
+        },
+        "none": {
+          "default": "\"\"",
+          "doc": "The text of an extreme without a place (a `PrecipitationAmount` extreme that is not positive), before the cutting and padding: qdpress uses `-`, so `{\"max_length\": 5, \"fill\": \"_\", \"none\": \"-\"}` gives `-____`.",
+          "name": "none",
           "type": "string"
         }
       }
