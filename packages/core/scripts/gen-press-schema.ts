@@ -47,6 +47,8 @@ const LINKS: Record<string, Record<string, string>> = {
   "type:Press condition data": { at: "Press pointgrid at", locations: "[Press table locations]" },
   "type:Press": { page: "Press page" },
   "layer:tag": { tags: "[Press tags entry]" },
+  "layer:weathermap": { contours: "[Press weathermap contours]", towns: "[Press pointgrid locations]", items: "[Press table cells]", at: "Press pointgrid at", times: "[Press pointgrid at]" },
+  "layer:group": { condition: "Press condition" },
   common: { press: "Press", condition: "Press condition" },
 };
 
@@ -66,8 +68,27 @@ const PROSE: { owner: string; doc: SettingDoc; also?: string }[] = [
   { owner: "common", doc: { name: "condition", type: "object", doc: "Press condition: the layer or view is generated only when it holds (press-layers.md §9.6)." } },
 ];
 
+/** The keys every block and superblock shares (press-layers.md 8.4), added to each of them after parsing. */
+const BLOCK_COMMON = "type:Press block common";
+const BLOCKS = ["weathermap", "superblock"];
+
+/** The tables of section 8 (groups, blocks, superblocks and their customer files), by their ### heading. */
+function section8(h3: string, nth: number): { owner: string } | undefined {
+  if (/`group` layer/.test(h3)) return { owner: "layer:group" };
+  if (/Blocks and superblocks: common/.test(h3)) return { owner: BLOCK_COMMON };
+  // 8.5: the block's keys, then one contours[] entry; 8.6: the instance, then the definition file
+  if (/`weathermap`/.test(h3)) return nth === 0 ? { owner: "layer:weathermap" } : nth === 1 ? { owner: "type:Press weathermap contours" } : undefined;
+  if (/`superblock`/.test(h3)) return nth === 0 ? { owner: "layer:superblock" } : nth === 1 ? { owner: "type:Press superblock definition" } : undefined;
+  if (/Area presets/.test(h3)) return { owner: "type:Press area preset" };
+  if (/Symbol-set mappings/.test(h3)) return { owner: "type:Press symbol mapping" };
+  return undefined;
+}
+
 /** The struct or layer a table belongs to, from its headings and the paragraph before it. */
-function target(h2: string, h3: string | undefined, h4: string | undefined, prev: string): { owner: string; prefix?: string } | undefined {
+function target(h2: string, h3: string | undefined, h4: string | undefined, prev: string, nth = 0): { owner: string; prefix?: string } | undefined {
+  if (/^## 8\. `tag` layer/.test(h2) && h3 && !/`tags`|`tag: "g"`/.test(h3)) return section8(h3, nth);
+  // the masks of a pointgrid cell are keys of the cell
+  if (/Layer `pointgrid`/.test(h2) && h3 && /Masks of a cell/.test(h3)) return { owner: "type:Press table cells" };
   if (/The `press` block/.test(h2)) return h3 && /`press\.page`/.test(h3) ? { owner: "type:Press page" } : h3 ? undefined : { owner: "type:Press" };
   const layer = /Layer `(\w+)`/.exec(h2)?.[1];
   if (layer) {
@@ -108,13 +129,13 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
     return (out.types[name] ??= { name, settings: {} }).settings;
   };
   const lines = markdown.split(/\r?\n/);
-  let h2 = "", h3: string | undefined, h4: string | undefined, prev = "", inCode = false;
+  let h2 = "", h3: string | undefined, h4: string | undefined, prev = "", inCode = false, keyTables = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (line.startsWith("```")) { inCode = !inCode; continue; }
     if (inCode) continue;
     if (line.startsWith("## ")) { h2 = line; h3 = undefined; h4 = undefined; prev = ""; continue; }
-    if (line.startsWith("### ")) { h3 = line; h4 = undefined; prev = ""; continue; }
+    if (line.startsWith("### ")) { h3 = line; h4 = undefined; prev = ""; keyTables = 0; continue; }
     if (line.startsWith("#### ")) { h4 = line; prev = ""; continue; }
     if (!line.startsWith("|")) { if (line.trim() !== "") prev = line.trim(); continue; }
     // A table: header, separator, rows.
@@ -124,7 +145,7 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
     for (; j < lines.length && lines[j]!.startsWith("|"); j++) rows.push(cells(lines[j]!));
     i = j - 1;
     if (header[0] !== "Key") continue;
-    const t = target(h2, h3, h4, prev);
+    const t = target(h2, h3, h4, prev, keyTables++);
     // A #### subsection describes one structure: its first table. Later tables belong to the ### section again.
     h4 = undefined;
     if (!t) continue;
@@ -164,6 +185,12 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
       if (s[name]) s[name] = { ...s[name]!, type: /^object or /.test(s[name]!.type ?? "") ? s[name]!.type!.replace(/^object/, type) : type };
   }
   // A row `a.b` is the key b of the object a: of the structure a holds, else of a new one named after a.
+  // The common block keys (8.4) are keys of each block that does not describe them itself.
+  const common = out.types[BLOCK_COMMON.slice(5)];
+  if (common) {
+    for (const b of BLOCKS) { const own = settingsOf(`layer:${b}`); for (const [k, d] of Object.entries(common.settings)) if (k !== "layers") own[k] ??= { ...d }; }
+    delete out.types[BLOCK_COMMON.slice(5)];
+  }
   const owners: [string, Record<string, { settings: Settings }>][] = [["layer", out.layers], ["type", out.types]];
   for (const [kind, map] of owners)
     for (const [name, entry] of Object.entries(map)) {

@@ -90,9 +90,7 @@ describe("add layer", () => {
   it("every fresh layer has only documented settings and its required ones", () => {
     for (const k of NEW_LAYER_KINDS) {
       const v = newLayer(k, "q", 0, 0, "press/legend");
-      const issues = checkLayerSettings(fromJson(v, { file: "/p.json", path: [] }) as RObject)
-        // the x/y of a group layer: in the press blocks design (2026-11-26), not yet in press-layers.md
-        .filter((i) => !(k === "group" && /^'[xy]' is not a documented setting of a group layer/.test(i.message))).filter((i) => i.severity === "error" || /unknown/.test(i.code));
+      const issues = checkLayerSettings(fromJson(v, { file: "/p.json", path: [] }) as RObject).filter((i) => i.severity === "error" || /unknown/.test(i.code));
       expect(issues, `${k}: ${JSON.stringify(issues)}`).toEqual([]);
     }
   });

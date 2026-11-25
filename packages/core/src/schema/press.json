@@ -249,6 +249,47 @@
         }
       }
     },
+    "group": {
+      "layerType": "group",
+      "settings": {
+        "attributes": {
+          "default": "none",
+          "doc": "SVG attributes of the `<g>` (`transform`, `class`, `clip-path`, ...).",
+          "name": "attributes",
+          "type": "object"
+        },
+        "compression": {
+          "default": "1",
+          "doc": "Unused.",
+          "name": "compression",
+          "type": "int"
+        },
+        "condition": {
+          "default": "none",
+          "doc": "Press condition (see 9.6). A false condition writes nothing at all, not even the `<g>`.",
+          "name": "condition",
+          "type": "Press condition"
+        },
+        "layers": {
+          "default": "[]",
+          "doc": "Inner layers, in coordinates relative to the group origin. They inherit producer, time, language, ... as for any layer. An empty array gives an empty `<g>`.",
+          "name": "layers",
+          "type": "array"
+        },
+        "x": {
+          "default": "none",
+          "doc": "Translation of the group origin in the parent coordinates (page points). Written as `translate(x,y)` in front of `attributes.transform`: with `x: 100, y: 50` and `transform: \"scale(2)\"` the element has `transform=\"translate(100,50) scale(2)\"`. Either key alone uses 0 for the other. Not a number throws.",
+          "name": "x",
+          "type": "number"
+        },
+        "y": {
+          "default": "none",
+          "doc": "Translation of the group origin in the parent coordinates (page points). Written as `translate(x,y)` in front of `attributes.transform`: with `x: 100, y: 50` and `transform: \"scale(2)\"` the element has `transform=\"translate(100,50) scale(2)\"`. Either key alone uses 0 for the other. Not a number throws.",
+          "name": "y",
+          "type": "number"
+        }
+      }
+    },
     "image": {
       "layerType": "image",
       "settings": {
@@ -316,6 +357,71 @@
           "doc": "Non-empty array, else throws. See 12.2.",
           "name": "locations",
           "type": "[Press pointgrid locations]"
+        }
+      }
+    },
+    "superblock": {
+      "layerType": "superblock",
+      "settings": {
+        "attributes": {
+          "doc": "Common block keys (8.4). The instance writes `group` (translate `x`,`y`) -> the parts.",
+          "name": "attributes"
+        },
+        "condition": {
+          "doc": "Common block keys (8.4). The instance writes `group` (translate `x`,`y`) -> the parts.",
+          "name": "condition"
+        },
+        "css": {
+          "doc": "As for other layers. The inner layers inherit producer, time and language.",
+          "name": "css"
+        },
+        "definition": {
+          "default": "required",
+          "doc": "The bare name of `superblocks/<name>.json`.",
+          "name": "definition",
+          "type": "string"
+        },
+        "height": {
+          "default": "required for map blocks",
+          "doc": "Size in page points.",
+          "name": "height",
+          "type": "number"
+        },
+        "language": {
+          "doc": "As for other layers. The inner layers inherit producer, time and language.",
+          "name": "language"
+        },
+        "producer": {
+          "doc": "As for other layers. The inner layers inherit producer, time and language.",
+          "name": "producer"
+        },
+        "qid": {
+          "doc": "Common block keys (8.4). The instance writes `group` (translate `x`,`y`) -> the parts.",
+          "name": "qid"
+        },
+        "settings": {
+          "default": "{}",
+          "doc": "The values of the declared parameters.",
+          "name": "settings",
+          "type": "object"
+        },
+        "time": {
+          "doc": "As for other layers. The inner layers inherit producer, time and language.",
+          "name": "time"
+        },
+        "width": {
+          "default": "required for map blocks",
+          "doc": "Size in page points.",
+          "name": "width",
+          "type": "number"
+        },
+        "x": {
+          "doc": "Common block keys (8.4). The instance writes `group` (translate `x`,`y`) -> the parts.",
+          "name": "x"
+        },
+        "y": {
+          "doc": "Common block keys (8.4). The instance writes `group` (translate `x`,`y`) -> the parts.",
+          "name": "y"
         }
       }
     },
@@ -560,6 +666,149 @@
           "type": "number"
         }
       }
+    },
+    "weathermap": {
+      "layerType": "weathermap",
+      "settings": {
+        "area": {
+          "default": "none",
+          "doc": "Area preset name (8.7) or an inline area. Required (else it throws at init) when there are `contours`, `overlay` or a `map` background, and for towns without `place.x`/`place.y`.",
+          "name": "area",
+          "type": "string or object"
+        },
+        "at": {
+          "default": "pointgrid default",
+          "doc": "The time of the town items (12.4) when `times` is absent. It is also the default time of the `contours` entries without `at` or `time` (resolved like a view `at`, 9.7, so only `day`, `hour`, `localtime` `utc`/`product`, `on`, `latest` can be used then).",
+          "name": "at",
+          "type": "Press pointgrid at"
+        },
+        "attributes": {
+          "doc": "As for other layers. The inner layers inherit producer, time and language.",
+          "name": "attributes"
+        },
+        "background": {
+          "default": "none",
+          "doc": "Exactly one of `symbol` (an `image` stretched to `width` x `height`) and `map` (a GIS `map` layer drawn in `area`: `schema`, `table`, ... as the `map` layer key), plus optional `attributes`. Unknown keys throw.",
+          "name": "background",
+          "type": "object"
+        },
+        "clip": {
+          "default": "true` with a `qid` and contours, overlay or a `map` background; else `false",
+          "doc": "Clip to `0,0,width,height` of the block with a `clipPath` `<qid>_clip` (in the block coordinates, after `x`, `y` and `attributes.transform`). `true` without a `qid` or without `area` throws. Town items are not clipped by default so that symbols at the edge stay whole.",
+          "name": "clip",
+          "type": "bool"
+        },
+        "condition": {
+          "doc": "As for other layers. The inner layers inherit producer, time and language.",
+          "name": "condition"
+        },
+        "contours": {
+          "default": "none",
+          "doc": "Contour layers drawn in list order, see below. Non-empty.",
+          "name": "contours",
+          "type": "[Press weathermap contours]"
+        },
+        "css": {
+          "doc": "As for other layers. The inner layers inherit producer, time and language.",
+          "name": "css"
+        },
+        "height": {
+          "default": "none",
+          "doc": "Size in page points. Required with `area` (both), and `width` with a background symbol. Not positive or not a number throws.",
+          "name": "height",
+          "type": "number"
+        },
+        "inside": {
+          "default": "none",
+          "doc": "A shape (a Map, as in the isoband layer: `schema`, `table`, `where`, ...), usually the include `\"json:shapes/<name>.json\"` (a Map file in the customer `layers/shapes/`, else the resources). Applied to the contours (passed to every isoband and isoline layer) and to the town items (towns whose data point is outside draw no items, 12.6). Not applied to the background, the overlay or the isolabel layers (isolabel has no masks). A contour entry that has its own `inside` (or `outside`) as well throws: the layers have one inside and one outside shape; use the other slot, or a mask on one of them. Items combine the block-wide mask and their own (all must hold). Not an object throws.",
+          "name": "inside",
+          "type": "object"
+        },
+        "items": {
+          "default": "from `show`",
+          "doc": "What is drawn at each town: pointgrid cells (4.8 and 12.1) `{type, parameter, symbols, format, dx, dy, class, scale, inside, outside, intersect, ...}`; any key of a cell is allowed, with the masks of 12.6. `type` is `number` (default), `symbol`, `text`, `name`, ..., or `wind`. The missing keys of an item default as the `show` shortcut expands (below). `items` and `times` without `towns` throw.",
+          "name": "items",
+          "type": "[Press table cells]"
+        },
+        "language": {
+          "doc": "As for other layers. The inner layers inherit producer, time and language.",
+          "name": "language"
+        },
+        "outside": {
+          "default": "none",
+          "doc": "A shape (a Map, as in the isoband layer: `schema`, `table`, `where`, ...), usually the include `\"json:shapes/<name>.json\"` (a Map file in the customer `layers/shapes/`, else the resources). Applied to the contours (passed to every isoband and isoline layer) and to the town items (towns whose data point is outside draw no items, 12.6). Not applied to the background, the overlay or the isolabel layers (isolabel has no masks). A contour entry that has its own `inside` (or `outside`) as well throws: the layers have one inside and one outside shape; use the other slot, or a mask on one of them. Items combine the block-wide mask and their own (all must hold). Not an object throws.",
+          "name": "outside",
+          "type": "object"
+        },
+        "overlay": {
+          "default": "none",
+          "doc": "`map` layers drawn over the contours (coast, borders): `{\"map\": {...}, \"attributes\": {...}}`; the area projection.",
+          "name": "overlay",
+          "type": "array"
+        },
+        "producer": {
+          "doc": "As for other layers. The inner layers inherit producer, time and language.",
+          "name": "producer"
+        },
+        "qid": {
+          "default": "none",
+          "doc": "Identity. The inner layers get the qids `<qid>.<part>` (`<qid>.bg`, `<qid>.t1`, ...); a block without a qid gives its parts none. Every part keeps the whole chain, also inside nested superblocks (`day2.map.t1`). Do not write dots in qids of the product JSON: the dotted form is made by the plugin.",
+          "name": "qid",
+          "type": "string"
+        },
+        "show": {
+          "default": "[\"symbol\", \"temperature\"]` with `towns",
+          "doc": "Shortcut when `items` is absent: `symbol`, `temperature` and `wind` expand to the minimal items `{type: \"symbol\", parameter: \"WeatherSymbol3\"}`, `{type: \"number\", parameter: \"Temperature\"}` and `{type: \"wind\", parameter: \"WindSpeedMS\"}`, in this order; then the item defaults apply, so the minimal items and `show` render identically (`checks/press_weathermap_items.sh`). Other values throw.",
+          "name": "show",
+          "type": "array of string"
+        },
+        "symbols": {
+          "default": "none",
+          "doc": "Default symbol set path (8.8) or table of the `symbol` items.",
+          "name": "symbols",
+          "type": "string or array"
+        },
+        "time": {
+          "doc": "As for other layers. The inner layers inherit producer, time and language.",
+          "name": "time"
+        },
+        "times": {
+          "default": "one, `at`",
+          "doc": "Several times of the town items draw one pointgrid each (a qdpress segment with several steps). Each entry is `{at: {...}, dx, dy}` (or the `at` object itself); `dx`/`dy` offset all the towns of that time.",
+          "name": "times",
+          "type": "[Press pointgrid at]"
+        },
+        "towns": {
+          "default": "none",
+          "doc": "Non-empty. Each town: `name`, `display` (as a pointgrid location), `longitude` and `latitude` (the data point, both required), `tz`, `place`, `dx`, `dy`. `place: {x, y}` is a hand-placed position in block coordinates; `place: {longitude, latitude}` or no place is projected through `area`. `dx`, `dy` (also inside `place`) move the drawn position. A town that is neither hand-placed nor projectable (no `area`) throws `Weathermap '<qid>' town '<name>' has no place {x, y} and the block has no area to project it with`. Unknown keys throw.",
+          "name": "towns",
+          "type": "[Press pointgrid locations]"
+        },
+        "width": {
+          "default": "none",
+          "doc": "Size in page points. Required with `area` (both), and `width` with a background symbol. Not positive or not a number throws.",
+          "name": "width",
+          "type": "number"
+        },
+        "wind_symbols": {
+          "default": "none",
+          "doc": "Symbol set (8.8) or table of the `wind` items, the arrows by the wind speed.",
+          "name": "wind_symbols",
+          "type": "string or array"
+        },
+        "x": {
+          "default": "0`, `0",
+          "doc": "Top-left corner in the parent coordinates.",
+          "name": "x",
+          "type": "number"
+        },
+        "y": {
+          "default": "0`, `0",
+          "doc": "Top-left corner in the parent coordinates.",
+          "name": "y",
+          "type": "number"
+        }
+      }
     }
   },
   "types": {
@@ -592,7 +841,7 @@
         },
         "names": {
           "default": "none",
-          "doc": "An object `{ \"<language tag>\": { ... } }`, or a path relative to the customer directory (same path rules as `palette`, checked for every output type) of a JSON file holding that object. Per language tag the optional keys `weekdays`, `weekdays_abbr` (7 strings, Monday first), `months`, `months_abbr`, `months_in_date` (12 strings); an unknown key, a non-array, a wrong length or a non-string throws, as does an invalid language tag, an empty path or any other type. — House-style names that replace the built-in or ICU names of the time tokens `%A`, `%a`, `%B`, `%b` and `%#B` (9.4) for that language, one list at a time (a list that is not given keeps the built-in or ICU names). The tag is looked up with the fallback of 9.4 (`sv-FI` finds `sv`). Not used by `%{...}`. A file is read once per request and its path, modification time and size are part of the product hash (a missing file throws). Nothing ships with it: converted products have no `names`.",
+          "doc": "An object `{ \"<language tag>\": { ... } }`, or a path relative to the customer directory (same path rules as `palette`, checked for every output type) of a JSON file holding that object. Per language tag the optional keys `weekdays`, `weekdays_abbr` (7 strings, Monday first), `months`, `months_abbr`, `months_in_date` (12 strings); an unknown key, a non-array, a wrong length or a non-string throws, as does an invalid language tag, an empty path or any other type. — House-style names that replace the built-in or ICU names of the time tokens `%A`, `%a`, `%B`, `%b` and `%#B` (9.4) for that language, one list at a time (a list that is not given keeps the built-in or ICU names). The tag is looked up with the fallback of 9.4 (`sv-FI` finds `sv`). Not used by `%{...}`. A file is read once per request and its path, modification time and size are part of the product hash (a missing file throws). Nothing ships with it; the converter writes `en.weekdays_abbr` (`Mo` ... `Su`, the qdpress two letter English weekdays) in the products that use them.",
           "name": "names",
           "type": "object or string"
         },
@@ -678,6 +927,29 @@
           "doc": "two ints — climatology: set the year of the window start and end",
           "name": "years",
           "type": "array of 2 int"
+        }
+      }
+    },
+    "Press area preset": {
+      "name": "Press area preset",
+      "settings": {
+        "grid": {
+          "default": "none",
+          "doc": "`{\"producer\": \"<name>\", \"cell_m\": 7490}`: the data grid cell size in metres, used by `smoothing: \"shape2ps\"` (9.8).",
+          "name": "grid",
+          "type": "object"
+        },
+        "projection": {
+          "default": "required",
+          "doc": "`crs`, `bboxcrs`, and `cx`, `cy`, `resolution` or `x1`, `y1`, `x2`, `y2` as in a Dali projection. `xsize` and `ysize` throw: they come from the block `width` and `height`.",
+          "name": "projection",
+          "type": "object"
+        },
+        "title": {
+          "default": "none",
+          "doc": "Description.",
+          "name": "title",
+          "type": "string"
         }
       }
     },
@@ -1157,8 +1429,8 @@
           "type": "object"
         },
         "parameter": {
-          "default": "required",
-          "doc": "Parameter name as in `table` cells, for example `Temperature`. An unknown name or a parameter the data does not have throws.",
+          "default": "required, except with `require: \"time\"`",
+          "doc": "Parameter name as in `table` cells, for example `Temperature`. An unknown name or a parameter the data does not have throws. With `require: \"time\"` the key is optional: a time check does not need a parameter, and without it the condition cannot fail because the newest data lacks a parameter (the converter omits it); a given parameter is still checked.",
           "name": "parameter",
           "type": "string"
         },
@@ -1473,6 +1745,87 @@
         }
       }
     },
+    "Press superblock definition": {
+      "name": "Press superblock definition",
+      "settings": {
+        "description": {
+          "default": "none",
+          "doc": "For the editor.",
+          "name": "description",
+          "type": "string"
+        },
+        "height": {
+          "default": "none",
+          "doc": "Size of the superblock for the editor.",
+          "name": "height",
+          "type": "number"
+        },
+        "layers": {
+          "default": "required",
+          "doc": "The parts, any layers (blocks, other superblocks). Coordinates are in the instance group.",
+          "name": "layers",
+          "type": "array"
+        },
+        "max": {
+          "default": "none",
+          "doc": "Limits of an `int` or `number`.",
+          "name": "max",
+          "type": "number"
+        },
+        "parameters": {
+          "default": "{}",
+          "doc": "`<name>: {type, default, label, choices, min, max}`. Names: letters, digits, `_`.",
+          "name": "parameters",
+          "type": "Press superblock definition parameters"
+        },
+        "title": {
+          "default": "none",
+          "doc": "For the editor.",
+          "name": "title",
+          "type": "string"
+        },
+        "width": {
+          "default": "none",
+          "doc": "Size of the superblock for the editor.",
+          "name": "width",
+          "type": "number"
+        }
+      }
+    },
+    "Press superblock definition parameters": {
+      "name": "Press superblock definition parameters",
+      "settings": {
+        "<name>.choices": {
+          "default": "none",
+          "doc": "Allowed values (of the type).",
+          "name": "<name>.choices",
+          "type": "array"
+        },
+        "<name>.default": {
+          "default": "none",
+          "doc": "Without a default the setting is required. It must have the type.",
+          "name": "<name>.default"
+        },
+        "<name>.label": {
+          "default": "none",
+          "doc": "Form label.",
+          "name": "<name>.label",
+          "type": "string"
+        },
+        "<name>.min": {
+          "default": "none",
+          "doc": "Limits of an `int` or `number`.",
+          "name": "<name>.min",
+          "type": "number"
+        },
+        "<name>.type": {
+          "default": "required",
+          "doc": "`int`, `number`, `string`, `bool`, `object` or `array`.",
+          "name": "<name>.type",
+          "type": "string"
+        }
+      }
+    },
     "Press switch": {
       "name": "Press switch",
       "settings": {
@@ -1487,6 +1840,35 @@
           "doc": "`\"on\"`, `\"off\"` or `\"default\"`, else throws. `\"on\"` and `\"off\"` are used as is; `\"default\"` uses `default_dates`.",
           "name": "value",
           "type": "string"
+        }
+      }
+    },
+    "Press symbol mapping": {
+      "name": "Press symbol mapping",
+      "settings": {
+        "parameter": {
+          "default": "\"WeatherSymbol3\"",
+          "doc": "The parameter of a `symbol` item that uses the set.",
+          "name": "parameter",
+          "type": "string"
+        },
+        "scale": {
+          "default": "none",
+          "doc": "Default `scale` of the symbol items (> 0).",
+          "name": "scale",
+          "type": "number"
+        },
+        "title": {
+          "default": "none",
+          "doc": "Description.",
+          "name": "title",
+          "type": "string"
+        },
+        "values": {
+          "default": "required",
+          "doc": "`\"<value>\": \"<symbol name>\"`, the name relative to the set directory (`symbols/<set>/`). The keys are numbers; each value is an exact match. Non-empty.",
+          "name": "values",
+          "type": "object"
         }
       }
     },
@@ -1546,6 +1928,18 @@
           "name": "format",
           "type": "Press number format or string"
         },
+        "inside": {
+          "default": "none",
+          "doc": "A shape (a Map: `schema`, `table`, `where`, ...; usually the include `\"json:shapes/<name>.json\"`) or an array of them. The cell is drawn only for locations whose data point (`longitude`, `latitude`) is inside all of them. A shape that cannot be fetched throws.",
+          "name": "inside",
+          "type": "object or array"
+        },
+        "intersect": {
+          "default": "none",
+          "doc": "Intersections as in the isoband layer (`parameter`, `lolimit`, `hilimit`, `value`, `multiplier`, `offset`, `unit_conversion`): the cell is drawn only where the values of the parameters at the data point and the cell time satisfy the limits (the Dali Intersection semantics: all intersections must hold, a missing value does not exclude). The values come from the layer data; `producer`, `level` and `interpolation` of an intersection are not used.",
+          "name": "intersect",
+          "type": "object or array"
+        },
         "language": {
           "default": "the layer language",
           "doc": "A BCP 47 language tag (9.4); a tag that does not parse or a language ICU has no data for throws at init.",
@@ -1569,6 +1963,12 @@
           "doc": "Night variants of the rule symbols, see `night`.",
           "name": "night",
           "type": "object"
+        },
+        "outside": {
+          "default": "none",
+          "doc": "The cell is not drawn for locations whose data point is inside any of the shapes.",
+          "name": "outside",
+          "type": "object or array"
         },
         "parameter": {
           "default": "required",
@@ -1979,6 +2379,112 @@
           "doc": "Element name; non-empty string else throws. Not validated as an SVG element.",
           "name": "tag",
           "type": "string"
+        }
+      }
+    },
+    "Press weathermap contours": {
+      "name": "Press weathermap contours",
+      "settings": {
+        "at": {
+          "default": "the block's `at`",
+          "doc": "Valid time as a view `at` (9.7); replaced by `time` before init. Not allowed in a superblock definition (throws; use `time` there).",
+          "name": "at",
+          "type": "object"
+        },
+        "attributes": {
+          "default": "none",
+          "doc": "Styling of the entry's isoband and isoline layers unless the specific key is given.",
+          "name": "attributes",
+          "type": "object"
+        },
+        "css": {
+          "default": "none",
+          "doc": "The `css` of the entry's layers.",
+          "name": "css",
+          "type": "string"
+        },
+        "inside": {
+          "default": "the block's",
+          "doc": "Shapes (Maps, usually `\"json:shapes/<name>.json\"`), the isoband and isoline keys, combined with the block-wide ones as above.",
+          "name": "inside",
+          "type": "object"
+        },
+        "intersect": {
+          "default": "none",
+          "doc": "The isoband and isoline key: Intersections such as `{\"parameter\": \"Temperature\", \"hilimit\": 0}` (only where the parameter is below 0), evaluated with the data of the layer.",
+          "name": "intersect",
+          "type": "object or array"
+        },
+        "isoband_attributes": {
+          "default": "attributes",
+          "doc": "`attributes` of the isoband and the isoline layer.",
+          "name": "isoband_attributes",
+          "type": "object"
+        },
+        "isobands": {
+          "default": "none",
+          "doc": "The isobands of an `isoband` layer, or the Dali include string `\"json:isobands/<name>.json\"` (customer `layers/isobands`, then the resources), which the server expands before the block sees it.",
+          "name": "isobands",
+          "type": "array"
+        },
+        "isoline_attributes": {
+          "default": "attributes",
+          "doc": "`attributes` of the isoband and the isoline layer.",
+          "name": "isoline_attributes",
+          "type": "object"
+        },
+        "isolines": {
+          "default": "none",
+          "doc": "The `isolines` of an `isoline` layer (`{value, attributes, ...}`). At least one of `isobands` and `isolines`, else throws.",
+          "name": "isolines",
+          "type": "array"
+        },
+        "labels": {
+          "default": "none",
+          "doc": "`{\"attributes\": {...}}`: an `isolabel` layer for the `isolines` (needs them).",
+          "name": "labels",
+          "type": "object"
+        },
+        "outside": {
+          "default": "the block's",
+          "doc": "Shapes (Maps, usually `\"json:shapes/<name>.json\"`), the isoband and isoline keys, combined with the block-wide ones as above.",
+          "name": "outside",
+          "type": "object"
+        },
+        "parameter": {
+          "default": "required",
+          "doc": "The contoured parameter.",
+          "name": "parameter",
+          "type": "string"
+        },
+        "producer": {
+          "default": "the block's",
+          "doc": "Data of this entry.",
+          "name": "producer",
+          "type": "string"
+        },
+        "qid": {
+          "default": "contour<i>",
+          "doc": "Part name, `i` from 1: the group's qid is `<map qid>.<qid>`, its layers `<map qid>.<qid>.isobands`, `.isolines`, `.labels`. Two entries with the same qid throw.",
+          "name": "qid",
+          "type": "string"
+        },
+        "smoothing": {
+          "default": "\"none\"",
+          "doc": "`\"none\"`: no smoother, no filter. `\"shape2ps\"`: the rule of 9.8: a box smoother from the area's `grid.cell_m` and the Bezier filter `{accuracy 2, maxdepth 8}`. `{\"method\": \"shape2ps\", \"factor\": 2, \"radius\": 10}` sets the PseudoGaussian numbers (`radius` in pixels or `radius_m` in metres of the area; defaults 2 and 10); `shape2ps` throws without `grid.cell_m` or with a geographic area. An object without `method` is explicit: `{\"smoother\": {...}, \"filter\": {...}}` as in the layer.",
+          "name": "smoothing",
+          "type": "string or object"
+        },
+        "time": {
+          "default": "the block's",
+          "doc": "The generic `time`. Not together with `at`.",
+          "name": "time"
+        },
+        "time_aggregate": {
+          "default": "none",
+          "doc": "`{\"function\": \"sum\", \"interval_start\": N}`: the sum of the time steps of the last N minutes, as the isoband keys `time_aggregate` and `interval_start` (a 72 hour sum is 4320).",
+          "name": "time_aggregate",
+          "type": "object"
         }
       }
     }
