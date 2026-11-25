@@ -953,7 +953,7 @@
         },
         "parameter": {
           "default": "required",
-          "doc": "The parameter, e.g. `Temperature`, `NormalMaxTemperatureF50`; for an observation series the observation engine parameter name, e.g. `MaximumTemperature`, `rrday`, `rrmon`. Not available in the data throws at render.",
+          "doc": "The parameter, e.g. `Temperature`, `NormalMaxTemperatureF50`; for an observation series the observation engine parameter name of that station type: e.g. `MaximumTemperature`, `MinimumTemperature`, `rrmon` for `opendata_daily`; `tmax`, `tmin`, `tday`, `rrday` for `daily`. Not available in querydata throws at render; an observation name the station type does not know gives an empty series and a logged warning (\"Chart observations: no values\").",
           "name": "parameter",
           "type": "string"
         },
