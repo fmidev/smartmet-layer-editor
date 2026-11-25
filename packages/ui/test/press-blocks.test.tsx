@@ -59,6 +59,7 @@ describe("block forms", () => {
   it("weather map: size, area, show and towns are edits of the block", () => {
     const onEdit = vi.fn();
     render(<WeathermapForm obj={wm} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    expect(screen.getByRole("link", { name: "Edit the area" }).getAttribute("href")).toBe(`#/file/${encodeURIComponent("dali/customers/press/areas/finland.json")}`);
     const width = screen.getByLabelText("width");
     fireEvent.change(width, { target: { value: "200" } }); fireEvent.blur(width);
     expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "width"], value: 200 }], "Set width");
@@ -92,6 +93,7 @@ describe("block forms", () => {
     const sb = { qid: "day2", layer_type: "superblock", definition: "mappanel", x: 0, y: 300, settings: { day: 2, other: 1 } };
     render(<SuperblockForm obj={sb} path={P} blocks={BLOCKS} onEdit={onEdit} />);
     expect(screen.getByText("Map panel")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Edit the definition" }).getAttribute("href")).toBe("#/file/s");
     const day = screen.getByLabelText("Day");
     fireEvent.change(day, { target: { value: "12" } }); fireEvent.blur(day);
     expect(screen.getAllByRole("alert")[0]!.textContent).toMatch(/Day must be at most 9/);

@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { parseParameter, superblockProblems, WEATHERMAP_SHOW, type JsonEdit, type JsonPath, type JsonValue, type SuperblockParameter } from "@smartmet-layer-editor/core";
 import type { PressBlocksDto } from "@smartmet-layer-editor/server/dto";
 import { api } from "../api";
+import { formatRoute } from "../route";
 import { useHelpTopic } from "../help/Help";
 
 type Obj = { [k: string]: JsonValue };
@@ -196,6 +197,7 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
         <NameSelect label="Symbols" value={typeof obj.symbols === "string" ? obj.symbols : undefined} names={blocks?.symbolSets.filter((s) => !s.problem).map((s) => s.set) ?? []}
           none="(none)" onPick={(v) => onEdit(setOrRemove(path, "symbols", v, obj.symbols !== undefined), v ? `Symbols ${v}` : "Remove the symbol set")} />
         {isObj(obj.area) && <span className="note">area: inline projection</span>}
+        <AreaLink area={obj.area} blocks={blocks} />
       </div>
       {Array.isArray(obj.items) ? <p className="note">Drawn at each town: {obj.items.length} item{obj.items.length === 1 ? "" : "s"} (items, below).</p> : (
         <fieldset className="press-block-row"><legend>Show</legend>
@@ -247,6 +249,7 @@ export function ContourmapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
       <div className="press-block-row">
         <NameSelect label="Area" value={typeof obj.area === "string" ? obj.area : undefined} names={blocks?.areas.filter((a) => !a.problem).map((a) => a.name) ?? []}
           onPick={(v) => { if (v) onEdit([{ op: "set", path: [...path, "area"], value: v }], `Area ${v}`); }} />
+        <AreaLink area={obj.area} blocks={blocks} />
         <label>Parameter <Field label="Parameter" size={14} value={shown(obj.parameter)} onApply={(t) => {
           if (!t.trim()) return "Enter a parameter";
           onEdit([{ op: "set", path: [...path, "parameter"], value: t.trim() }], `Parameter ${t.trim()}`);
@@ -317,10 +320,17 @@ export function SuperblockForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
   );
   return (
     <section className="press-block-form" aria-label="Superblock">
-      <p><b>{def?.title ?? name ?? "superblock"}</b>{def?.description ? <span className="note"> {def.description}</span> : null}</p>
+      <p><b>{def?.title ?? name ?? "superblock"}</b>{def?.description ? <span className="note"> {def.description}</span> : null}
+        {def && <> <a href={formatRoute({ view: "file", file: def.file })} title={def.file}>Edit the definition</a></>}</p>
       <Placement obj={obj} path={path} keys={["x", "y"]} onEdit={onEdit} />
       {body}
       {problems.length > 0 && <ul className="error" role="alert">{problems.map((q) => <li key={q.name}>{q.name} {q.problem}</li>)}</ul>}
     </section>
   );
+}
+
+/** A link to the file of the area preset a block names. */
+function AreaLink({ area, blocks }: { area: JsonValue | undefined; blocks: PressBlocksDto | undefined }) {
+  const a = typeof area === "string" ? blocks?.areas.find((x) => x.name === area) : undefined;
+  return a ? <a href={formatRoute({ view: "file", file: a.file })} title={a.file}>Edit the area</a> : null;
 }
