@@ -228,3 +228,21 @@ export function shapeEdits(product: JsonValue, qid: string, points: readonly (re
   const value: JsonValue = points.map(([x, y]) => [r1(x), r1(y)]);
   return JSON.stringify(value) === JSON.stringify(layer.shape) ? { ok: true, edits: [] } : { ok: true, edits: [{ op: "set", path: [...n.path, "shape"], value }] };
 }
+
+/**
+ * Turns a text block's box into a polygon (press-layers.md §6 `shape`) to edit on the canvas: the corners of its
+ * x, y, wrap width and the given height; x, y and width are removed (the shape replaces them).
+ */
+export function makeShapeEdits(product: JsonValue, qid: string, height: number): PressEditResult {
+  const nodes = nodesOf(product, [qid]);
+  if (typeof nodes === "string") return refuse(nodes);
+  const n = nodes[0]!;
+  const layer = valueAt(product, n.path);
+  if (!isObj(layer) || layer.layer_type !== "textblock") return refuse(`${qid} is not a text block written in the product file`);
+  if (layer.shape !== undefined) return refuse(`${qid} has a shape already`);
+  const x = num(layer.x), y = num(layer.y), w = typeof layer.width === "number" && layer.width > 0 ? layer.width : 100;
+  const h = Math.max(10, Math.round(height * 10) / 10);
+  const edits: JsonEdit[] = [{ op: "set", path: [...n.path, "shape"], value: [[x, y], [round(x + w), y], [round(x + w), round(y + h)], [x, round(y + h)]] }];
+  for (const k of ["x", "y", "width"]) if (layer[k] !== undefined) edits.push({ op: "remove", path: [...n.path, k] });
+  return { ok: true, edits };
+}

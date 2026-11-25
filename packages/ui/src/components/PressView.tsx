@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { addBlockEdits, addLayerEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { addBlockEdits, addLayerEdits, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
@@ -401,8 +401,18 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     if (type === "textblock" && shapeOf(obj)) settings = settings
       .filter((d) => !["x", "y", "width"].includes(d.name) || Object.hasOwn(obj!, d.name))
       .map((d) => (["x", "y", "width"].includes(d.name) ? { ...d, doc: `Ignored: the shape sets the position and the line widths. ${d.doc}` } : d));
-    const all = <PressProperties key={n.qid} title={`${n.qid} (${type ?? "view"})`} value={v} path={n.path} settings={settings}
+    let all = <PressProperties key={n.qid} title={`${n.qid} (${type ?? "view"})`} value={v} path={n.path} settings={settings}
       {...(obj ? {} : { readOnly: "Included from another file: edit it there." })} onEdit={edit} />;
+    // A text block without a shape: its box can become a polygon to drag on the canvas.
+    if (type === "textblock" && obj && !shapeOf(obj) && obj.shape === undefined) {
+      const shapeIt = () => {
+        const el = elementsOf(n.qid!)[0] as SVGGraphicsElement | undefined;
+        let h = 0;
+        try { h = el && typeof el.getBBox === "function" ? el.getBBox().height : 0; } catch { h = 0; }
+        void save(makeShapeEdits(root ?? null, n.qid!, h > 0 ? h * 1.5 : 60), `Shape ${n.qid}`);
+      };
+      all = <>{all}<p><button disabled={busy} title="Turn the text box into a polygon whose corners you drag on the page; the lines follow its edges" onClick={shapeIt}>Shape the text</button></p></>;
+    }
     // A block: its form first, then all its settings.
     const dto = typeof blocks === "object" ? blocks : undefined;
     const form = !obj ? undefined : type === MAP_BLOCK_TYPE ? <WeathermapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />

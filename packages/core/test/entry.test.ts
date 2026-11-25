@@ -198,6 +198,7 @@ describe("package entries", () => {
         "structSettings",
         "addLayerEdits",
         "BLOCK_LAYERS",
+        "makeShapeEdits",
         "addBlockEdits",
         "insertLayerEdits",
         "MAP_BLOCK_SIZE",

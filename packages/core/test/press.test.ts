@@ -3,7 +3,7 @@ import type { JsonValue } from "../src/types.js";
 import { applyJsonEdits } from "../src/jsondoc/edit.js";
 import { formatTransform, parseTranslate, withTranslate } from "../src/press/transform.js";
 import { pressTree, findNode, type PressNode } from "../src/press/model.js";
-import { groupEdits, moveEdits, moveKind, resizeEdits, shapeEdits, ungroupEdits, type PressEditResult } from "../src/press/edits.js";
+import { groupEdits, makeShapeEdits, moveEdits, moveKind, resizeEdits, shapeEdits, ungroupEdits, type PressEditResult } from "../src/press/edits.js";
 
 const apply = (text: string, r: PressEditResult): any => {
   if (!r.ok) throw new Error(r.reason);
@@ -267,5 +267,18 @@ describe("group layers and blocks (press blocks design 2026-11-26)", () => {
       { op: "insert", path: ["views", 0, "layers"], index: 0, value: { qid: "t", layer_type: "timetext", x: 11, y: 22 } },
       { op: "insert", path: ["views", 0, "layers"], index: 1, value: { qid: "old", tag: "g", attributes: { transform: "translate(13,24)" }, layers: [] } },
     ]);
+  });
+});
+
+describe("making a shape of a text block", () => {
+  const prod = (): JsonValue => ({ views: [{ qid: "page", layers: [{ qid: "t", layer_type: "textblock", x: 10, y: 20, width: 100, text: "x" }, { qid: "s", layer_type: "textblock", shape: [[0, 0], [1, 0], [0, 1]] }] }] });
+  it("the box becomes four corners; x, y and width go", () => {
+    expect(makeShapeEdits(prod(), "t", 40)).toEqual({ ok: true, edits: [
+      { op: "set", path: ["views", 0, "layers", 0, "shape"], value: [[10, 20], [110, 20], [110, 60], [10, 60]] },
+      { op: "remove", path: ["views", 0, "layers", 0, "x"] }, { op: "remove", path: ["views", 0, "layers", 0, "y"] }, { op: "remove", path: ["views", 0, "layers", 0, "width"] }] });
+  });
+  it("refuses a shaped block and other layers", () => {
+    expect(makeShapeEdits(prod(), "s", 40)).toMatchObject({ ok: false });
+    expect(makeShapeEdits(prod(), "page", 40)).toMatchObject({ ok: false });
   });
 });

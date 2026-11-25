@@ -90,6 +90,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Click an edge's middle dot", "Adds a corner in the middle of the edge"],
       ["Alt-click a corner", "Removes it (a shape keeps at least 3 corners)"],
       ["Drag the text block, or ← → ↑ ↓", "Moves the whole polygon"],
+      ["Shape the text (in the properties of a text block)", "Turns the text box into a four-corner polygon to start from"],
       ["shape in the properties", "The corners as numbers, for exact values"],
     ],
   },
