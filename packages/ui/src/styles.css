@@ -344,3 +344,5 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-towns td, .press-towns th { padding: 1px 3px; text-align: left; font-weight: normal; color: var(--muted); }
 .press-block-all > summary { cursor: pointer; color: var(--muted); }
 .press-sb-param { display: contents; }
+.press-block-part { border: 1px solid var(--border); margin: 4px 0; padding: 2px 8px 6px; }
+.press-block-part > legend { color: var(--muted); }

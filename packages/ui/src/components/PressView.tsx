@@ -2,10 +2,10 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { addBlockEdits, addLayerEdits, exposeEdits, newContourmap, newSuperblock, newWeathermap, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { addBlockEdits, addLayerEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
-import { ContourmapForm, PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
+import { PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
@@ -347,10 +347,10 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     setAddingBlock(false);
     const { where, at } = placeNew();
     const [x, y] = at;
-    const r = c.kind === "weathermap" ? addBlockEdits(root ?? null, "weathermap", where, (q) => newWeathermap(q, x, y, { ...(c.area ? { area: c.area } : {}), ...(c.symbols ? { symbols: c.symbols } : {}) }))
-      : c.kind === "contourmap" ? addBlockEdits(root ?? null, "contourmap", where, (q) => newContourmap(q, x, y, { area: c.area, parameter: c.parameter, ...(c.isobands ? { isobands: c.isobands } : {}) }))
+    const r = c.kind === "map"
+      ? addBlockEdits(root ?? null, "map", where, (q) => newMap(q, x, y, { towns: c.towns, ...(c.area ? { area: c.area } : {}), ...(c.symbols ? { symbols: c.symbols } : {}), ...(c.contour ? { contours: [c.contour] } : {}) }))
       : addBlockEdits(root ?? null, "superblock", where, (q) => newSuperblock(q, x, y, c.definition), c.definition.replace(/[^\w-]/g, "_"));
-    const what = c.kind === "weathermap" ? "weather map" : c.kind === "contourmap" ? "contour map" : `superblock ${c.definition}`;
+    const what = c.kind === "map" ? (c.contour && c.towns ? "weather map with contours" : c.contour ? "contour map" : "weather map") : `superblock ${c.definition}`;
     if (await save(r, `Add ${what}${r.ok && r.qid ? ` ${r.qid}` : ""}`) && r.ok && r.qid) setSelected([r.qid]);
   };
 
@@ -405,8 +405,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
       {...(obj ? {} : { readOnly: "Included from another file: edit it there." })} onEdit={edit} />;
     // A block: its form first, then all its settings.
     const dto = typeof blocks === "object" ? blocks : undefined;
-    const form = !obj ? undefined : type === "weathermap" ? <WeathermapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
-      : type === "contourmap" ? <ContourmapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
+    const form = !obj ? undefined : type === MAP_BLOCK_TYPE ? <WeathermapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
       : type === "superblock" ? <SuperblockForm obj={obj} path={n.path} blocks={dto} onEdit={edit} /> : undefined;
     if (!form) return all;
     return <>{form}{typeof blocks === "string" && <p className="note">{blocks}</p>}<details className="press-block-all"><summary>All settings</summary>{all}</details></>;

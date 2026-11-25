@@ -8,7 +8,7 @@ const getTextMock = vi.fn();
 const apiMock = vi.fn();
 vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()),
   post: (...a: unknown[]) => postMock(...a), getText: (...a: unknown[]) => getTextMock(...a), api: (...a: unknown[]) => apiMock(...a) }));
-const { ContourmapForm, PressAddBlock, SuperblockForm, WeathermapForm } = await import("../src/components/PressBlocks");
+const { PressAddBlock, SuperblockForm, WeathermapForm } = await import("../src/components/PressBlocks");
 const { PressView } = await import("../src/components/PressView");
 
 const BLOCKS: PressBlocksDto = {
@@ -25,29 +25,35 @@ beforeEach(() => { postMock.mockReset(); getTextMock.mockReset(); apiMock.mockRe
 afterEach(cleanup);
 
 describe("Add block dialog", () => {
-  it("adds a weather map with the first area and symbol set", () => {
+  it("a weather map: symbols and temperatures with the first area and symbol set", () => {
     const onAdd = vi.fn();
     render(<PressAddBlock customer="press" blocks={BLOCKS} onAdd={onAdd} onCancel={vi.fn()} />);
     expect((screen.getByLabelText("Area") as HTMLSelectElement).value).toBe("finland");
     expect(screen.queryByRole("option", { name: "bad" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add block" }));
-    expect(onAdd).toHaveBeenCalledWith({ kind: "weathermap", area: "finland", symbols: "fmi_classic" });
+    expect(onAdd).toHaveBeenCalledWith({ kind: "map", towns: true, area: "finland", symbols: "fmi_classic" });
   });
-  it("a contour map takes the temperature colours; a superblock its definition", () => {
+  it("contours only, both, and a superblock", () => {
     const onAdd = vi.fn();
     render(<PressAddBlock customer="press" blocks={BLOCKS} onAdd={onAdd} onCancel={vi.fn()} />);
-    fireEvent.click(screen.getByRole("radio", { name: /Contour map/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Contour map/ }));
+    expect(screen.queryByLabelText("Symbol set")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add block" }));
-    expect(onAdd).toHaveBeenLastCalledWith({ kind: "contourmap", area: "finland", parameter: "Temperature", isobands: "json:isobands/temperature.json" });
+    expect(onAdd).toHaveBeenLastCalledWith({ kind: "map", towns: false, area: "finland", contour: { parameter: "Temperature", isobands: "json:isobands/temperature.json" } });
+    fireEvent.click(screen.getByRole("radio", { name: /Contours and symbols/ }));
+    fireEvent.change(screen.getByLabelText("Isobands"), { target: { value: "json:isobands/wind.json" } });
+    fireEvent.change(screen.getByLabelText("Parameter"), { target: { value: "WindSpeedMS" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add block" }));
+    expect(onAdd).toHaveBeenLastCalledWith({ kind: "map", towns: true, area: "finland", symbols: "fmi_classic", contour: { parameter: "WindSpeedMS", isobands: "json:isobands/wind.json" } });
     fireEvent.click(screen.getByRole("radio", { name: /Superblock/ }));
     expect(screen.getByRole("dialog").textContent).toContain("Settings: Day, Area, big.");
     fireEvent.click(screen.getByRole("button", { name: "Add block" }));
     expect(onAdd).toHaveBeenLastCalledWith({ kind: "superblock", definition: "mappanel" });
   });
-  it("says what is missing: no area for a contour map", () => {
+  it("says what is missing: no area for contours", () => {
     render(<PressAddBlock customer="press" blocks={{ ...BLOCKS, areas: [], superblocks: [] }} onAdd={vi.fn()} onCancel={vi.fn()} />);
-    fireEvent.click(screen.getByRole("radio", { name: /Contour map/ }));
-    expect(screen.getByRole("status").textContent).toMatch(/needs an area preset/);
+    fireEvent.click(screen.getByRole("radio", { name: /^Contour map/ }));
+    expect(screen.getByRole("status").textContent).toMatch(/need an area preset/);
     expect((screen.getByRole("button", { name: "Add block" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
@@ -79,13 +85,25 @@ describe("block forms", () => {
     expect(onEdit).toHaveBeenLastCalledWith([{ op: "remove", path: [...P, "towns", 0] }], "Remove the town Helsinki");
   });
 
-  it("contour map: colours and smoothing", () => {
+  it("contours: add, colours, smoothing, remove; towns: remove and add back", () => {
     const onEdit = vi.fn();
-    render(<ContourmapForm obj={{ qid: "c", layer_type: "contourmap", area: "finland", parameter: "Temperature", isobands: "json:isobands/temperature.json" }} path={P} blocks={BLOCKS} onEdit={onEdit} />);
-    fireEvent.change(screen.getByLabelText("Isobands"), { target: { value: "json:isobands/wind.json" } });
-    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "isobands"], value: "json:isobands/wind.json" }], "Set the colours");
-    fireEvent.change(screen.getByLabelText("Smoothing"), { target: { value: "shape2ps" } });
-    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "smoothing"], value: "shape2ps" }], "Smoothing shape2ps");
+    const both = { ...wm, contours: [{ parameter: "Temperature", isobands: "json:isobands/temperature.json" }] };
+    const { rerender } = render(<WeathermapForm obj={both} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    fireEvent.change(screen.getByLabelText("Colours of contours 1"), { target: { value: "json:isobands/wind.json" } });
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "contours", 0, "isobands"], value: "json:isobands/wind.json" }], "Contours 1: colours");
+    fireEvent.change(screen.getByLabelText("Smoothing of contours 1"), { target: { value: "shape2ps" } });
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "contours", 0, "smoothing"], value: "shape2ps" }], "Contours 1: smoothing shape2ps");
+    fireEvent.click(screen.getByRole("button", { name: "Add contours" }));
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "insert", path: [...P, "contours"], index: 1, value: { parameter: "Temperature", isobands: "json:isobands/temperature.json" } }], "Add contours");
+    fireEvent.click(screen.getByRole("button", { name: "Remove contours 1" }));
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "remove", path: [...P, "contours"] }], "Remove contours 1");
+    fireEvent.click(screen.getByRole("button", { name: "Remove towns" }));
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "remove", path: [...P, "towns"] }, { op: "remove", path: [...P, "show"] }, { op: "remove", path: [...P, "symbols"] }], "Remove the towns");
+    const contourOnly = { qid: "c", layer_type: "weathermap", area: "finland", contours: [{ parameter: "Temperature" }] };
+    rerender(<WeathermapForm obj={contourOnly} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    expect(screen.getByText(/needs colours or isolines/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add towns" }));
+    expect(onEdit.mock.lastCall![0]).toMatchObject([{ op: "set", path: [...P, "towns"] }, { op: "set", path: [...P, "show"], value: ["symbol", "temperature"] }]);
   });
 
   it("superblock: one field per declared parameter, typed; empty is the default; problems are shown", () => {
@@ -126,8 +144,8 @@ describe("press view with blocks", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add block…" }));
     fireEvent.click(screen.getByRole("button", { name: "Add block" }));
     await act(async () => {});
-    expect(postMock.mock.calls[0]![1]).toMatchObject({ label: "Add weather map weathermap", edits: [{ json: [{ op: "insert", path: ["views", 0, "layers"], index: 1,
-      value: { qid: "weathermap", layer_type: "weathermap", area: "finland", symbols: "fmi_classic", show: ["symbol", "temperature"] } }] }] });
+    expect(postMock.mock.calls[0]![1]).toMatchObject({ label: "Add weather map map", edits: [{ json: [{ op: "insert", path: ["views", 0, "layers"], index: 1,
+      value: { qid: "map", layer_type: "weathermap", area: "finland", symbols: "fmi_classic", show: ["symbol", "temperature"] } }] }] });
   });
 
   it("a selected block shows its form above all its settings", async () => {

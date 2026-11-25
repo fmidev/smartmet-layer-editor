@@ -143,7 +143,7 @@ export function addLayerEdits(product: JsonValue, kind: NewLayerKind, where: Add
 }
 
 /** The press blocks "Add block" offers (press blocks design 2026-11-26). */
-export type NewBlockKind = "weathermap" | "contourmap" | "superblock";
+export type NewBlockKind = "map" | "superblock";
 
 /** Adds a block made by `make` from a fresh qid (`base`, else the kind), placed as addLayerEdits places a layer. */
 export function addBlockEdits(product: JsonValue, kind: NewBlockKind, where: AddWhere, make: (qid: string) => Obj, base?: string): PressEditResult & { qid?: string } {

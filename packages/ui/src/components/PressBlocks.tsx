@@ -3,7 +3,7 @@
 // isoband scales, superblock definitions — comes from /api/press/blocks.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { parseParameter, superblockProblems, WEATHERMAP_SHOW, type JsonEdit, type JsonPath, type JsonValue, type SuperblockParameter } from "@smartmet-layer-editor/core";
+import { MAP_SHOW, MAP_TOWNS, parseParameter, superblockProblems, type JsonEdit, type JsonPath, type JsonValue, type SuperblockParameter } from "@smartmet-layer-editor/core";
 import type { PressBlocksDto } from "@smartmet-layer-editor/server/dto";
 import { api } from "../api";
 import { formatRoute } from "../route";
@@ -28,15 +28,17 @@ export function usePressBlocks(customer: string | undefined, reload = 0): PressB
 }
 
 export type BlockChoice =
-  | { kind: "weathermap"; area?: string; symbols?: string }
-  | { kind: "contourmap"; area: string; isobands?: string; parameter: string }
+  | { kind: "map"; area?: string; towns: boolean; symbols?: string; contour?: { parameter: string; isobands?: string } }
   | { kind: "superblock"; definition: string };
 
-/** The "Add block" dialog: what to add and the names it needs. */
+type MapPreset = "symbols" | "contours" | "both";
+
+/** The "Add block" dialog: a weather map (symbols and temperatures, contours, or both) or a superblock. */
 export function PressAddBlock({ customer, blocks, onAdd, onCancel }: {
   customer: string; blocks: PressBlocksDto | string | undefined; onAdd: (c: BlockChoice) => void; onCancel: () => void;
 }) {
-  const [kind, setKind] = useState<BlockChoice["kind"]>("weathermap");
+  const [kind, setKind] = useState<BlockChoice["kind"]>("map");
+  const [preset, setPreset] = useState<MapPreset>("symbols");
   const [area, setArea] = useState("");
   const [symbols, setSymbols] = useState("");
   const [isobands, setIsobands] = useState("");
@@ -59,13 +61,15 @@ export function PressAddBlock({ customer, blocks, onAdd, onCancel }: {
     return () => document.removeEventListener("keydown", onKey, true);
   }, [onCancel]);
 
-  const missing = kind === "contourmap" && !area ? `A contour map needs an area preset: ${customer} has none (areas/<name>.json)`
+  const towns = kind === "map" && preset !== "contours", contours = kind === "map" && preset !== "symbols";
+  const missing = contours && !area ? `Contours need an area preset: ${customer} has none (areas/<name>.json)`
+    : contours && !isobands ? `Contours need colours: ${customer} has no isoband scales (layers/isobands/<name>.json)`
     : kind === "superblock" && !definition ? `${customer} has no superblock definitions (superblocks/<name>.json)` : undefined;
   const add = () => {
     if (missing) return;
-    if (kind === "weathermap") onAdd({ kind, ...(area ? { area } : {}), ...(symbols ? { symbols } : {}) });
-    else if (kind === "contourmap") onAdd({ kind, area, parameter: parameter.trim() || "Temperature", ...(isobands ? { isobands } : {}) });
-    else onAdd({ kind, definition });
+    if (kind === "superblock") { onAdd({ kind, definition }); return; }
+    onAdd({ kind, towns, ...(area ? { area } : {}), ...(towns && symbols ? { symbols } : {}),
+      ...(contours ? { contour: { parameter: parameter.trim() || "Temperature", ...(isobands ? { isobands } : {}) } } : {}) });
   };
   const chosen = supers.find((s) => s.name === definition);
   return (
@@ -74,24 +78,24 @@ export function PressAddBlock({ customer, blocks, onAdd, onCancel }: {
         <h3 id="add-block-title">Add block</h3>
         {typeof blocks === "string" ? <p className="error" role="alert">{blocks}</p> : blocks === undefined ? <p className="note">Loading what {customer} has…</p> : <>
           <div className="press-block-kinds" role="radiogroup" aria-label="Block">
-            {([["weathermap", "Weather map", "weather symbols and temperatures at towns"], ["contourmap", "Contour map", "coloured areas of a parameter"],
-              ["superblock", "Superblock", "a composed block of this customer"]] as const).map(([k, title, what]) => (
-              <label key={k}><input type="radio" name="block-kind" checked={kind === k} onChange={() => setKind(k)} /> <b>{title}</b> <span className="note">{what}</span></label>
+            {([["symbols", "Weather map", "weather symbols and temperatures at towns"], ["contours", "Contour map", "coloured areas of a parameter"],
+              ["both", "Contours and symbols", "symbols and temperatures over coloured areas"]] as const).map(([k, title, what]) => (
+              <label key={k}><input type="radio" name="block-kind" checked={kind === "map" && preset === k} onChange={() => { setKind("map"); setPreset(k); }} /> <b>{title}</b> <span className="note">{what}</span></label>
             ))}
+            <label><input type="radio" name="block-kind" checked={kind === "superblock"} onChange={() => setKind("superblock")} /> <b>Superblock</b> <span className="note">a composed block of this customer</span></label>
           </div>
           <div className="press-block-options">
-            {kind !== "superblock" && <label>Area <select aria-label="Area" value={area} onChange={(e) => setArea(e.target.value)}>
-              {kind === "weathermap" && <option value="">(none: towns placed by hand)</option>}
+            {kind === "map" && <label>Area <select aria-label="Area" value={area} onChange={(e) => setArea(e.target.value)}>
+              {!contours && <option value="">(none: towns placed by hand)</option>}
               {areas.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
             </select></label>}
-            {kind === "weathermap" && <label>Symbols <select aria-label="Symbol set" value={symbols} onChange={(e) => setSymbols(e.target.value)}>
+            {towns && <label>Symbols <select aria-label="Symbol set" value={symbols} onChange={(e) => setSymbols(e.target.value)}>
               <option value="">(none)</option>
               {sets.map((s) => <option key={s.set} value={s.set}>{s.set}{s.parameter ? ` (${s.parameter})` : ""}</option>)}
             </select></label>}
-            {kind === "contourmap" && <>
+            {contours && <>
               <label>Parameter <input aria-label="Parameter" value={parameter} onChange={(e) => setParameter(e.target.value)} /></label>
               <label>Colours <select aria-label="Isobands" value={isobands} onChange={(e) => setIsobands(e.target.value)}>
-                <option value="">(none)</option>
                 {dto!.isobands.map((i) => <option key={i.value} value={i.value}>{i.name}</option>)}
               </select></label>
             </>}
@@ -163,10 +167,29 @@ function NameSelect({ label, value, names, none, onPick }: { label: string; valu
 const setOrRemove = (path: JsonPath, key: string, v: JsonValue | undefined, has: boolean): JsonEdit[] =>
   v === undefined ? (has ? [{ op: "remove", path: [...path, key] }] : []) : [{ op: "set", path: [...path, key], value: v }];
 
-/** The form of a weather map block. */
+/** The colours of a contour (an isoband scale of the customer or the shared resources; inline isobands are shown as such). */
+function ColoursSelect({ value, scales, onPick, label }: { value: JsonValue | undefined; scales: PressBlocksDto["isobands"]; onPick: (v: string | undefined) => void; label: string }) {
+  if (Array.isArray(value)) return <span className="note">{value.length} isobands written in the block</span>;
+  const iso = typeof value === "string" ? value : undefined;
+  return (
+    <select aria-label={label} value={iso ?? ""} onChange={(e) => onPick(e.target.value || undefined)}>
+      <option value="">(none)</option>
+      {[...scales.map((s) => [s.value, s.name] as const), ...(iso && !scales.some((s) => s.value === iso) ? [[iso, `${iso} (not found)`] as const] : [])]
+        .map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+    </select>
+  );
+}
+
+/**
+ * The form of a weather map block (press blocks design 2026-11-26, amended): placement and area, its contours (drawn
+ * first, in order) and its towns with what is shown at them (drawn on top).
+ */
 export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: JsonPath; blocks: PressBlocksDto | undefined; onEdit: Edit }) {
   useHelpTopic("press-block");
-  const towns = Array.isArray(obj.towns) ? obj.towns : [];
+  const scales = blocks?.isobands ?? [];
+  const contours = Array.isArray(obj.contours) ? obj.contours : [];
+  const hasTowns = Array.isArray(obj.towns);
+  const towns = hasTowns ? obj.towns as JsonValue[] : [];
   const show = Array.isArray(obj.show) ? obj.show.filter((s): s is string => typeof s === "string") : ["symbol", "temperature"];
   const [add, setAdd] = useState({ name: "", lon: "", lat: "" });
   const [addBad, setAddBad] = useState<string>();
@@ -185,8 +208,16 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
     if (!add.name.trim()) { setAddBad("Enter a name"); return; }
     if (add.lon.trim() === "" || add.lat.trim() === "" || !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90) { setAddBad("Enter the longitude and latitude"); return; }
     const value = { name: add.name.trim(), longitude: lon, latitude: lat };
-    onEdit([Array.isArray(obj.towns) ? { op: "insert", path: [...path, "towns"], index: towns.length, value } : { op: "set", path: [...path, "towns"], value: [value] }], `Add the town ${value.name}`);
+    onEdit([hasTowns ? { op: "insert", path: [...path, "towns"], index: towns.length, value } : { op: "set", path: [...path, "towns"], value: [value] }], `Add the town ${value.name}`);
     setAdd({ name: "", lon: "", lat: "" }); setAddBad(undefined);
+  };
+  const contourSet = (i: number, key: string, v: JsonValue | undefined, label: string) => {
+    const c = isObj(contours[i]) ? contours[i] as Obj : {};
+    onEdit(setOrRemove([...path, "contours", i], key, v, c[key] !== undefined), label);
+  };
+  const addContour = () => {
+    const value: Obj = { parameter: "Temperature", ...(scales[0] ? { isobands: (scales.find((x) => x.name === "temperature") ?? scales[0]).value } : {}) };
+    onEdit([Array.isArray(obj.contours) ? { op: "insert", path: [...path, "contours"], index: contours.length, value } : { op: "set", path: [...path, "contours"], value: [value] }], "Add contours");
   };
   return (
     <section className="press-block-form" aria-label="Weather map">
@@ -194,81 +225,84 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
       <div className="press-block-row">
         <NameSelect label="Area" value={typeof obj.area === "string" ? obj.area : undefined} names={blocks?.areas.filter((a) => !a.problem).map((a) => a.name) ?? []}
           none="(none)" onPick={(v) => onEdit(setOrRemove(path, "area", v, obj.area !== undefined), v ? `Area ${v}` : "Remove the area")} />
-        <NameSelect label="Symbols" value={typeof obj.symbols === "string" ? obj.symbols : undefined} names={blocks?.symbolSets.filter((s) => !s.problem).map((s) => s.set) ?? []}
-          none="(none)" onPick={(v) => onEdit(setOrRemove(path, "symbols", v, obj.symbols !== undefined), v ? `Symbols ${v}` : "Remove the symbol set")} />
         {isObj(obj.area) && <span className="note">area: inline projection</span>}
         <AreaLink area={obj.area} blocks={blocks} />
       </div>
-      {Array.isArray(obj.items) ? <p className="note">Drawn at each town: {obj.items.length} item{obj.items.length === 1 ? "" : "s"} (items, below).</p> : (
-        <fieldset className="press-block-row"><legend>Show</legend>
-          {WEATHERMAP_SHOW.map((s) => (
-            <label key={s}><input type="checkbox" checked={show.includes(s)} onChange={(e) => {
-              const next = WEATHERMAP_SHOW.filter((x) => (x === s ? e.target.checked : show.includes(x)));
-              onEdit([{ op: "set", path: [...path, "show"], value: next }], `Show ${next.join(", ") || "nothing"}`);
-            }} /> {s}</label>
-          ))}
-        </fieldset>
-      )}
-      <table className="press-towns" aria-label="Towns">
-        <thead><tr><th>Town</th><th>Longitude</th><th>Latitude</th><th /></tr></thead>
-        <tbody>
-          {towns.map((t, i) => {
-            const o = isObj(t) ? t : {};
-            return (
-              <tr key={i}>
-                <td><Field label={`Name of town ${i + 1}`} size={12} value={shown(o.name)} onApply={(x) => town(i, "name", x)} /></td>
-                <td><Field label={`Longitude of town ${i + 1}`} numeric size={6} value={shown(o.longitude)} onApply={(x) => town(i, "longitude", x)} /></td>
-                <td><Field label={`Latitude of town ${i + 1}`} numeric size={6} value={shown(o.latitude)} onApply={(x) => town(i, "latitude", x)} /></td>
-                <td>{isObj(o.place) && <span className="note" title="Placed by hand in the block">placed </span>}
-                  <button className="icon" aria-label={`Remove town ${i + 1}`} title="Remove the town" onClick={() => onEdit([{ op: "remove", path: [...path, "towns", i] }], `Remove the town ${shown(o.name)}`)}>×</button></td>
-              </tr>
-            );
-          })}
-          <tr>
-            <td><input aria-label="New town name" size={12} placeholder="name" value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} /></td>
-            <td><input aria-label="New town longitude" size={6} placeholder="lon" value={add.lon} onChange={(e) => setAdd({ ...add, lon: e.target.value })} /></td>
-            <td><input aria-label="New town latitude" size={6} placeholder="lat" value={add.lat} onChange={(e) => setAdd({ ...add, lat: e.target.value })}
-              onKeyDown={(e) => { if (e.key === "Enter") addTown(); }} /></td>
-            <td><button onClick={addTown}>Add town</button></td>
-          </tr>
-        </tbody>
-      </table>
-      {addBad && <p className="error" role="alert">{addBad}</p>}
-    </section>
-  );
-}
+      {contours.length > 0 && !obj.area && <p className="note">Contours need an area.</p>}
 
-/** The form of a contour map block. */
-export function ContourmapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: JsonPath; blocks: PressBlocksDto | undefined; onEdit: Edit }) {
-  useHelpTopic("press-block");
-  const scales = blocks?.isobands ?? [];
-  const iso = typeof obj.isobands === "string" ? obj.isobands : undefined;
-  return (
-    <section className="press-block-form" aria-label="Contour map">
-      <Placement obj={obj} path={path} keys={["x", "y", "width", "height"]} onEdit={onEdit} />
-      <div className="press-block-row">
-        <NameSelect label="Area" value={typeof obj.area === "string" ? obj.area : undefined} names={blocks?.areas.filter((a) => !a.problem).map((a) => a.name) ?? []}
-          onPick={(v) => { if (v) onEdit([{ op: "set", path: [...path, "area"], value: v }], `Area ${v}`); }} />
-        <AreaLink area={obj.area} blocks={blocks} />
-        <label>Parameter <Field label="Parameter" size={14} value={shown(obj.parameter)} onApply={(t) => {
-          if (!t.trim()) return "Enter a parameter";
-          onEdit([{ op: "set", path: [...path, "parameter"], value: t.trim() }], `Parameter ${t.trim()}`);
-        }} /></label>
-      </div>
-      <div className="press-block-row">
-        {Array.isArray(obj.isobands) ? <span className="note">Colours: {obj.isobands.length} isobands written in the block (below)</span> : (
-          <label>Colours <select aria-label="Isobands" value={iso ?? ""} onChange={(e) => onEdit(setOrRemove(path, "isobands", e.target.value || undefined, obj.isobands !== undefined), e.target.value ? "Set the colours" : "Remove the colours")}>
-            <option value="">(none)</option>
-            {[...scales.map((s) => [s.value, s.name] as const), ...(iso && !scales.some((s) => s.value === iso) ? [[iso, `${iso} (not found)`] as const] : [])]
-              .map(([v, n]) => <option key={v} value={v}>{n}</option>)}
-          </select></label>
-        )}
-        <label>Smoothing <select aria-label="Smoothing" value={typeof obj.smoothing === "string" ? obj.smoothing : isObj(obj.smoothing) ? "custom" : "none"}
-          onChange={(e) => { if (e.target.value !== "custom") onEdit(setOrRemove(path, "smoothing", e.target.value === "none" ? undefined : e.target.value, obj.smoothing !== undefined), `Smoothing ${e.target.value}`); }}>
-          <option value="none">none</option><option value="shape2ps">as shape2ps</option>
-          {isObj(obj.smoothing) && <option value="custom">custom (below)</option>}
-        </select></label>
-      </div>
+      <fieldset className="press-block-part"><legend>Contours</legend>
+        {contours.length === 0 && <p className="note">None: a map of symbols only.</p>}
+        {contours.map((c, i) => {
+          const o = isObj(c) ? c : {};
+          const n = i + 1;
+          return (
+            <div key={i} className="press-block-row" role="group" aria-label={`Contours ${n}`}>
+              <label>Parameter <Field label={`Parameter of contours ${n}`} size={12} value={shown(o.parameter)} onApply={(t) => {
+                if (!t.trim()) return "Enter a parameter";
+                contourSet(i, "parameter", t.trim(), `Contours ${n}: ${t.trim()}`);
+              }} /></label>
+              <label>Colours <ColoursSelect label={`Colours of contours ${n}`} value={o.isobands} scales={scales}
+                onPick={(v) => contourSet(i, "isobands", v, v ? `Contours ${n}: colours` : `Contours ${n}: no colours`)} /></label>
+              <label>Smoothing <select aria-label={`Smoothing of contours ${n}`} value={typeof o.smoothing === "string" ? o.smoothing : isObj(o.smoothing) ? "custom" : "none"}
+                onChange={(e) => { if (e.target.value !== "custom") contourSet(i, "smoothing", e.target.value === "none" ? undefined : e.target.value, `Contours ${n}: smoothing ${e.target.value}`); }}>
+                <option value="none">none</option><option value="shape2ps">as shape2ps</option>
+                {isObj(o.smoothing) && <option value="custom">custom (All settings)</option>}
+              </select></label>
+              {o.isobands === undefined && o.isolines === undefined && <span className="error"> needs colours or isolines</span>}
+              <button className="icon" aria-label={`Remove contours ${n}`} title="Remove these contours"
+                onClick={() => onEdit(contours.length === 1 ? [{ op: "remove", path: [...path, "contours"] }] : [{ op: "remove", path: [...path, "contours", i] }], `Remove contours ${n}`)}>×</button>
+            </div>
+          );
+        })}
+        <button onClick={addContour}>Add contours</button>
+      </fieldset>
+
+      <fieldset className="press-block-part"><legend>Towns</legend>
+        {!hasTowns ? <>
+          <p className="note">None: a contour map only.</p>
+          <button onClick={() => onEdit([{ op: "set", path: [...path, "towns"], value: MAP_TOWNS.map(([name, longitude, latitude]) => ({ name, longitude, latitude })) },
+            ...(obj.show === undefined ? [{ op: "set", path: [...path, "show"], value: ["symbol", "temperature"] } as JsonEdit] : [])], "Add towns")}>Add towns</button>
+        </> : <>
+          <div className="press-block-row">
+            <NameSelect label="Symbols" value={typeof obj.symbols === "string" ? obj.symbols : undefined} names={blocks?.symbolSets.filter((s) => !s.problem).map((s) => s.set) ?? []}
+              none="(none)" onPick={(v) => onEdit(setOrRemove(path, "symbols", v, obj.symbols !== undefined), v ? `Symbols ${v}` : "Remove the symbol set")} />
+            {Array.isArray(obj.items) ? <span className="note">Drawn at each town: {obj.items.length} item{obj.items.length === 1 ? "" : "s"} (All settings).</span> : (
+              <span role="group" aria-label="Show">Show {MAP_SHOW.map((s) => (
+                <label key={s}><input type="checkbox" checked={show.includes(s)} onChange={(e) => {
+                  const next = MAP_SHOW.filter((x) => (x === s ? e.target.checked : show.includes(x)));
+                  onEdit([{ op: "set", path: [...path, "show"], value: next }], `Show ${next.join(", ") || "nothing"}`);
+                }} /> {s}</label>
+              ))}</span>
+            )}
+            <button onClick={() => onEdit(["towns", "show", "items", "symbols", "times"].filter((k) => obj[k] !== undefined).map((k) => ({ op: "remove", path: [...path, k] }) as JsonEdit), "Remove the towns")}>Remove towns</button>
+          </div>
+          <table className="press-towns" aria-label="Towns">
+            <thead><tr><th>Town</th><th>Longitude</th><th>Latitude</th><th /></tr></thead>
+            <tbody>
+              {towns.map((t, i) => {
+                const o = isObj(t) ? t : {};
+                return (
+                  <tr key={i}>
+                    <td><Field label={`Name of town ${i + 1}`} size={12} value={shown(o.name)} onApply={(x) => town(i, "name", x)} /></td>
+                    <td><Field label={`Longitude of town ${i + 1}`} numeric size={6} value={shown(o.longitude)} onApply={(x) => town(i, "longitude", x)} /></td>
+                    <td><Field label={`Latitude of town ${i + 1}`} numeric size={6} value={shown(o.latitude)} onApply={(x) => town(i, "latitude", x)} /></td>
+                    <td>{isObj(o.place) && <span className="note" title="Placed by hand in the block">placed </span>}
+                      <button className="icon" aria-label={`Remove town ${i + 1}`} title="Remove the town" onClick={() => onEdit([{ op: "remove", path: [...path, "towns", i] }], `Remove the town ${shown(o.name)}`)}>×</button></td>
+                  </tr>
+                );
+              })}
+              <tr>
+                <td><input aria-label="New town name" size={12} placeholder="name" value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} /></td>
+                <td><input aria-label="New town longitude" size={6} placeholder="lon" value={add.lon} onChange={(e) => setAdd({ ...add, lon: e.target.value })} /></td>
+                <td><input aria-label="New town latitude" size={6} placeholder="lat" value={add.lat} onChange={(e) => setAdd({ ...add, lat: e.target.value })}
+                  onKeyDown={(e) => { if (e.key === "Enter") addTown(); }} /></td>
+                <td><button onClick={addTown}>Add town</button></td>
+              </tr>
+            </tbody>
+          </table>
+          {addBad && <p className="error" role="alert">{addBad}</p>}
+        </>}
+      </fieldset>
     </section>
   );
 }

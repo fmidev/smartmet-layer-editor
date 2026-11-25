@@ -3,6 +3,7 @@
 import type { JsonEdit } from "../jsondoc/edit.js";
 import type { JsonPath, JsonValue } from "../types.js";
 import { findNode, pressTree, valueAt, walk, type PressNode } from "./model.js";
+import { MAP_BLOCK_TYPE } from "./blocks.js";
 import { isPureTranslate, parseTranslate, withTranslate } from "./transform.js";
 
 
@@ -24,10 +25,10 @@ function nodesOf(product: JsonValue, qids: string[]): PressNode[] | string {
 }
 
 /** Press layers placed by their own `x`, `y` keys (press-layers.md §4–7). */
-export const XY_LAYERS = new Set(["table", "timetext", "textblock", "image", "extreme", "chart", "group", "weathermap", "contourmap", "superblock"]);
+export const XY_LAYERS = new Set(["table", "timetext", "textblock", "image", "extreme", "chart", "group", MAP_BLOCK_TYPE, "superblock"]);
 
 /** The press blocks that are single layers in the file but draw parts of their own (marked `<qid>.<part>`). */
-export const BLOCK_LAYERS = new Set(["weathermap", "contourmap", "superblock"]);
+export const BLOCK_LAYERS = new Set([MAP_BLOCK_TYPE, "superblock"]);
 
 /**
  * How a layer is moved: a legacy `tag: "g"` group by its translate, a `group` layer, a block and a press layer by
@@ -191,7 +192,7 @@ export function ungroupEdits(product: JsonValue, qid: string): PressEditResult {
 
 /** Press layers sized by their own keys: both width and height, or only the wrap width. */
 export const RESIZABLE: Record<string, ("width" | "height")[]> = {
-  chart: ["width", "height"], image: ["width", "height"], textblock: ["width"], weathermap: ["width", "height"], contourmap: ["width", "height"],
+  chart: ["width", "height"], image: ["width", "height"], textblock: ["width"], [MAP_BLOCK_TYPE]: ["width", "height"],
 };
 
 /** Edits that give a layer a new size (rounded to 0.1; at least 1), for the keys its type has. */

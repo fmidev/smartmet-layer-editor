@@ -7,41 +7,52 @@ import type { JsonValue } from "../types.js";
 type Obj = { [k: string]: JsonValue };
 const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Towns of a new weather map: [name, longitude, latitude]. */
-export const WEATHERMAP_TOWNS: [string, number, number][] = [
+/** Towns of a new map block: [name, longitude, latitude]. */
+export const MAP_TOWNS: [string, number, number][] = [
   ["Helsinki", 24.94, 60.17], ["Turku", 22.27, 60.45], ["Tampere", 23.76, 61.5], ["Vaasa", 21.62, 63.1],
   ["Jyväskylä", 25.73, 62.24], ["Kuopio", 27.68, 62.89], ["Joensuu", 29.76, 62.6], ["Oulu", 25.47, 65.01],
   ["Rovaniemi", 25.72, 66.5], ["Ivalo", 27.55, 68.66],
 ];
 
-/** The shortcuts of a weathermap's `show` (when it has no `items`). */
-export const WEATHERMAP_SHOW = ["symbol", "temperature", "wind"] as const;
+/**
+ * The layer type of the map block (confirmed by the WMS side, 2026-11-26): `weathermap`, which also takes contours
+ * and an overlay. Not "map": that is the Dali GIS map layer (also inside `background.map` and `overlay[].map`).
+ */
+export const MAP_BLOCK_TYPE = "weathermap";
+
+/** The shortcuts of a map's `show` (when it has towns but no `items`). */
+export const MAP_SHOW = ["symbol", "temperature", "wind"] as const;
 
 /** The size of a new map block in page points (a portrait map of Finland). */
 export const MAP_BLOCK_SIZE = { width: 180, height: 295 };
 
-export interface WeathermapOptions { area?: string; symbols?: string }
+/** One contour layer of a map block: a parameter with isobands and/or isolines. */
+export interface MapContour { parameter: string; isobands?: string }
 
-/** A new weather map: weather symbols and temperatures at the towns, in an area preset, with a symbol set. */
-export function newWeathermap(qid: string, x: number, y: number, o: WeathermapOptions = {}): Obj {
-  return {
-    qid, layer_type: "weathermap", x, y, ...MAP_BLOCK_SIZE,
-    ...(o.area ? { area: o.area } : {}),
-    ...(o.symbols ? { symbols: o.symbols } : {}),
-    towns: WEATHERMAP_TOWNS.map(([name, longitude, latitude]) => ({ name, longitude, latitude })),
-    show: ["symbol", "temperature"],
-  };
+export interface MapOptions {
+  area?: string;
+  /** contours drawn under the town items, in order */
+  contours?: MapContour[];
+  /** weather symbols and temperatures at the default towns */
+  towns?: boolean;
+  /** the symbol set of the town symbols */
+  symbols?: string;
 }
 
-export interface ContourmapOptions { area: string; isobands?: string; parameter?: string }
-
-/** A new contour map of a parameter (default the temperature) in an area preset. */
-export function newContourmap(qid: string, x: number, y: number, o: ContourmapOptions): Obj {
-  return {
-    qid, layer_type: "contourmap", x, y, ...MAP_BLOCK_SIZE, area: o.area,
-    parameter: o.parameter ?? "Temperature",
-    ...(o.isobands ? { isobands: o.isobands } : {}),
-  };
+/**
+ * A new weather map block (press blocks design 2026-11-26, amended: it also takes the contours of the removed contourmap): the
+ * contours drawn first, then the town items. A plain symbol map or a plain contour map leaves one part out.
+ */
+export function newMap(qid: string, x: number, y: number, o: MapOptions = {}): Obj {
+  const out: Obj = { qid, layer_type: MAP_BLOCK_TYPE, x, y, ...MAP_BLOCK_SIZE };
+  if (o.area) out.area = o.area;
+  if (o.contours?.length) out.contours = o.contours.map((c) => ({ parameter: c.parameter, ...(c.isobands ? { isobands: c.isobands } : {}) }));
+  if (o.towns) {
+    if (o.symbols) out.symbols = o.symbols;
+    out.towns = MAP_TOWNS.map(([name, longitude, latitude]) => ({ name, longitude, latitude }));
+    out.show = ["symbol", "temperature"];
+  }
+  return out;
 }
 
 /** A new superblock instance: its definition's defaults until settings are given. */

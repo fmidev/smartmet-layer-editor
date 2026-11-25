@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { addBlockEdits, newContourmap, newPressProduct, newSuperblock, newWeathermap, parseParameter, superblockProblems, type SuperblockParameter } from "../src/index.js";
+import { addBlockEdits, MAP_BLOCK_TYPE, newMap, newPressProduct, newSuperblock, parseParameter, superblockProblems, type SuperblockParameter } from "../src/index.js";
 
 describe("new blocks", () => {
-  it("a weather map: symbols and temperatures at ten towns, in the area with the symbol set", () => {
-    const w = newWeathermap("wm", 20, 60, { area: "finland", symbols: "fmi_classic" });
-    expect(w).toMatchObject({ qid: "wm", layer_type: "weathermap", x: 20, y: 60, width: 180, height: 295, area: "finland", symbols: "fmi_classic", show: ["symbol", "temperature"] });
-    expect(w.towns).toHaveLength(10);
-    expect(newWeathermap("w", 0, 0)).not.toHaveProperty("area");
+  it("a map with symbols and temperatures at ten towns, in the area with the symbol set", () => {
+    const m = newMap("m", 20, 60, { area: "finland", towns: true, symbols: "fmi_classic" });
+    expect(m).toMatchObject({ qid: "m", layer_type: MAP_BLOCK_TYPE, x: 20, y: 60, width: 180, height: 295, area: "finland", symbols: "fmi_classic", show: ["symbol", "temperature"] });
+    expect(m.towns).toHaveLength(10);
+    expect(m).not.toHaveProperty("contours");
   });
-  it("a contour map of the temperature, a superblock with its defaults", () => {
-    expect(newContourmap("c", 1, 2, { area: "finland", isobands: "json:isobands/temperature.json" }))
-      .toEqual({ qid: "c", layer_type: "contourmap", x: 1, y: 2, width: 180, height: 295, area: "finland", parameter: "Temperature", isobands: "json:isobands/temperature.json" });
+  it("a contour map, and contours under the town items", () => {
+    expect(newMap("c", 1, 2, { area: "finland", contours: [{ parameter: "Temperature", isobands: "json:isobands/temperature.json" }] })).toEqual({
+      qid: "c", layer_type: MAP_BLOCK_TYPE, x: 1, y: 2, width: 180, height: 295, area: "finland",
+      contours: [{ parameter: "Temperature", isobands: "json:isobands/temperature.json" }] });
+    const both = newMap("b", 0, 0, { area: "finland", contours: [{ parameter: "Temperature" }], towns: true });
+    expect(Object.keys(both)).toEqual(["qid", "layer_type", "x", "y", "width", "height", "area", "contours", "towns", "show"]);
+    expect(MAP_BLOCK_TYPE).not.toBe("map"); // the Dali GIS map layer
+  });
+  it("a superblock with its defaults", () => {
     expect(newSuperblock("day2", 0, 300, "mappanel")).toEqual({ qid: "day2", layer_type: "superblock", definition: "mappanel", x: 0, y: 300, settings: {} });
   });
   it("is added like a layer, with a fresh qid", () => {
