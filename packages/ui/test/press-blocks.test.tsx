@@ -15,6 +15,7 @@ const BLOCKS: PressBlocksDto = {
   customer: "press",
   areas: [{ name: "finland", file: "dali/customers/press/areas/finland.json" }, { name: "bad", file: "x", problem: "has no projection" }],
   symbolSets: [{ set: "fmi_classic", file: "f", parameter: "WeatherSymbol3" }],
+  shapes: [{ name: "finland", value: "json:shapes/finland.json", file: "f" }],
   isobands: [{ name: "temperature", value: "json:isobands/temperature.json", file: "t" }, { name: "wind", value: "json:isobands/wind.json", file: "w" }],
   superblocks: [{ name: "mappanel", file: "s", hash: "h", title: "Map panel", description: "Day title, weather map, legend",
     parameters: { day: { type: "int", default: 1, label: "Day", min: 0, max: 9 }, area: { type: "string", choices: ["finland", "south"], label: "Area" }, big: { type: "bool" } } }],
