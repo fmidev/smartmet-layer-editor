@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openCheckout } from "@smartmet-layer-editor/core";
 import { nodeFs } from "@smartmet-layer-editor/core/node";
-import { hasViewBox, pressLocations, pressSymbols, pressSymbolText, pressTemplates } from "../src/press.js";
+import { hasViewBox, pressBlocks, pressLocations, pressSymbols, pressSymbolText, pressTemplates } from "../src/press.js";
 import { writeFixture } from "./fixture.js";
 
 let fx: ReturnType<typeof writeFixture>;
@@ -15,6 +15,17 @@ beforeAll(() => {
   fx.write("dali/customers/fmi/symbols/b/selkea", '<symbol id="b"/>');
   fx.write("dali/customers/fmi/symbols/logo/fmi", '<?xml version="1.0"?>\n<!-- logo -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><g viewBox="x"/></svg>');
   fx.write("dali/customers/fmi/products/sym.json", JSON.stringify({ views: [{ layers: [{ layer_type: "image", symbol: "a/laitos/selkea" }] }] }) + "\n");
+  fx.write("dali/customers/news/areas/finland.json", JSON.stringify({ projection: { crs: "EPSG:3067" }, grid: { producer: "pal", cell_m: 7490 } }));
+  fx.write("dali/customers/news/areas/bad.json", "[1]");
+  fx.write("dali/customers/news/symbols/fmi/laitos/mapping.json", JSON.stringify({ parameter: "WeatherSymbol3", values: { 1: "selkea" } }));
+  fx.write("dali/customers/news/symbols/fmi/laitos/selkea", "<symbol id=\"fmi_laitos_selkea\"/>");
+  fx.write("dali/customers/news/symbols/plain/x", "<symbol id=\"plain_x\"/>");
+  fx.write("dali/customers/news/layers/isobands/temperature.json", "[]");
+  fx.write("dali/resources/layers/isobands/temperature.json", "[]");
+  fx.write("dali/resources/layers/isobands/wind.json", "[]");
+  fx.write("dali/customers/news/superblocks/mappanel.json", JSON.stringify({ title: "Map panel", width: 200, height: 260,
+    parameters: { day: { type: "int", default: 1, label: "Day", min: 0, max: 9 }, area: { type: "string", choices: ["finland", "south"] } }, layers: [] }));
+  fx.write("dali/customers/news/superblocks/broken.json", JSON.stringify({ parameters: { x: { type: "date" } } }));
   fx.write("dali/customers/news/products/tpl/front.json", JSON.stringify({ press: {}, template: { title: "Front page", description: "Big map", fields: [{ label: "Title", key: "title" }] }, views: [] }) + "\n");
   fx.write("dali/customers/news/products/bare.json", JSON.stringify({ press: {}, template: { fields: [] }, views: [] }) + "\n");
   fx.write("dali/customers/news/products/monday.json", JSON.stringify({ press: {}, template: { title: "Front page", from: "dali/customers/news/products/tpl/front.json" }, views: [] }) + "\n");
@@ -72,5 +83,24 @@ describe("symbols usable as images", () => {
     expect(hasViewBox('<svg viewBox="0 0 0 20"/>')).toBe(false);
     expect(hasViewBox('<svg viewBox="0 0 a 20"/>')).toBe(false);
     expect(hasViewBox(undefined)).toBe(false);
+  });
+});
+
+describe("press blocks", () => {
+  it("lists areas, symbol sets with a mapping, isobands (the customer's first) and superblocks with their parameters", () => {
+    const co = openCheckout(nodeFs, fx.conf);
+    const d = pressBlocks(co, "news")!;
+    expect(d.areas).toEqual([{ name: "bad", file: "dali/customers/news/areas/bad.json", problem: "not a JSON object" },
+      { name: "finland", file: "dali/customers/news/areas/finland.json" }]);
+    expect(d.symbolSets).toEqual([{ set: "fmi/laitos", file: "dali/customers/news/symbols/fmi/laitos/mapping.json", parameter: "WeatherSymbol3" }]);
+    expect(d.isobands).toEqual([
+      { name: "temperature", value: "json:isobands/temperature.json", file: "dali/customers/news/layers/isobands/temperature.json" },
+      { name: "wind", value: "json:isobands/wind.json", file: "dali/resources/layers/isobands/wind.json" }]);
+    const [broken, panel] = d.superblocks;
+    expect(broken).toMatchObject({ name: "broken", problem: expect.stringMatching(/parameter x: type must be.*; has no layers/) });
+    expect(panel).toMatchObject({ name: "mappanel", title: "Map panel", width: 200, height: 260, hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      parameters: { day: { type: "int", default: 1, label: "Day", min: 0, max: 9 }, area: { type: "string", choices: ["finland", "south"] } } });
+    expect(panel!.problem).toBeUndefined();
+    expect(pressBlocks(co, "nobody")).toBeUndefined();
   });
 });

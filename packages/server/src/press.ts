@@ -2,7 +2,7 @@
 
 import type { FastifyInstance } from "fastify";
 import { groupLocations, listCustomers, listProducts, parseJsonDoc, symbolRefs, templateInfo, type Checkout, type JsonValue } from "@smartmet-layer-editor/core";
-import type { PressLocationsDto, PressSymbolsDto, PressTemplatesDto } from "./dto.js";
+import type { PressBlocksDto, PressLocationsDto, PressSymbolsDto, PressTemplatesDto, SuperblockParameterDto } from "./dto.js";
 import { toAbs, toRel } from "./paths.js";
 import { sha256 } from "./write.js";
 
@@ -101,6 +101,105 @@ export function pressTemplates(co: Checkout, customer: string): PressTemplatesDt
   return { customer, templates };
 }
 
+/**
+ * Where the customer-local files of the press blocks are, relative to the customer directory (press blocks design
+ * 2026-11-26, confirmed by the WMS side): a block names an area or a superblock by its bare name and a symbol set by
+ * its path; isobands are the Dali include string, resolved in the customer's then the shared layers/isobands.
+ */
+export const PRESS_BLOCK_DIRS = { areas: "areas", superblocks: "superblocks", symbols: "symbols", mapping: "mapping.json", isobands: "layers/isobands" };
+
+const PARAM_TYPES = new Set(["int", "number", "string", "bool", "object"]);
+
+/** A JSON file of the checkout as an object, or why not. */
+function readObject(co: Checkout, rel: string): { value: Record<string, JsonValue>; hash: string } | { problem: string } {
+  const abs = toAbs(co, rel);
+  const bytes = abs === undefined ? undefined : co.fs.readBytes?.(abs);
+  if (bytes === undefined) return { problem: "cannot be read" };
+  if (bytes.length > MAX_SYMBOL_BYTES) return { problem: "too large" };
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return { problem: "not UTF-8" }; }
+  const v = parseJsonDoc(text).value;
+  if (v === null || v === undefined || typeof v !== "object" || Array.isArray(v)) return { problem: "not a JSON object" };
+  return { value: v as Record<string, JsonValue>, hash: sha256(bytes) };
+}
+
+/** The .json files directly in a directory of the checkout (sorted names without .json). */
+function jsonNames(co: Checkout, relDir: string): string[] {
+  const abs = toAbs(co, relDir);
+  if (abs === undefined || !co.fs.isDir(abs)) return [];
+  return co.fs.list(abs).filter((e) => !e.isDir && !e.isSymlink && !e.name.startsWith(".") && e.name.endsWith(".json")).map((e) => e.name.slice(0, -5)).sort();
+}
+
+/** A superblock parameter declaration, or why it is not one. */
+function parameterOf(v: JsonValue | undefined): SuperblockParameterDto | string {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return "not an object";
+  const t = v.type;
+  if (typeof t !== "string" || !PARAM_TYPES.has(t)) return `type must be one of ${[...PARAM_TYPES].join(", ")}`;
+  const out: SuperblockParameterDto = { type: t as SuperblockParameterDto["type"] };
+  if (v.default !== undefined) out.default = v.default;
+  if (typeof v.label === "string") out.label = v.label;
+  if (Array.isArray(v.choices)) out.choices = v.choices;
+  if (typeof v.min === "number") out.min = v.min;
+  if (typeof v.max === "number") out.max = v.max;
+  return out;
+}
+
+/** The area presets, symbol sets with mappings, isoband scales and superblock definitions a customer's blocks can name. */
+export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | undefined {
+  if (!co.roots.includes("dali") || !listCustomers(co, "dali").includes(customer)) return undefined;
+  const base = `dali/customers/${customer}`;
+  const areas = jsonNames(co, `${base}/${PRESS_BLOCK_DIRS.areas}`).map((name) => {
+    const file = `${base}/${PRESS_BLOCK_DIRS.areas}/${name}.json`;
+    const r = readObject(co, file);
+    const problem = "problem" in r ? r.problem : r.value.projection === undefined || typeof r.value.projection !== "object" ? "has no projection" : undefined;
+    return { name, file, ...(problem ? { problem } : {}) };
+  });
+  const symbolSets: PressBlocksDto["symbolSets"] = [];
+  const symAbs = toAbs(co, `${base}/${PRESS_BLOCK_DIRS.symbols}`);
+  const walkSets = (abs: string, rel: string, depth: number) => {
+    if (depth > 6) return;
+    for (const e of co.fs.list(abs)) {
+      if (e.isSymlink || e.name.startsWith(".")) continue;
+      if (e.isDir) walkSets(`${abs}/${e.name}`, rel === "" ? e.name : `${rel}/${e.name}`, depth + 1);
+      else if (e.name === PRESS_BLOCK_DIRS.mapping && rel !== "") {
+        const file = `${base}/${PRESS_BLOCK_DIRS.symbols}/${rel}/${e.name}`;
+        const r = readObject(co, file);
+        if ("problem" in r) symbolSets.push({ set: rel, file, problem: r.problem });
+        else symbolSets.push({ set: rel, file, ...(typeof r.value.parameter === "string" ? { parameter: r.value.parameter } : {}),
+          ...(r.value.values === null || typeof r.value.values !== "object" || Array.isArray(r.value.values) ? { problem: "has no values" } : {}) });
+      }
+    }
+  };
+  if (symAbs !== undefined && co.fs.isDir(symAbs)) walkSets(symAbs, "", 0);
+  symbolSets.sort((a, b) => a.set.localeCompare(b.set));
+  const isobands: PressBlocksDto["isobands"] = [];
+  for (const dir of [`${base}/${PRESS_BLOCK_DIRS.isobands}`, `dali/resources/${PRESS_BLOCK_DIRS.isobands}`])
+    for (const name of jsonNames(co, dir)) if (!isobands.some((i) => i.name === name)) isobands.push({ name, value: `json:isobands/${name}.json`, file: `${dir}/${name}.json` });
+  const superblocks = jsonNames(co, `${base}/${PRESS_BLOCK_DIRS.superblocks}`).map((name): PressBlocksDto["superblocks"][number] => {
+    const file = `${base}/${PRESS_BLOCK_DIRS.superblocks}/${name}.json`;
+    const r = readObject(co, file);
+    if ("problem" in r) return { name, file, hash: "", parameters: {}, problem: r.problem };
+    const d = r.value;
+    const parameters: Record<string, SuperblockParameterDto> = {};
+    const problems: string[] = [];
+    if (d.parameters !== undefined && (d.parameters === null || typeof d.parameters !== "object" || Array.isArray(d.parameters))) problems.push("parameters is not an object");
+    else for (const [k, p] of Object.entries((d.parameters ?? {}) as Record<string, JsonValue>)) {
+      const q = parameterOf(p);
+      if (typeof q === "string") problems.push(`parameter ${k}: ${q}`); else parameters[k] = q;
+    }
+    if (!Array.isArray(d.layers)) problems.push("has no layers");
+    return {
+      name, file, hash: r.hash, parameters,
+      ...(typeof d.title === "string" ? { title: d.title } : {}),
+      ...(typeof d.description === "string" ? { description: d.description } : {}),
+      ...(typeof d.width === "number" ? { width: d.width } : {}),
+      ...(typeof d.height === "number" ? { height: d.height } : {}),
+      ...(problems.length ? { problem: problems.join("; ") } : {}),
+    };
+  });
+  return { customer, areas, symbolSets, isobands, superblocks };
+}
+
 export function registerPressApi(app: FastifyInstance, co: Checkout): void {
   app.get("/api/press/locations", async (request, reply) => {
     const q = request.query as Record<string, unknown>;
@@ -120,6 +219,12 @@ export function registerPressApi(app: FastifyInstance, co: Checkout): void {
     const customer = typeof q.customer === "string" ? q.customer : "";
     if (!/^[\w.-]+$/.test(customer)) return reply.code(400).send({ error: "customer is required" });
     return pressTemplates(co, customer) ?? reply.code(404).send({ error: "No such Dali customer" });
+  });
+  app.get("/api/press/blocks", async (request, reply) => {
+    const q = request.query as Record<string, unknown>;
+    const customer = typeof q.customer === "string" ? q.customer : "";
+    if (!/^[\w.-]+$/.test(customer)) return reply.code(400).send({ error: "customer is required" });
+    return pressBlocks(co, customer) ?? reply.code(404).send({ error: "No such Dali customer" });
   });
   app.get("/api/press/symbol", async (request, reply) => {
     const q = request.query as Record<string, unknown>;

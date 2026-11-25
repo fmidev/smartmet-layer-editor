@@ -465,6 +465,33 @@ export interface PressTemplatesDto {
   templates: { file: RelPath; hash: string; name: string; title?: string; description?: string; fieldCount: number }[];
 }
 
+/** A declared parameter of a superblock definition (press blocks design 2026-11-26). */
+export interface SuperblockParameterDto {
+  type: "int" | "number" | "string" | "bool" | "object";
+  default?: import("@smartmet-layer-editor/core").JsonValue;
+  label?: string;
+  choices?: import("@smartmet-layer-editor/core").JsonValue[];
+  min?: number;
+  max?: number;
+}
+
+/**
+ * GET /api/press/blocks?customer=: what the press blocks of a customer can name. The paths of the files are part of
+ * the block contract (PRESS_BLOCK_DIRS); a file that cannot be read is listed with its problem.
+ */
+export interface PressBlocksDto {
+  customer: string;
+  /** area presets: the value of a block's `area` */
+  areas: { name: string; file: RelPath; problem?: string }[];
+  /** symbol sets with a weather-code mapping: the value of a weathermap's `symbols` */
+  symbolSets: { set: string; file: RelPath; parameter?: string; problem?: string }[];
+  /** isoband colour scales of the customer and the shared resources: the value of a contourmap's `isobands` */
+  isobands: { name: string; value: string; file: RelPath }[];
+  /** superblock definitions: the value of an instance's `definition`, with what its form needs */
+  superblocks: { name: string; file: RelPath; hash: string; title?: string; description?: string; width?: number; height?: number;
+    parameters: Record<string, SuperblockParameterDto>; problem?: string }[];
+}
+
 /** GET /api/press/symbols?customer=: the symbol sets of the customer and the products using each symbol. */
 export interface PressSymbolsDto {
   customer: string;
