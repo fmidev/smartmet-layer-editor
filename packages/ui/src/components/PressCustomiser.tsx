@@ -8,6 +8,7 @@ import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
 import { sanitizeSvg } from "../press/select";
 import { SettingField } from "./PressProperties";
+import { useHelpTopic } from "../help/Help";
 
 type Obj = { [k: string]: JsonValue };
 const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -25,6 +26,7 @@ export function PressCustomiser({ file, hash, root, refresh, onSaved, notify }: 
   const info = templateInfo(root ?? null);
   const fields = templateFields(root ?? null);
   const [busy, setBusy] = useState(false);
+  useHelpTopic("press-customise");
 
   const edit = async (edits: JsonEdit[], label: string) => {
     setBusy(true);

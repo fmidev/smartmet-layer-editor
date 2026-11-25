@@ -3,6 +3,7 @@ import type { GitStatusDto, HistoryDto, StatusDto, TreeDto } from "@smartmet-lay
 import { api, events, publishServerEvent, type Connection } from "./api";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { fetchHistory, hasUnsavedEdits, onHistoryChanged, undoRedo } from "./edit/session";
+import { HelpProvider } from "./help/Help";
 import { DuplicatesView } from "./components/DuplicatesView";
 import { PressLocationsView } from "./components/PressLocationsView";
 import { PressSymbolsView } from "./components/PressSymbolsView";
@@ -179,6 +180,7 @@ export function App() {
   const columns = previewOpen ? `${width}px 5px 1fr 5px ${previewWidth}px` : `${width}px 5px 1fr 28px`;
 
   return (
+    <HelpProvider>
     <RefactorHost>
     <div className="app">
       <div className="panes" style={{ gridTemplateColumns: columns }}>
@@ -217,5 +219,6 @@ export function App() {
       )}
     </div>
     </RefactorHost>
+    </HelpProvider>
   );
 }

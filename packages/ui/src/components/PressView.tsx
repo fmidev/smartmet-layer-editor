@@ -13,6 +13,7 @@ import { PressTemplate } from "./PressTemplate";
 import { PressPalette } from "./PressPalette";
 import { PressSettingsFile } from "./PressSettingsFile";
 import { PressShape, type Pt } from "./PressShape";
+import { useHelpTopic } from "../help/Help";
 
 export interface PressViewProps {
   file: string;
@@ -52,6 +53,7 @@ function toUserVector(el: SVGGraphicsElement, dx: number, dy: number): [number, 
 }
 
 export function PressView({ file, hash, root, refresh, onSaved, notify }: PressViewProps) {
+  useHelpTopic("press-canvas");
   const tree = useMemo(() => pressTree(root ?? null), [root]);
   const index = useMemo(() => qidIndex(tree), [tree]);
   const [svgText, setSvgText] = useState<string>();

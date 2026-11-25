@@ -3,6 +3,7 @@
 // (drag adds a corner there). The page is rendered again after the save; meanwhile the outline follows the pointer.
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useHelpTopic } from "../help/Help";
 
 export type Pt = [number, number];
 
@@ -21,6 +22,7 @@ export interface PressShapeProps {
 }
 
 export function PressShape({ points, toPage, toLayerVector, size, disabled, onCommit }: PressShapeProps) {
+  useHelpTopic("press-polygon");
   const [live, setLive] = useState<Pt[]>();
   const cleanup = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cleanup.current?.(), []);

@@ -289,3 +289,18 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-overlay .press-shape-corner { fill: #fff; stroke: var(--accent); stroke-dasharray: none; pointer-events: all; cursor: move; }
 .press-overlay .press-shape-edge { fill: var(--accent); fill-opacity: 0.5; stroke: none; pointer-events: all; cursor: copy; }
 .press-overlay .press-handle { fill: var(--accent); stroke: #fff; pointer-events: all; cursor: nwse-resize; stroke-dasharray: none; }
+
+/* context help ("?") */
+.help-button { margin-left: auto; min-width: 22px; font-weight: bold; }
+.help-dialog { width: min(640px, 92vw); outline: none; }
+.help-head { display: flex; gap: 8px; align-items: center; }
+.help-head h3 { margin: 0; flex: 1; }
+.help-menu { display: flex; gap: 24px; flex-wrap: wrap; border-bottom: 1px solid var(--border); margin: 8px 0; padding-bottom: 6px; }
+.help-menu h4 { margin: 4px 0; font-size: 12px; color: var(--muted); }
+.help-menu ul { list-style: none; margin: 0; padding: 0; }
+.help-menu [aria-current="true"] { font-weight: bold; }
+.help-table { border-collapse: collapse; width: 100%; margin-top: 6px; }
+.help-table th { text-align: left; font-weight: 600; white-space: nowrap; padding: 3px 12px 3px 0; vertical-align: top; }
+.help-table td { padding: 3px 0; }
+.help-table tr + tr { border-top: 1px solid var(--border); }
+@media (max-width: 600px) { .help-table th { white-space: normal; } }

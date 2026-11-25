@@ -2,6 +2,7 @@ import type { GitStatusDto, HistoryDto, StatusDto } from "@smartmet-layer-editor
 import type { Connection } from "../api";
 import { formatRoute } from "../route";
 import { ServerStatus } from "./ServerStatus";
+import { HelpButton } from "../help/Help";
 
 export interface HistoryControls {
   history?: HistoryDto;
@@ -38,6 +39,7 @@ export function StatusBar({ status, connection, undo, git }: { status: StatusDto
           {undo.message && <span className="error" role="alert">{undo.message}</span>}
         </span>
       )}
+      <HelpButton />
       {connection !== "open" && <span className="lost" role="alert">{connection === "closed" ? "Connection lost: reload the page" : "Connection lost: reconnecting…"}</span>}
     </footer>
   );

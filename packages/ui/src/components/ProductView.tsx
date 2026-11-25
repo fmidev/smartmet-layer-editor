@@ -21,6 +21,7 @@ import { VariantsTable } from "./VariantsTable";
 import { PressView } from "./PressView";
 import { PressCustomiser } from "./PressCustomiser";
 import { templateInfo } from "@smartmet-layer-editor/core";
+import { useHelpTopic } from "../help/Help";
 
 export interface Change { seq: number; /** absent: anything may have changed */ files?: string[]; /** after an SSE reconnect: events may have been missed */ reconnect?: true }
 type ProductRoute = Extract<Route, { view: "product" }>;
@@ -133,6 +134,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
 
   const resolved = layer?.resolved;
   const mode: ProductMode = resolved || wanted === "variants" || wanted === "styles" || wanted === "press" || wanted === "customise" ? wanted : "raw"; // nothing to resolve (e.g. unparseable): show the raw text
+  useHelpTopic(mode === "styles" ? "product-styles" : mode === "variants" ? "product-variants" : "product-text", mode !== "press" && mode !== "customise");
   useEffect(() => { setScrollTo(undefined); }, [mode, layerIndex]); // positions differ per text
   useEffect(() => { setScaleNode(undefined); setSmoothNode(undefined); }, [layerIndex, mode]);
   // A line to show in the Raw editor (e.g. a style override's Edit), once the text is there.

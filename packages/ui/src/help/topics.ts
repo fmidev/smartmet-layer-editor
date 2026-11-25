@@ -1,0 +1,103 @@
+// The help of each editor mode: how the mouse and the keyboard work there. Shown by "?" (the key or the status
+// bar button) for the mode in use; the other topics are a menu away.
+
+export interface HelpTopic {
+  id: string;
+  title: string;
+  category: string;
+  /** how specific the topic is: when several apply, "?" shows the highest (the latest of equals) */
+  level: number;
+  intro?: string;
+  /** [the keys or the mouse action, what it does] */
+  rows: [string, string][];
+}
+
+export const HELP_TOPICS: HelpTopic[] = [
+  {
+    id: "general", title: "Slayer", category: "General", level: 0,
+    rows: [
+      ["?", "This help for what you are doing (not while typing in a field)"],
+      ["Esc", "Closes the help"],
+      ["Search box: ↑ ↓, Enter", "Moves through the hits, opens one"],
+      ["File tree: Enter or Space", "Opens or closes a folder"],
+      ["Undo, Redo (status bar)", "Undoes or redoes the last saved change, whichever view made it"],
+      ["« and »", "Show and hide the preview column"],
+      ["Drag a column border", "Resizes the columns"],
+      ["Value fields: Enter or leaving the field", "Applies the value; in setting fields, empty removes the setting"],
+    ],
+  },
+  {
+    id: "product-text", title: "Resolved and raw text", category: "Product", level: 1,
+    intro: "Resolved shows the product as the server reads it, includes and references filled in; Raw shows the file itself.",
+    rows: [
+      ["Resolved, Raw, Styles, Variants, Press, Customise", "Switch the view of the product"],
+      ["Click a layer in the outline", "Shows the layer in the text"],
+      ["Ctrl- or Shift-click in the outline", "Opens the layer's source file as a link (e.g. in a new tab)"],
+      ["Hover the resolved text", "Shows which file and line the value comes from, with a link"],
+      ["Ctrl-S", "Saves the edited text (where the text can be edited)"],
+      ["Ctrl-Z, Ctrl-Shift-Z", "Undo and redo in the editor before saving"],
+    ],
+  },
+  {
+    id: "product-styles", title: "Styles", category: "Product", level: 1,
+    rows: [
+      ["Preview", "Shows the style in the preview column; again turns it off"],
+      ["Edit", "Opens the layer of the style override in the text"],
+    ],
+  },
+  {
+    id: "product-variants", title: "Variants", category: "Product", level: 1,
+    rows: [
+      ["Click a row", "Selects the variant: the text and the preview follow it"],
+      ["Edit a cell, Enter", "Saves the member; Esc puts the old value back"],
+      ["Empty a cell", "Removes the member from the variant"],
+    ],
+  },
+  {
+    id: "press-canvas", title: "Press canvas", category: "Press", level: 2,
+    intro: "The page as the server renders it. Every change is saved to the product file at once; the page is rendered again about 10 s later.",
+    rows: [
+      ["V, or the Select tool", "A click selects a whole group"],
+      ["A, or the Direct tool", "A click selects one layer inside a group, or one station of a point grid"],
+      ["Shift-click", "Adds to or removes from the selection"],
+      ["Double-click a group", "Enters the group: clicks select its layers"],
+      ["Esc", "Leaves the group; outside one, clears the selection"],
+      ["Drag", "Moves the selection"],
+      ["← → ↑ ↓", "Moves the selection by 1; with Shift by 10"],
+      ["Ctrl-G, Shift-Ctrl-G", "Groups the selection; ungroups the selected group"],
+      ["Drag the corner handle", "Resizes a chart, an image (Shift: free proportions) or a text block's wrap width"],
+      ["☆ next to a setting", "Shows the setting in the template customiser"],
+      ["Fit, 100%, − and +", "Zoom"],
+    ],
+  },
+  {
+    id: "press-layers", title: "Press layer list", category: "Press", level: 2,
+    rows: [
+      ["Click a layer", "Selects it on the page; Shift-click adds it"],
+      ["●", "Hides the layer on the page (only in this view, not saved)"],
+      ["Lock", "Makes the layer unselectable on the page (not saved)"],
+    ],
+  },
+  {
+    id: "press-polygon", title: "Shaped text block", category: "Press", level: 3,
+    intro: "The polygon (shape) of the selected text block sets where its lines go; it replaces x, y and width.",
+    rows: [
+      ["Drag a corner (square)", "Moves the corner"],
+      ["Drag an edge's middle dot", "Adds a corner there and moves it"],
+      ["Click an edge's middle dot", "Adds a corner in the middle of the edge"],
+      ["Alt-click a corner", "Removes it (a shape keeps at least 3 corners)"],
+      ["Drag the text block, or ← → ↑ ↓", "Moves the whole polygon"],
+      ["shape in the properties", "The corners as numbers, for exact values"],
+    ],
+  },
+  {
+    id: "press-customise", title: "Template customiser", category: "Press", level: 2,
+    intro: "The fields the product's template exposes, with the page beside it. Fields are chosen with ☆ in the Press view.",
+    rows: [
+      ["Enter or leaving a field", "Saves the value; the page shows it about 10 s later"],
+      ["Add location, remove", "Adds or removes a row of a location list (one row always stays)"],
+    ],
+  },
+];
+
+export const topicById = (id: string): HelpTopic | undefined => HELP_TOPICS.find((t) => t.id === id);
