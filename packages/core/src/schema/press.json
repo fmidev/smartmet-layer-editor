@@ -393,9 +393,21 @@
       "layerType": "textblock",
       "settings": {
         "align": {
-          "default": "\"left\"",
-          "doc": "`\"left\"` or `\"justify\"`, else throws. See below.",
+          "default": "\"start\"",
+          "doc": "`\"start\"`, `\"left\"`, `\"right\"` or `\"justify\"`, else throws. `start` is left for left-to-right and right for right-to-left paragraphs; on the classic layout it equals `left` and `right` throws. See below.",
           "name": "align",
+          "type": "string"
+        },
+        "direction": {
+          "default": "\"auto\"",
+          "doc": "`\"auto\"` (per paragraph from the first strong character), `\"ltr\"` or `\"rtl\"`, else throws. Unicode layout only: with `layout` `classic` (given, or by language) it throws.",
+          "name": "direction",
+          "type": "string"
+        },
+        "layout": {
+          "default": "by script",
+          "doc": "`\"classic\"` or `\"unicode\"`, else throws. Default: `unicode` when the text contains a character whose script is not Latin, Greek, Cyrillic, Common or Inherited, or a strong right-to-left character; otherwise `classic`. See \"Unicode layout\".",
+          "name": "layout",
           "type": "string"
         },
         "line_height": {
