@@ -187,7 +187,17 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
   };
   const isobands = includes("isobands");
   const shapes = includes("shapes");
-  const superblocks = jsonNames(co, `${base}/${PRESS_BLOCK_DIRS.superblocks}`).map((name): PressBlocksDto["superblocks"][number] => {
+  // definitions in subdirectories are named by their path ("local_paper/block1")
+  const defNames: string[] = [];
+  const walkDefs = (rel: string, depth: number) => {
+    const abs = toAbs(co, `${base}/${PRESS_BLOCK_DIRS.superblocks}${rel ? `/${rel}` : ""}`);
+    if (abs === undefined || !co.fs.isDir(abs) || depth > 6) return;
+    for (const n of jsonNames(co, `${base}/${PRESS_BLOCK_DIRS.superblocks}${rel ? `/${rel}` : ""}`)) defNames.push(rel ? `${rel}/${n}` : n);
+    for (const e of co.fs.list(abs)) if (e.isDir && !e.isSymlink && !e.name.startsWith(".")) walkDefs(rel ? `${rel}/${e.name}` : e.name, depth + 1);
+  };
+  walkDefs("", 0);
+  defNames.sort((a, b) => Number(a.includes("/")) - Number(b.includes("/")) || a.localeCompare(b));
+  const superblocks = defNames.map((name): PressBlocksDto["superblocks"][number] => {
     const file = `${base}/${PRESS_BLOCK_DIRS.superblocks}/${name}.json`;
     const r = readObject(co, file);
     if ("problem" in r) return { name, file, hash: "", parameters: {}, problem: r.problem };

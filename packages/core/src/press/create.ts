@@ -99,12 +99,15 @@ export function newLayer(kind: NewLayerKind, qid: string, x: number, y: number, 
     case "image":
       return { qid, layer_type: "image", symbol: symbol ?? "", x, y, width: 100 };
     case "table":
+      // a small forecast table: three towns × today and the next two days at 12, with the town names and weekdays
       return {
         qid, layer_type: "table", x, y,
-        locations: [{ ...HELSINKI }],
-        times: { days: [0], hours: [12] },
-        geometry: { row_height: 12, column_width: 40 },
-        cells: [{ type: "number", parameter: "Temperature" }],
+        locations: [{ ...HELSINKI }, { name: "Tampere", longitude: 23.76, latitude: 61.5 }, { name: "Oulu", longitude: 25.47, latitude: 65.01 }],
+        times: { days: [0, 1, 2], hours: [12] },
+        geometry: { row_height: 14, column_width: 36, header_column_width: 60, header_row_height: 14 },
+        column_header: { format: "%a", dy: 10 },
+        row_header: { dy: 10 },
+        cells: [{ type: "number", parameter: "Temperature", dx: 18, dy: 10, format: { precision: 0, plus: "always" } }],
         attributes: { ...FONT },
       };
     case "chart":

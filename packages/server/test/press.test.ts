@@ -27,6 +27,7 @@ beforeAll(() => {
   fx.write("dali/resources/layers/shapes/finland.json", JSON.stringify({ schema: "natural_earth", table: "admin_0_countries", where: "iso_a2 IN ('FI','AX')" }));
   fx.write("dali/customers/news/superblocks/mappanel.json", JSON.stringify({ title: "Map panel", width: 200, height: 260,
     parameters: { day: { type: "int", default: 1, label: "Day", min: 0, max: 9 }, area: { type: "string", choices: ["finland", "south"] } }, layers: [] }));
+  fx.write("dali/customers/news/superblocks/converted/paper/block1.json", JSON.stringify({ title: "Block 1", layers: [] }));
   fx.write("dali/customers/news/superblocks/broken.json", JSON.stringify({ parameters: { x: { type: "date" } } }));
   fx.write("dali/customers/news/products/tpl/front.json", JSON.stringify({ press: {}, template: { title: "Front page", description: "Big map", fields: [{ label: "Title", key: "title" }] }, views: [] }) + "\n");
   fx.write("dali/customers/news/products/bare.json", JSON.stringify({ press: {}, template: { fields: [] }, views: [] }) + "\n");
@@ -99,6 +100,8 @@ describe("press blocks", () => {
       { name: "temperature", value: "json:isobands/temperature.json", file: "dali/customers/news/layers/isobands/temperature.json", css: "isobands/temperature.css" },
       { name: "wind", value: "json:isobands/wind.json", file: "dali/resources/layers/isobands/wind.json" }]);
     expect(d.shapes).toEqual([{ name: "finland", value: "json:shapes/finland.json", file: "dali/resources/layers/shapes/finland.json" }]);
+    expect(d.superblocks.map((x) => x.name)).toEqual(["broken", "mappanel", "converted/paper/block1"]);
+    expect(d.superblocks[2]).toMatchObject({ file: "dali/customers/news/superblocks/converted/paper/block1.json", title: "Block 1" });
     const [broken, panel] = d.superblocks;
     expect(broken).toMatchObject({ name: "broken", problem: expect.stringMatching(/parameter x: type must be.*; has no layers/) });
     expect(panel).toMatchObject({ name: "mappanel", title: "Map panel", width: 200, height: 260, hash: expect.stringMatching(/^[0-9a-f]{64}$/),
