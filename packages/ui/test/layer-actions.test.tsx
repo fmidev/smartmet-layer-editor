@@ -92,6 +92,16 @@ describe("layer actions", () => {
     expect(postMock.mock.calls[0][1].label).toBe("Add qid p1 to layer isoline");
   });
 
+  it("add qid refuses a dot in a press product (block parts are <qid>.<part>)", () => {
+    show(second, { root: { ...JSON.parse(text), press: {} } });
+    menu("isoline");
+    choose("Add qid…");
+    fireEvent.change(screen.getByLabelText("qid"), { target: { value: "a.b" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add qid" }));
+    expect(screen.getByRole("alert").textContent).toContain("cannot contain a dot");
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
   it("add layer inserts the skeleton of the chosen type; move up/down use the sibling position", async () => {
     show(first, { count: 2 });
     menu("isoband_temperature");

@@ -218,6 +218,9 @@ export function LayerActions(p: LayerActionsProps) {
     const q = qid.trim();
     if (q === "") { setQidError("Enter a qid"); return; }
     if (lowerQids.has(q.toLowerCase())) { setQidError(`The qid "${q}" is already used in this product`); return; }
+    // the parts of press blocks are named <qid>.<part>: a dot in a written qid is refused by the server
+    const isPress = p.root !== null && typeof p.root === "object" && !Array.isArray(p.root) && "press" in p.root;
+    if (isPress && q.includes(".")) { setQidError("A qid of a press product cannot contain a dot (the parts of blocks are named <qid>.<part>)"); return; }
     setDialog(undefined);
     void send(addQid(p.text, node.path, q), `Add qid ${q} to layer ${label}`);
   };
