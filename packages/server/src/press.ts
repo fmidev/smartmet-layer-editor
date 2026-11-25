@@ -175,9 +175,14 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
   symbolSets.sort((a, b) => a.set.localeCompare(b.set));
   // Dali includes resolved in the customer's layers, then the shared resources (the customer's first)
   const includes = (sub: "isobands" | "shapes") => {
-    const out: { name: string; value: string; file: string }[] = [];
+    const out: { name: string; value: string; file: string; css?: string }[] = [];
     for (const dir of [`${base}/${PRESS_BLOCK_DIRS[sub]}`, `dali/resources/${PRESS_BLOCK_DIRS[sub]}`])
-      for (const name of jsonNames(co, dir)) if (!out.some((i) => i.name === name)) out.push({ name, value: `json:${sub}/${name}.json`, file: `${dir}/${name}.json` });
+      for (const name of jsonNames(co, dir)) if (!out.some((i) => i.name === name)) {
+        // an isoband scale's classes are coloured by the stylesheet of the same name beside it (Dali convention)
+        const cssAbs = sub === "isobands" ? toAbs(co, `${dir}/${name}.css`) : undefined;
+        const css = cssAbs !== undefined && co.fs.readBytes?.(cssAbs) !== undefined ? { css: `${sub}/${name}.css` } : {};
+        out.push({ name, value: `json:${sub}/${name}.json`, file: `${dir}/${name}.json`, ...css });
+      }
     return out;
   };
   const isobands = includes("isobands");

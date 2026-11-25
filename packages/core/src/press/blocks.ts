@@ -27,7 +27,7 @@ export const MAP_SHOW = ["symbol", "temperature", "wind"] as const;
 export const MAP_BLOCK_SIZE = { width: 180, height: 295 };
 
 /** One contour layer of a map block: a parameter with isobands and/or isolines. */
-export interface MapContour { parameter: string; isobands?: string }
+export interface MapContour { parameter: string; isobands?: string; css?: string }
 
 export interface MapOptions {
   area?: string;
@@ -46,7 +46,7 @@ export interface MapOptions {
 export function newMap(qid: string, x: number, y: number, o: MapOptions = {}): Obj {
   const out: Obj = { qid, layer_type: MAP_BLOCK_TYPE, x, y, ...MAP_BLOCK_SIZE };
   if (o.area) out.area = o.area;
-  if (o.contours?.length) out.contours = o.contours.map((c) => ({ parameter: c.parameter, ...(c.isobands ? { isobands: c.isobands } : {}) }));
+  if (o.contours?.length) out.contours = o.contours.map((c) => ({ parameter: c.parameter, ...(c.isobands ? { isobands: c.isobands } : {}), ...(c.css ? { css: c.css } : {}) }));
   if (o.towns) {
     if (o.symbols) out.symbols = o.symbols;
     out.towns = MAP_TOWNS.map(([name, longitude, latitude]) => ({ name, longitude, latitude }));

@@ -21,6 +21,7 @@ beforeAll(() => {
   fx.write("dali/customers/news/symbols/fmi/laitos/selkea", "<symbol id=\"fmi_laitos_selkea\"/>");
   fx.write("dali/customers/news/symbols/plain/x", "<symbol id=\"plain_x\"/>");
   fx.write("dali/customers/news/layers/isobands/temperature.json", "[]");
+  fx.write("dali/customers/news/layers/isobands/temperature.css", ".T {}");
   fx.write("dali/resources/layers/isobands/temperature.json", "[]");
   fx.write("dali/resources/layers/isobands/wind.json", "[]");
   fx.write("dali/resources/layers/shapes/finland.json", JSON.stringify({ schema: "natural_earth", table: "admin_0_countries", where: "iso_a2 IN ('FI','AX')" }));
@@ -95,7 +96,7 @@ describe("press blocks", () => {
       { name: "finland", file: "dali/customers/news/areas/finland.json" }]);
     expect(d.symbolSets).toEqual([{ set: "fmi/laitos", file: "dali/customers/news/symbols/fmi/laitos/mapping.json", parameter: "WeatherSymbol3" }]);
     expect(d.isobands).toEqual([
-      { name: "temperature", value: "json:isobands/temperature.json", file: "dali/customers/news/layers/isobands/temperature.json" },
+      { name: "temperature", value: "json:isobands/temperature.json", file: "dali/customers/news/layers/isobands/temperature.json", css: "isobands/temperature.css" },
       { name: "wind", value: "json:isobands/wind.json", file: "dali/resources/layers/isobands/wind.json" }]);
     expect(d.shapes).toEqual([{ name: "finland", value: "json:shapes/finland.json", file: "dali/resources/layers/shapes/finland.json" }]);
     const [broken, panel] = d.superblocks;

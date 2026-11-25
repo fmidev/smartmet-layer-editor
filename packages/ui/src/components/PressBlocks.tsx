@@ -28,7 +28,7 @@ export function usePressBlocks(customer: string | undefined, reload = 0): PressB
 }
 
 export type BlockChoice =
-  | { kind: "map"; area?: string; towns: boolean; symbols?: string; contour?: { parameter: string; isobands?: string } }
+  | { kind: "map"; area?: string; towns: boolean; symbols?: string; contour?: { parameter: string; isobands?: string; css?: string } }
   | { kind: "superblock"; definition: string };
 
 type MapPreset = "symbols" | "contours" | "both";
@@ -69,9 +69,10 @@ export function PressAddBlock({ customer, blocks, onAdd, onCancel }: {
     if (missing) return;
     if (kind === "superblock") { onAdd({ kind, definition }); return; }
     onAdd({ kind, towns, ...(area ? { area } : {}), ...(towns && symbols ? { symbols } : {}),
-      ...(contours ? { contour: { parameter: parameter.trim() || "Temperature", ...(isobands ? { isobands } : {}) } } : {}) });
+      ...(contours ? { contour: { parameter: parameter.trim() || "Temperature", ...(isobands ? { isobands } : {}), ...(cssOf(isobands) ? { css: cssOf(isobands)! } : {}) } } : {}) });
   };
   const chosen = supers.find((s) => s.name === definition);
+  const cssOf = (v: string) => dto?.isobands.find((i) => i.value === v)?.css;
   return (
     <div className="dialog-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
       <div className="dialog press-add-block" role="dialog" aria-modal="true" aria-labelledby="add-block-title">
@@ -287,7 +288,8 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
     onEdit(setOrRemove([...path, "contours", i], key, v, c[key] !== undefined), label);
   };
   const addContour = () => {
-    const value: Obj = { parameter: "Temperature", ...(scales[0] ? { isobands: (scales.find((x) => x.name === "temperature") ?? scales[0]).value } : {}) };
+    const scale = scales.find((x) => x.name === "temperature") ?? scales[0];
+    const value: Obj = { parameter: "Temperature", ...(scale ? { isobands: scale.value, ...(scale.css ? { css: scale.css } : {}) } : {}) };
     onEdit([Array.isArray(obj.contours) ? { op: "insert", path: [...path, "contours"], index: contours.length, value } : { op: "set", path: [...path, "contours"], value: [value] }], "Add contours");
   };
   return (
@@ -318,7 +320,16 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
                 contourSet(i, "parameter", t.trim(), `Contours ${n}: ${t.trim()}`);
               }} /></label>
               <label>Colours <ColoursSelect label={`Colours of contours ${n}`} value={o.isobands} scales={scales}
-                onPick={(v) => contourSet(i, "isobands", v, v ? `Contours ${n}: colours` : `Contours ${n}: no colours`)} /></label>
+                onPick={(v) => {
+                  // the stylesheet of a scale goes with it; a css of the old scale is replaced, another one kept
+                  const oldCss = scales.find((x) => x.value === o.isobands)?.css;
+                  const css = v ? scales.find((x) => x.value === v)?.css : undefined;
+                  const cp = [...path, "contours", i];
+                  const edits = [...setOrRemove(cp, "isobands", v, o.isobands !== undefined)];
+                  if (css) edits.push({ op: "set", path: [...cp, "css"], value: css });
+                  else if (o.css !== undefined && o.css === oldCss) edits.push({ op: "remove", path: [...cp, "css"] });
+                  onEdit(edits, v ? `Contours ${n}: colours` : `Contours ${n}: no colours`);
+                }} /></label>
               <label>Smoothing <select aria-label={`Smoothing of contours ${n}`} value={typeof o.smoothing === "string" ? o.smoothing : isObj(o.smoothing) ? "custom" : "none"}
                 onChange={(e) => { if (e.target.value !== "custom") contourSet(i, "smoothing", e.target.value === "none" ? undefined : e.target.value, `Contours ${n}: smoothing ${e.target.value}`); }}>
                 <option value="none">none</option><option value="shape2ps">as shape2ps</option>
@@ -470,6 +481,12 @@ function ItemList({ items, path, shapes, onEdit }: { items: JsonValue[]; path: J
               if (!t.trim()) return "Enter a parameter";
               set(i, "parameter", t.trim(), true, `${label}: ${t.trim()}`);
             }} /></label>
+            {(o.type === "symbol" || o.type === "wind") && <label>Size <Field label={`Size of item ${n}`} numeric size={4} value={shown(o.scale)} onApply={(t) => {
+              if (t.trim() === "") { set(i, "scale", undefined, o.scale !== undefined, `${label}: default size`); return; }
+              const v = Number(t);
+              if (!Number.isFinite(v) || v <= 0) return "A number above 0";
+              set(i, "scale", v, true, `${label}: size ${v}`);
+            }} /></label>}
             <ShapeMask obj={o} path={[...path, i]} shapes={shapes} onEdit={onEdit} label={label} />
             <ConditionMask label={label} value={o.intersect} onSet={(v, what) => set(i, "intersect", v, o.intersect !== undefined, what)} />
             <button className="icon" aria-label={`Remove item ${n}`} title="Remove the item" onClick={() => onEdit([{ op: "remove", path: [...path, i] }], `Remove ${label}`)}>×</button>

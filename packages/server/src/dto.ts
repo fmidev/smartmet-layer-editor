@@ -486,7 +486,7 @@ export interface PressBlocksDto {
   /** symbol sets with a weather-code mapping: the value of a weathermap's `symbols` */
   symbolSets: { set: string; file: RelPath; parameter?: string; problem?: string }[];
   /** isoband colour scales of the customer and the shared resources: the value of a weathermap contour's `isobands` */
-  isobands: { name: string; value: string; file: RelPath }[];
+  isobands: { name: string; value: string; file: RelPath; /** the stylesheet beside the scale, the value of the contour's `css` */ css?: string }[];
   /** mask shapes (Dali Maps) of the customer and the shared resources: the value of `inside` / `outside` */
   shapes: { name: string; value: string; file: RelPath }[];
   /** superblock definitions: the value of an instance's `definition`, with what its form needs */

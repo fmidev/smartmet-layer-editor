@@ -16,7 +16,7 @@ const BLOCKS: PressBlocksDto = {
   areas: [{ name: "finland", file: "dali/customers/press/areas/finland.json" }, { name: "bad", file: "x", problem: "has no projection" }],
   symbolSets: [{ set: "fmi_classic", file: "f", parameter: "WeatherSymbol3" }],
   shapes: [{ name: "finland", value: "json:shapes/finland.json", file: "f" }],
-  isobands: [{ name: "temperature", value: "json:isobands/temperature.json", file: "t" }, { name: "wind", value: "json:isobands/wind.json", file: "w" }],
+  isobands: [{ name: "temperature", value: "json:isobands/temperature.json", file: "t", css: "isobands/temperature.css" }, { name: "wind", value: "json:isobands/wind.json", file: "w" }],
   superblocks: [{ name: "mappanel", file: "s", hash: "h", title: "Map panel", description: "Day title, weather map, legend",
     parameters: { day: { type: "int", default: 1, label: "Day", min: 0, max: 9 }, area: { type: "string", choices: ["finland", "south"], label: "Area" }, big: { type: "bool" } } }],
 };
@@ -40,7 +40,7 @@ describe("Add block dialog", () => {
     fireEvent.click(screen.getByRole("radio", { name: /^Contour map/ }));
     expect(screen.queryByLabelText("Symbol set")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add block" }));
-    expect(onAdd).toHaveBeenLastCalledWith({ kind: "map", towns: false, area: "finland", contour: { parameter: "Temperature", isobands: "json:isobands/temperature.json" } });
+    expect(onAdd).toHaveBeenLastCalledWith({ kind: "map", towns: false, area: "finland", contour: { parameter: "Temperature", isobands: "json:isobands/temperature.json", css: "isobands/temperature.css" } });
     fireEvent.click(screen.getByRole("radio", { name: /Contours and symbols/ }));
     fireEvent.change(screen.getByLabelText("Isobands"), { target: { value: "json:isobands/wind.json" } });
     fireEvent.change(screen.getByLabelText("Parameter"), { target: { value: "WindSpeedMS" } });
@@ -92,10 +92,14 @@ describe("block forms", () => {
     const { rerender } = render(<WeathermapForm obj={both} path={P} blocks={BLOCKS} onEdit={onEdit} />);
     fireEvent.change(screen.getByLabelText("Colours of contours 1"), { target: { value: "json:isobands/wind.json" } });
     expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "contours", 0, "isobands"], value: "json:isobands/wind.json" }], "Contours 1: colours");
+    rerender(<WeathermapForm obj={{ ...both, contours: [{ ...both.contours[0]!, isobands: "json:isobands/wind.json", css: "isobands/temperature.css" }] }} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    fireEvent.change(screen.getByLabelText("Colours of contours 1"), { target: { value: "json:isobands/temperature.json" } });
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "contours", 0, "isobands"], value: "json:isobands/temperature.json" },
+      { op: "set", path: [...P, "contours", 0, "css"], value: "isobands/temperature.css" }], "Contours 1: colours");
     fireEvent.change(screen.getByLabelText("Smoothing of contours 1"), { target: { value: "shape2ps" } });
     expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "contours", 0, "smoothing"], value: "shape2ps" }], "Contours 1: smoothing shape2ps");
     fireEvent.click(screen.getByRole("button", { name: "Add contours" }));
-    expect(onEdit).toHaveBeenLastCalledWith([{ op: "insert", path: [...P, "contours"], index: 1, value: { parameter: "Temperature", isobands: "json:isobands/temperature.json" } }], "Add contours");
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "insert", path: [...P, "contours"], index: 1, value: { parameter: "Temperature", isobands: "json:isobands/temperature.json", css: "isobands/temperature.css" } }], "Add contours");
     fireEvent.click(screen.getByRole("button", { name: "Remove contours 1" }));
     expect(onEdit).toHaveBeenLastCalledWith([{ op: "remove", path: [...P, "contours"] }], "Remove contours 1");
     fireEvent.click(screen.getByRole("button", { name: "Remove towns" }));
