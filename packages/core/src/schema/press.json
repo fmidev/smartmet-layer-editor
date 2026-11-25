@@ -377,7 +377,7 @@
         },
         "definition": {
           "default": "required",
-          "doc": "The bare name of `superblocks/<name>.json`.",
+          "doc": "The name of `superblocks/<name>.json`, with subdirectories if any (`local_paper/block1`).",
           "name": "definition",
           "type": "string"
         },
@@ -752,7 +752,7 @@
         },
         "qid": {
           "default": "none",
-          "doc": "Identity. The inner layers get the qids `<qid>.<part>` (`<qid>.bg`, `<qid>.t1`, ...); a block without a qid gives its parts none. Every part keeps the whole chain, also inside nested superblocks (`day2.map.t1`). Do not write dots in qids of the product JSON: the dotted form is made by the plugin.",
+          "doc": "Identity. The inner layers get the qids `<qid>.<part>` (`<qid>.bg`, `<qid>.t1`, ...); a `weathermap` without a qid gives its parts none, a superblock needs a qid (it throws without one). Every part keeps the whole chain, also inside nested superblocks (`day2.map.t1`). Dots in qids of the product JSON are rejected (press products: `The qid ... must not contain dots`); the dotted form is made by the plugin. After the expansion the qids of all inner layers must be unique: a duplicate throws naming the qid and the two layer types.",
           "name": "qid",
           "type": "string"
         },
@@ -1778,6 +1778,12 @@
           "name": "parameters",
           "type": "Press superblock definition parameters"
         },
+        "refs": {
+          "default": "none",
+          "doc": "Targets of `ref:` includes inside the definition.",
+          "name": "refs",
+          "type": "object"
+        },
         "title": {
           "default": "none",
           "doc": "For the editor.",
@@ -1854,7 +1860,7 @@
         },
         "scale": {
           "default": "none",
-          "doc": "Default `scale` of the symbol items (> 0).",
+          "doc": "Default `scale` of the symbol items that have none (> 0); the converter writes the one most products use for the set (for example 0.15 for `FMI/Weather/Classic`, a ~200 x 300 pt map may want 0.3).",
           "name": "scale",
           "type": "number"
         },
@@ -2387,7 +2393,7 @@
       "settings": {
         "at": {
           "default": "the block's `at`",
-          "doc": "Valid time as a view `at` (9.7); replaced by `time` before init. Not allowed in a superblock definition (throws; use `time` there).",
+          "doc": "Valid time as a view `at` (9.7); replaced by `time` before init, for press products (with a `press` block) and the layers of the product JSON. Not allowed in a superblock definition or a product without `press` (throws; use `time`). A block `at` with a contour that has neither `at` nor `time` has the same limit and throws there instead of silently using the view time.",
           "name": "at",
           "type": "object"
         },
@@ -2423,7 +2429,7 @@
         },
         "isobands": {
           "default": "none",
-          "doc": "The isobands of an `isoband` layer, or the Dali include string `\"json:isobands/<name>.json\"` (customer `layers/isobands`, then the resources), which the server expands before the block sees it.",
+          "doc": "The isobands of an `isoband` layer, or the Dali include string `\"json:isobands/<name>.json\"` (customer `layers/isobands`, then the resources), which the server expands before the block sees it. With such an include and no `css` the entry gets `\"css\": \"isobands/<name>.css\"` when that file exists (customer `layers`, else the resources), so the classes of the isobands are defined.",
           "name": "isobands",
           "type": "array"
         },
@@ -2465,7 +2471,7 @@
         },
         "qid": {
           "default": "contour<i>",
-          "doc": "Part name, `i` from 1: the group's qid is `<map qid>.<qid>`, its layers `<map qid>.<qid>.isobands`, `.isolines`, `.labels`. Two entries with the same qid throw.",
+          "doc": "Part name (`background`, `towns*` and `overlay*` are the block's own parts and throw), `i` from 1: the group's qid is `<map qid>.<qid>`, its layers `<map qid>.<qid>.isobands`, `.isolines`, `.labels`. Two entries with the same qid throw.",
           "name": "qid",
           "type": "string"
         },
