@@ -104,9 +104,10 @@ export function pressTemplates(co: Checkout, customer: string): PressTemplatesDt
 /**
  * Where the customer-local files of the press blocks are, relative to the customer directory (press blocks design
  * 2026-11-26, confirmed by the WMS side): a block names an area or a superblock by its bare name and a symbol set by
- * its path; isobands are the Dali include string, resolved in the customer's then the shared layers/isobands.
+ * its path; isobands and mask shapes are Dali include strings ("json:isobands/<name>.json", "json:shapes/<name>.json"),
+ * resolved in the customer's then the shared layers/.
  */
-export const PRESS_BLOCK_DIRS = { areas: "areas", superblocks: "superblocks", symbols: "symbols", mapping: "mapping.json", isobands: "layers/isobands" };
+export const PRESS_BLOCK_DIRS = { areas: "areas", superblocks: "superblocks", symbols: "symbols", mapping: "mapping.json", isobands: "layers/isobands", shapes: "layers/shapes" };
 
 const PARAM_TYPES = new Set(["int", "number", "string", "bool", "object"]);
 
@@ -172,9 +173,15 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
   };
   if (symAbs !== undefined && co.fs.isDir(symAbs)) walkSets(symAbs, "", 0);
   symbolSets.sort((a, b) => a.set.localeCompare(b.set));
-  const isobands: PressBlocksDto["isobands"] = [];
-  for (const dir of [`${base}/${PRESS_BLOCK_DIRS.isobands}`, `dali/resources/${PRESS_BLOCK_DIRS.isobands}`])
-    for (const name of jsonNames(co, dir)) if (!isobands.some((i) => i.name === name)) isobands.push({ name, value: `json:isobands/${name}.json`, file: `${dir}/${name}.json` });
+  // Dali includes resolved in the customer's layers, then the shared resources (the customer's first)
+  const includes = (sub: "isobands" | "shapes") => {
+    const out: { name: string; value: string; file: string }[] = [];
+    for (const dir of [`${base}/${PRESS_BLOCK_DIRS[sub]}`, `dali/resources/${PRESS_BLOCK_DIRS[sub]}`])
+      for (const name of jsonNames(co, dir)) if (!out.some((i) => i.name === name)) out.push({ name, value: `json:${sub}/${name}.json`, file: `${dir}/${name}.json` });
+    return out;
+  };
+  const isobands = includes("isobands");
+  const shapes = includes("shapes");
   const superblocks = jsonNames(co, `${base}/${PRESS_BLOCK_DIRS.superblocks}`).map((name): PressBlocksDto["superblocks"][number] => {
     const file = `${base}/${PRESS_BLOCK_DIRS.superblocks}/${name}.json`;
     const r = readObject(co, file);
@@ -197,7 +204,7 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
       ...(problems.length ? { problem: problems.join("; ") } : {}),
     };
   });
-  return { customer, areas, symbolSets, isobands, superblocks };
+  return { customer, areas, symbolSets, isobands, shapes, superblocks };
 }
 
 export function registerPressApi(app: FastifyInstance, co: Checkout): void {

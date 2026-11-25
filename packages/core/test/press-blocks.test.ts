@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addBlockEdits, MAP_BLOCK_TYPE, newMap, newPressProduct, newSuperblock, parseParameter, superblockProblems, type SuperblockParameter } from "../src/index.js";
+import { addBlockEdits, conditionOf, intersectOf, itemsOfShow, MAP_BLOCK_TYPE, newMap, newPressProduct, newSuperblock, parseParameter, superblockProblems, type SuperblockParameter } from "../src/index.js";
 
 describe("new blocks", () => {
   it("a map with symbols and temperatures at ten towns, in the area with the symbol set", () => {
@@ -48,5 +48,24 @@ describe("superblock parameters", () => {
     expect(parseParameter(params.style!, '{"a": 1}')).toEqual({ value: { a: 1 } });
     expect(parseParameter(params.area!, "finland")).toEqual({ value: "finland" });
     expect(parseParameter(params.area!, "x")).toMatchObject({ problem: expect.stringMatching(/one of/) });
+  });
+});
+
+describe("mask conditions", () => {
+  it("reads one bound of one parameter; anything more is custom", () => {
+    expect(conditionOf(undefined)).toBeUndefined();
+    expect(conditionOf({ parameter: "Temperature", hilimit: 0 })).toEqual({ parameter: "Temperature", relation: "below", value: 0 });
+    expect(conditionOf({ parameter: "WindSpeedMS", lolimit: 10 })).toEqual({ parameter: "WindSpeedMS", relation: "above", value: 10 });
+    expect(conditionOf({ parameter: "T", lolimit: 0, hilimit: 5 })).toBe("custom");
+    expect(conditionOf([{ parameter: "T", hilimit: 0 }])).toBe("custom");
+    expect(conditionOf({ parameter: "T", hilimit: 0, producer: "x" })).toBe("custom");
+  });
+  it("writes the Dali Intersection", () => {
+    expect(intersectOf({ parameter: "Temperature", relation: "below", value: 0 })).toEqual({ parameter: "Temperature", hilimit: 0 });
+    expect(intersectOf({ parameter: "Temperature", relation: "above", value: -5 })).toEqual({ parameter: "Temperature", lolimit: -5 });
+  });
+  it("turns the show shortcuts into items", () => {
+    expect(itemsOfShow(["symbol", "temperature", "wind"])).toEqual([
+      { type: "symbol", parameter: "WeatherSymbol3" }, { type: "number", parameter: "Temperature" }, { type: "wind", parameter: "WindSpeedMS" }]);
   });
 });

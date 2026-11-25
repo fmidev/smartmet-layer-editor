@@ -117,3 +117,41 @@ export function parseParameter(p: SuperblockParameter, text: string): { value: J
   const why = parameterProblem(p, v);
   return why ? { problem: why } : { value: v };
 }
+
+/** A value condition of a mask in a form: draw only where `parameter` is below or above `value`. */
+export interface MaskCondition { parameter: string; relation: "below" | "above"; value: number }
+
+/**
+ * The simple condition an `intersect` (Dali Intersection) holds, or "custom" when it says more than one bound of
+ * one parameter (a list, both limits, a level, a producer, …), or undefined when there is none.
+ */
+export function conditionOf(intersect: JsonValue | undefined): MaskCondition | "custom" | undefined {
+  if (intersect === undefined) return undefined;
+  if (!isObj(intersect) || typeof intersect.parameter !== "string") return "custom";
+  const keys = Object.keys(intersect).filter((k) => k !== "parameter");
+  if (keys.length !== 1) return "custom";
+  const k = keys[0]!, v = intersect[k];
+  if (typeof v !== "number") return "custom";
+  if (k === "hilimit") return { parameter: intersect.parameter, relation: "below", value: v };
+  if (k === "lolimit") return { parameter: intersect.parameter, relation: "above", value: v };
+  return "custom";
+}
+
+/** The `intersect` of a condition (the existing Dali Intersection format). */
+export const intersectOf = (c: MaskCondition): Obj =>
+  ({ parameter: c.parameter, [c.relation === "below" ? "hilimit" : "lolimit"]: c.value });
+
+/**
+ * The show shortcuts of a weathermap as an explicit item list, so single items can take masks; the block keeps the
+ * symbol set and the defaults of each item type (press blocks design: symbol = WeatherSymbol3, temperature = the
+ * Temperature number, wind = the WindSpeedMS/WindDirection arrow).
+ */
+export function itemsOfShow(show: readonly string[]): Obj[] {
+  const out: Obj[] = [];
+  for (const s of show) {
+    if (s === "symbol") out.push({ type: "symbol", parameter: "WeatherSymbol3" });
+    else if (s === "temperature") out.push({ type: "number", parameter: "Temperature" });
+    else if (s === "wind") out.push({ type: "wind", parameter: "WindSpeedMS" });
+  }
+  return out;
+}

@@ -155,4 +155,4 @@ export { docAt, exposeEdits, isExposed, templateFields, templateInfo, type Templ
 export { findLocations, groupLocations, locationEdits, spreadNames, type FoundLocation, type LocationGroup, type LocationUse } from "./press/locations.js";
 export { swapSetEdits, symbolRefs, symbolSet } from "./press/symbols.js";
 export { addBlockEdits, addLayerEdits, fromTemplateEdits, insertLayerEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, newLayer, newPressProduct, newPressProductText, PAGE_SIZES, pageProblem, productNameProblem, unusedQid, type AddWhere, type NewBlockKind, type NewLayerKind, type NewPressProductOptions } from "./press/create.js";
-export { MAP_BLOCK_SIZE, MAP_BLOCK_TYPE, MAP_SHOW, MAP_TOWNS, newMap, newSuperblock, parameterProblem, parseParameter, superblockProblems, type MapContour, type MapOptions, type SuperblockParameter } from "./press/blocks.js";
+export { conditionOf, intersectOf, itemsOfShow, MAP_BLOCK_SIZE, MAP_BLOCK_TYPE, MAP_SHOW, MAP_TOWNS, newMap, newSuperblock, parameterProblem, parseParameter, superblockProblems, type MapContour, type MapOptions, type MaskCondition, type SuperblockParameter } from "./press/blocks.js";

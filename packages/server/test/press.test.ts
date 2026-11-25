@@ -23,6 +23,7 @@ beforeAll(() => {
   fx.write("dali/customers/news/layers/isobands/temperature.json", "[]");
   fx.write("dali/resources/layers/isobands/temperature.json", "[]");
   fx.write("dali/resources/layers/isobands/wind.json", "[]");
+  fx.write("dali/resources/layers/shapes/finland.json", JSON.stringify({ schema: "natural_earth", table: "admin_0_countries", where: "iso_a2 IN ('FI','AX')" }));
   fx.write("dali/customers/news/superblocks/mappanel.json", JSON.stringify({ title: "Map panel", width: 200, height: 260,
     parameters: { day: { type: "int", default: 1, label: "Day", min: 0, max: 9 }, area: { type: "string", choices: ["finland", "south"] } }, layers: [] }));
   fx.write("dali/customers/news/superblocks/broken.json", JSON.stringify({ parameters: { x: { type: "date" } } }));
@@ -96,6 +97,7 @@ describe("press blocks", () => {
     expect(d.isobands).toEqual([
       { name: "temperature", value: "json:isobands/temperature.json", file: "dali/customers/news/layers/isobands/temperature.json" },
       { name: "wind", value: "json:isobands/wind.json", file: "dali/resources/layers/isobands/wind.json" }]);
+    expect(d.shapes).toEqual([{ name: "finland", value: "json:shapes/finland.json", file: "dali/resources/layers/shapes/finland.json" }]);
     const [broken, panel] = d.superblocks;
     expect(broken).toMatchObject({ name: "broken", problem: expect.stringMatching(/parameter x: type must be.*; has no layers/) });
     expect(panel).toMatchObject({ name: "mappanel", title: "Map panel", width: 200, height: 260, hash: expect.stringMatching(/^[0-9a-f]{64}$/),
