@@ -304,3 +304,12 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .help-table td { padding: 3px 0; }
 .help-table tr + tr { border-top: 1px solid var(--border); }
 @media (max-width: 600px) { .help-table th { white-space: normal; } }
+
+/* New press product */
+.press-new { padding: 8px 16px; max-width: 46rem; }
+.press-new fieldset { border: 1px solid var(--border, #ccc); margin: 0 0 10px; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.press-new legend { font-weight: 600; }
+.press-new-starts { list-style: none; margin: 0; padding: 0; width: 100%; }
+.press-new-starts li { margin: 2px 0; }
+.press-new-desc { display: block; margin-left: 1.6em; }
+.tree .row.action .label { font-style: italic; opacity: 0.8; }

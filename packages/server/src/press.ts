@@ -1,8 +1,8 @@
 // Press maintenance endpoints: the locations of a customer's press products (Dali products with a `press` block).
 
 import type { FastifyInstance } from "fastify";
-import { groupLocations, listCustomers, listProducts, parseJsonDoc, symbolRefs, type Checkout, type JsonValue } from "@smartmet-layer-editor/core";
-import type { PressLocationsDto, PressSymbolsDto } from "./dto.js";
+import { groupLocations, listCustomers, listProducts, parseJsonDoc, symbolRefs, templateInfo, type Checkout, type JsonValue } from "@smartmet-layer-editor/core";
+import type { PressLocationsDto, PressSymbolsDto, PressTemplatesDto } from "./dto.js";
 import { toAbs, toRel } from "./paths.js";
 import { sha256 } from "./write.js";
 
@@ -66,6 +66,24 @@ export function pressLocations(co: Checkout, customer: string): PressLocationsDt
   return { customer, products: products.map((p) => ({ file: p.file, hash: p.hash })), groups: groupLocations(products) };
 }
 
+/**
+ * The templates of the customer: its press products with a `template` block, except copies made from a template
+ * (`template.from`), which are products in their own right.
+ */
+export function pressTemplates(co: Checkout, customer: string): PressTemplatesDto | undefined {
+  if (!co.roots.includes("dali") || !listCustomers(co, "dali").includes(customer)) return undefined;
+  const templates: PressTemplatesDto["templates"] = [];
+  for (const p of readProducts(co, customer, true)) {
+    const t = templateInfo(p.value);
+    const block = (p.value as Record<string, JsonValue>).template;
+    if (!t || (block !== null && typeof block === "object" && !Array.isArray(block) && block.from !== undefined)) continue;
+    const name = p.file.replace(/^dali\/customers\/[^/]+\/products\//, "").replace(/\.json$/, "");
+    templates.push({ file: p.file, hash: p.hash, name, ...(t.title !== undefined ? { title: t.title } : {}), ...(t.description !== undefined ? { description: t.description } : {}), fieldCount: t.fieldCount });
+  }
+  templates.sort((a, b) => (a.title ?? a.name).localeCompare(b.title ?? b.name));
+  return { customer, templates };
+}
+
 export function registerPressApi(app: FastifyInstance, co: Checkout): void {
   app.get("/api/press/locations", async (request, reply) => {
     const q = request.query as Record<string, unknown>;
@@ -79,6 +97,12 @@ export function registerPressApi(app: FastifyInstance, co: Checkout): void {
     const customer = typeof q.customer === "string" ? q.customer : "";
     if (!/^[\w.-]+$/.test(customer)) return reply.code(400).send({ error: "customer is required" });
     return pressSymbols(co, customer) ?? reply.code(404).send({ error: "No such Dali customer" });
+  });
+  app.get("/api/press/templates", async (request, reply) => {
+    const q = request.query as Record<string, unknown>;
+    const customer = typeof q.customer === "string" ? q.customer : "";
+    if (!/^[\w.-]+$/.test(customer)) return reply.code(400).send({ error: "customer is required" });
+    return pressTemplates(co, customer) ?? reply.code(404).send({ error: "No such Dali customer" });
   });
   app.get("/api/press/symbol", async (request, reply) => {
     const q = request.query as Record<string, unknown>;

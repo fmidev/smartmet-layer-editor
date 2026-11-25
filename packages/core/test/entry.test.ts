@@ -196,6 +196,17 @@ describe("package entries", () => {
         "fieldKind",
         "panelSettings",
         "structSettings",
+        "addLayerEdits",
+        "fromTemplateEdits",
+        "NEW_LAYER_KINDS",
+        "NEW_LAYER_LABELS",
+        "newLayer",
+        "newPressProduct",
+        "newPressProductText",
+        "PAGE_SIZES",
+        "pageProblem",
+        "productNameProblem",
+        "unusedQid",
       ].sort(),
     );
   });

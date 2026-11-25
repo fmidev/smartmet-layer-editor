@@ -154,3 +154,4 @@ export { enumValues, fieldKind, panelSettings, structSettings, type FieldKind } 
 export { docAt, exposeEdits, isExposed, templateFields, templateInfo, type TemplateField } from "./press/template.js";
 export { findLocations, groupLocations, locationEdits, spreadNames, type FoundLocation, type LocationGroup, type LocationUse } from "./press/locations.js";
 export { swapSetEdits, symbolRefs, symbolSet } from "./press/symbols.js";
+export { addLayerEdits, fromTemplateEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, newLayer, newPressProduct, newPressProductText, PAGE_SIZES, pageProblem, productNameProblem, unusedQid, type AddWhere, type NewLayerKind, type NewPressProductOptions } from "./press/create.js";

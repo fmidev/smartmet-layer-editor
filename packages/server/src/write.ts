@@ -35,8 +35,8 @@ export const MAX_PLANNED_FILES = 2000;
 const CREATED_MODE = 0o644;
 const MAX_EDITS = 10_000;
 const MAX_LABEL = 200;
-/** The largest initial text of a file an edit creates. */
-const MAX_CREATE = 65_536;
+/** The largest initial text of a file an edit creates (a new press product copies its template). */
+const MAX_CREATE = MAX_EDIT_BYTES;
 
 export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 

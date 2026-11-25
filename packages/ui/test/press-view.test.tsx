@@ -4,8 +4,9 @@ import type { JsonValue } from "@smartmet-layer-editor/core";
 
 const postMock = vi.fn();
 const getTextMock = vi.fn();
+const apiMock = vi.fn();
 vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()),
-  post: (...a: unknown[]) => postMock(...a), getText: (...a: unknown[]) => getTextMock(...a) }));
+  post: (...a: unknown[]) => postMock(...a), getText: (...a: unknown[]) => getTextMock(...a), api: (...a: unknown[]) => apiMock(...a) }));
 const { PressView } = await import("../src/components/PressView");
 
 const F = "dali/customers/press/products/p.json";
@@ -234,5 +235,51 @@ describe("shaped textblock", () => {
     fireEvent.pointerDown(el("s2"), { button: 0 }); fireEvent.pointerUp(el("s2"));
     const label = screen.getByRole("region", { name: "Properties of s2 (textblock)" }).querySelector('label[for="pf-views-0-layers-1-x"]')!;
     expect(label.getAttribute("title")).toMatch(/Ignored: the shape sets/);
+  });
+});
+
+describe("add layer", () => {
+  const add = (kind: string) => fireEvent.change(screen.getByLabelText("Add layer"), { target: { value: kind } });
+
+  it("without a selection: on top of the first view, then selected", async () => {
+    show();
+    await act(async () => {});
+    add("textblock");
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Add text block textblock", edits: [{ file: F, baseHash: "h0",
+      json: [{ op: "insert", path: ["views", 0, "layers"], index: 2, value: { qid: "textblock", layer_type: "textblock", x: 20, y: 20, text: "Text" } }] }] });
+  });
+
+  it("after the selected layer, or into the group being edited", async () => {
+    show();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "logo" }));
+    add("timetext");
+    await act(async () => {});
+    expect(lastEdit().edits[0].json[0]).toMatchObject({ op: "insert", path: ["views", 0, "layers"], index: 2, value: { layer_type: "timetext" } });
+    fireEvent.doubleClick(el("t"));
+    add("chart");
+    await act(async () => {});
+    expect(lastEdit().edits[0].json[0]).toMatchObject({ op: "insert", path: ["views", 0, "layers", 0, "layers"], index: 2, value: { layer_type: "chart" } });
+  });
+
+  it("an image takes the first symbol of the customer, converted sets last", async () => {
+    apiMock.mockResolvedValue({ customer: "press", products: [], uses: {}, sets: [{ set: "converted/x", names: ["a"] }, { set: "fmi_classic", names: ["symbol_1", "symbol_2"] }] });
+    show();
+    await act(async () => {});
+    add("image");
+    await act(async () => {});
+    expect(apiMock).toHaveBeenCalledWith("/api/press/symbols", { customer: "press" });
+    expect(lastEdit().edits[0].json[0].value).toMatchObject({ layer_type: "image", symbol: "fmi_classic/symbol_1" });
+  });
+
+  it("an image without symbols is refused", async () => {
+    apiMock.mockRejectedValue(new Error("404"));
+    show();
+    await act(async () => {});
+    add("image");
+    await act(async () => {});
+    expect(postMock).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith({ kind: "error", text: expect.stringMatching(/needs a symbol/) });
   });
 });

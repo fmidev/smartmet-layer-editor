@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openCheckout } from "@smartmet-layer-editor/core";
 import { nodeFs } from "@smartmet-layer-editor/core/node";
-import { pressLocations, pressSymbols, pressSymbolText } from "../src/press.js";
+import { pressLocations, pressSymbols, pressSymbolText, pressTemplates } from "../src/press.js";
 import { writeFixture } from "./fixture.js";
 
 let fx: ReturnType<typeof writeFixture>;
@@ -14,6 +14,10 @@ beforeAll(() => {
   fx.write("dali/customers/fmi/symbols/a/laitos/pilvi", '<symbol id="p"/>');
   fx.write("dali/customers/fmi/symbols/b/selkea", '<symbol id="b"/>');
   fx.write("dali/customers/fmi/products/sym.json", JSON.stringify({ views: [{ layers: [{ layer_type: "image", symbol: "a/laitos/selkea" }] }] }) + "\n");
+  fx.write("dali/customers/news/products/tpl/front.json", JSON.stringify({ press: {}, template: { title: "Front page", description: "Big map", fields: [{ label: "Title", key: "title" }] }, views: [] }) + "\n");
+  fx.write("dali/customers/news/products/bare.json", JSON.stringify({ press: {}, template: { fields: [] }, views: [] }) + "\n");
+  fx.write("dali/customers/news/products/monday.json", JSON.stringify({ press: {}, template: { title: "Front page", from: "dali/customers/news/products/tpl/front.json" }, views: [] }) + "\n");
+  fx.write("dali/customers/news/products/notpress.json", JSON.stringify({ template: { title: "x" }, views: [] }) + "\n");
   fx.write("dali/customers/fmi/products/plain.json", JSON.stringify({ views: [{ layers: [table("Oulu")] }] }) + "\n");
 });
 afterAll(() => fx.cleanup());
@@ -41,5 +45,19 @@ describe("press symbols", () => {
     expect(pressSymbolText(co, "fmi", "a/laitos/selkea")).toBe('<symbol id="s"/>');
     expect(pressSymbolText(co, "fmi", "../products/sym.json")).toBeUndefined();
     expect(pressSymbolText(co, "fmi", "a/../../products/sym.json")).toBeUndefined();
+  });
+});
+
+describe("press templates", () => {
+  it("lists press products with a template block, not copies made from one", () => {
+    const co = openCheckout(nodeFs, fx.conf);
+    const d = pressTemplates(co, "news")!;
+    expect(d.templates.map(({ hash: _h, ...t }) => t)).toEqual([
+      { file: "dali/customers/news/products/bare.json", name: "bare", fieldCount: 0 },
+      { file: "dali/customers/news/products/tpl/front.json", name: "tpl/front", title: "Front page", description: "Big map", fieldCount: 1 },
+    ]);
+    expect(d.templates[0]!.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(pressTemplates(co, "fmi")!.templates).toEqual([]);
+    expect(pressTemplates(co, "nobody")).toBeUndefined();
   });
 });

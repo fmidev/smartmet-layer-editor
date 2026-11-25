@@ -5,7 +5,9 @@ import { formatRoute, type Route } from "../route";
 interface Node {
   key: string;
   label: string;
-  kind: "folder" | "product" | "file";
+  kind: "folder" | "product" | "file" | "action";
+  /** an action row: its link */
+  href?: string;
   file?: string;
   entry?: ProductEntry;
   children?: Node[];
@@ -46,7 +48,10 @@ export function buildNodes(tree: TreeDto): Node[] {
       ...r.customers.map((c): Node => {
         const ck = `${r.root}/c/${c.name}`;
         return { key: ck, label: c.name, kind: "folder", children: [
-          { key: `${ck}/products`, label: "products", kind: "folder", children: productNodes(`${ck}/products`, c.products) },
+          { key: `${ck}/products`, label: "products", kind: "folder", children: [
+            ...productNodes(`${ck}/products`, c.products),
+            ...(r.root === "dali" ? [{ key: `${ck}/products/+new`, label: "+ New press product", kind: "action" as const, href: formatRoute({ view: "press-new", customer: c.name }) }] : []),
+          ] },
           { key: `${ck}/layers`, label: "layers", kind: "folder", children: fileNodes(`${ck}/layers`, c.layerFiles) },
         ] };
       }),
@@ -102,6 +107,7 @@ export function Tree({ tree, route }: { tree: TreeDto; route: Route }) {
         </li>
       );
     }
+    if (n.kind === "action") return <li key={n.key} role="none"><a role="treeitem" className="row leaf action" style={pad} href={n.href}><span className="label">{n.label}</span></a></li>;
     const selected = n.file === current;
     const href = formatRoute(n.kind === "product" ? { view: "product", file: n.file! } : { view: "file", file: n.file! });
     // A real link: plain click and Enter navigate; middle-click, new tab and copy link work too.

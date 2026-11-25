@@ -2,8 +2,9 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { exposeEdits, groupEdits, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
-import { getText } from "../api";
+import { addLayerEdits, exposeEdits, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { api, getText } from "../api";
+import type { PressSymbolsDto } from "@smartmet-layer-editor/server/dto";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
@@ -296,6 +297,23 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     else if (!mod && e.key.toLowerCase() === "a") setTool("direct");
   };
 
+  // Add layer: into the group being edited, else right after the one selected layer, else on top of the first view.
+  const addLayer = async (kind: NewLayerKind) => {
+    let symbol: string | undefined;
+    if (kind === "image") {
+      const c = customerOf(file);
+      const d = c ? await api<PressSymbolsDto>("/api/press/symbols", { customer: c }).catch(() => undefined) : undefined;
+      // the first symbol of the first set (sets made by the converter last): the user picks another in the panel
+      const sets = [...(d?.sets ?? [])].filter((x) => x.names.length > 0).sort((a, b) => Number(a.set.startsWith("converted")) - Number(b.set.startsWith("converted")));
+      const set = sets[0];
+      if (set) symbol = `${set.set === "" ? "" : `${set.set}/`}${set.names[0]!.replace(/\.svg$/i, "")}`;
+    }
+    const one = selected.length === 1 ? index.get(selected[0]!) : undefined;
+    const where = isolation !== undefined ? { into: isolation } : one?.qid !== undefined ? { after: one.qid } : {};
+    const r = addLayerEdits(root ?? null, kind, where, [20, 20], symbol);
+    if (await save(r, `Add ${NEW_LAYER_LABELS[kind].toLowerCase()}${r.ok && r.qid ? ` ${r.qid}` : ""}`) && r.ok && r.qid) setSelected([r.qid]);
+  };
+
   const toggle = (set: Set<string>, q: string, put: (s: Set<string>) => void) => { const s = new Set(set); if (s.has(q)) s.delete(q); else s.add(q); put(s); };
   const selectFromList = (n: PressNode, extend: boolean) => {
     if (!n.qid || n.kind === "view" || within(n, lockedNodes)) return;
@@ -330,6 +348,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
           {customerOf(file) && <p className="press-links">
             <a href={formatRoute({ view: "press-locations", customer: customerOf(file)! })}>Locations of all {customerOf(file)} press products</a>
             {" · "}<a href={formatRoute({ view: "press-symbols", customer: customerOf(file)! })}>Symbol sets of {customerOf(file)}</a>
+            {" · "}<a href={formatRoute({ view: "press-new", customer: customerOf(file)! })}>New press product</a>
           </p>}
         </>
       );
@@ -402,6 +421,11 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
         <button aria-pressed={tool === "direct"} title="Direct selection (A): selects one layer inside a group" onClick={() => setTool("direct")}>Direct</button>
         <button disabled={busy || selected.length === 0} title="Group (Ctrl-G)" onClick={group}>Group</button>
         <button disabled={busy || selNodes.length !== 1 || !selNodes[0]!.group} title="Ungroup (Shift-Ctrl-G)" onClick={ungroup}>Ungroup</button>
+        <select aria-label="Add layer" disabled={busy} value="" title="Adds a layer: into the group being edited, else after the selected layer, else on top of the page"
+          onChange={(e) => { const k = e.target.value as NewLayerKind; e.target.value = ""; if (k) void addLayer(k); }}>
+          <option value="">Add layer…</option>
+          {NEW_LAYER_KINDS.map((k) => <option key={k} value={k}>{NEW_LAYER_LABELS[k]}</option>)}
+        </select>
         <span className="press-time">
           {timeF.input("Time (UTC)", "2026-11-21T06:00Z", 17, "The data time; a press product without one uses the run hour")}
           {runtimeF.input("Run time (UTC)", "now", 17, "The run time of the product (Dali runtime): conditions, the product day, timetext now")}
@@ -438,7 +462,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
           }}>{properties()}</ExposeContext.Provider>
         </aside>
       </div>
-      <p className="note">Click selects a group, Shift-click adds, double-click enters a group (Esc leaves). Drag or arrow keys move (Shift: 10). A shaped text block: drag a corner, drag an edge's middle dot to add a corner, Alt-click a corner to remove it.</p>
+      <p className="note">Click selects a group, Shift-click adds, double-click enters a group (Esc leaves). Drag or arrow keys move (Shift: 10). Add layer puts a new layer after the selected one (inside the group being edited). A shaped text block: drag a corner, drag an edge's middle dot to add a corner, Alt-click a corner to remove it.</p>
     </div>
   );
 }

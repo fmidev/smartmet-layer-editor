@@ -458,6 +458,13 @@ export interface PressLocationsDto {
   groups: import("@smartmet-layer-editor/core").LocationGroup[];
 }
 
+/** GET /api/press/templates?customer=: the customer's press products with a `template` block (not copies of one). */
+export interface PressTemplatesDto {
+  customer: string;
+  /** name: the product name below products/ without .json; hash: of the file, as read */
+  templates: { file: RelPath; hash: string; name: string; title?: string; description?: string; fieldCount: number }[];
+}
+
 /** GET /api/press/symbols?customer=: the symbol sets of the customer and the products using each symbol. */
 export interface PressSymbolsDto {
   customer: string;

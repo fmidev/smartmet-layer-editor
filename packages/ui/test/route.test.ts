@@ -51,4 +51,9 @@ describe("route", () => {
     expect(stashedFiles(r.handoff)).toEqual(many);
     expect(stashedFiles("unknown")).toBeUndefined();
   });
+  it("new press product, with or without a customer", () => {
+    for (const r of [{ view: "press-new" as const }, { view: "press-new" as const, customer: "press" }]) expect(parseRoute(formatRoute(r))).toEqual(r);
+    expect(formatRoute({ view: "press-new", customer: "press" })).toBe("#/press-new?customer=press");
+    expect(parseRoute("#/press-new?customer=../x")).toEqual({ view: "press-new" });
+  });
 });

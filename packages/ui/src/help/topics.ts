@@ -65,6 +65,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Drag", "Moves the selection"],
       ["← → ↑ ↓", "Moves the selection by 1; with Shift by 10"],
       ["Ctrl-G, Shift-Ctrl-G", "Groups the selection; ungroups the selected group"],
+      ["Add layer…", "Adds a text block, time text, image, table, chart or group: inside the group being edited, else after the selected layer, else on top of the page"],
       ["Drag the corner handle", "Resizes a chart, an image (Shift: free proportions) or a text block's wrap width"],
       ["☆ next to a setting", "Shows the setting in the template customiser"],
       ["Fit, 100%, − and +", "Zoom"],
@@ -88,6 +89,17 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Alt-click a corner", "Removes it (a shape keeps at least 3 corners)"],
       ["Drag the text block, or ← → ↑ ↓", "Moves the whole polygon"],
       ["shape in the properties", "The corners as numbers, for exact values"],
+    ],
+  },
+  {
+    id: "press-new", title: "New press product", category: "Press", level: 2,
+    intro: "Makes a new product file of a Dali customer. A template is one of the customer's press products with a template title or fields; the copy opens in the customiser. A blank page opens in the Press view.",
+    rows: [
+      ["Customer, Folder, File name", "Where the file goes; an existing file is never overwritten"],
+      ["Start from", "A template of the customer, or a blank page"],
+      ["Page, Width, Height, Bleed", "The trim size in millimetres and the bleed around it (blank page only)"],
+      ["Create, or Enter", "Creates the file and opens it"],
+      ["+ New press product in the tree", "Opens this page for that customer"],
     ],
   },
   {
