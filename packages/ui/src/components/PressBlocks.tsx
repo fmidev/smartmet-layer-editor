@@ -50,7 +50,7 @@ export function PressAddBlock({ customer, blocks, onAdd, onCancel }: {
   const supers = dto?.superblocks.filter((s) => !s.problem) ?? [];
   useEffect(() => {
     if (!dto) return;
-    setArea((a) => a || (areas[0]?.name ?? ""));
+    setArea((a) => a || (areas.find((x) => x.name === "finland") ?? areas[0])?.name || "");
     setSymbols((s) => s || (sets[0]?.set ?? ""));
     setIsobands((i) => i || (dto.isobands.find((x) => x.name === "temperature")?.value ?? dto.isobands[0]?.value ?? ""));
     setDefinition((d) => d || (supers[0]?.name ?? ""));
