@@ -80,26 +80,29 @@ export const NEW_LAYER_LABELS: Record<NewLayerKind, string> = {
   textblock: "Text block", timetext: "Time text", image: "Image (symbol)", table: "Table", chart: "Chart", group: "Group",
 };
 
-const FONT: Obj = { "font-family": "sans-serif", "font-size": 12 };
+// the starting values of press-layers.md 17.2
+const FONT_SIZE = 10;
+const FONT: Obj = { "font-family": "Roboto", "font-size": `${FONT_SIZE}px` };
+const PLACEHOLDER: Record<string, string> = { fi: "Teksti", sv: "Text", en: "Text" };
 const HELSINKI = { name: "Helsinki", longitude: 24.94, latitude: 60.17 };
 
 /**
  * A fresh layer of the kind with its top left corner at (x, y), with what it needs to render; an image needs a
- * symbol name. A time text is placed by its baseline: one font size lower.
+ * symbol name; texts are in the product language. A time text is placed by its baseline: one font size lower.
  */
-export function newLayer(kind: NewLayerKind, qid: string, x: number, y: number, symbol?: string): Obj {
+export function newLayer(kind: NewLayerKind, qid: string, x: number, y: number, symbol?: string, language = "fi"): Obj {
   switch (kind) {
     case "textblock":
-      return { qid, layer_type: "textblock", x, y, width: 100, text: "Text", attributes: { ...FONT } };
+      return { qid, layer_type: "textblock", x, y, width: 100, text: { [language]: PLACEHOLDER[language] ?? "Text" }, attributes: { ...FONT } };
     case "timetext":
-      return { qid, layer_type: "timetext", x, y: Math.round((y + (FONT["font-size"] as number)) * 10) / 10, attributes: { ...FONT } };
+      return { qid, layer_type: "timetext", x, y: Math.round((y + FONT_SIZE) * 10) / 10, attributes: { ...FONT } };
     case "image":
       return { qid, layer_type: "image", symbol: symbol ?? "", x, y, width: 100 };
     case "table":
       return {
         qid, layer_type: "table", x, y,
         locations: [{ ...HELSINKI }],
-        times: { days: [0], hour: 12 },
+        times: { days: [0], hours: [12] },
         geometry: { row_height: 12, column_width: 40 },
         cells: [{ type: "number", parameter: "Temperature" }],
         attributes: { ...FONT },
@@ -136,7 +139,8 @@ export function addLayerEdits(product: JsonValue, kind: NewLayerKind, where: Add
   if (kind === "image" && !symbol) return { ok: false, reason: "An image needs a symbol: the customer has no symbols" };
   const tree = pressTree(product);
   const qid = unusedQid(product, kind);
-  const value = newLayer(kind, qid, at[0], at[1], symbol);
+  const language = isObj(product) && typeof product.language === "string" ? product.language : "fi";
+  const value = newLayer(kind, qid, at[0], at[1], symbol, language);
   const arrayOf = (n: PressNode): JsonEdit | string => {
     if (n.layersFrom) return `The layers of ${n.qid} come from ${n.layersFrom}; add the layer there`;
     const v = n.path.reduce<JsonValue | undefined>((c, k) => (c !== null && typeof c === "object" ? (c as Record<string | number, JsonValue>)[k] : undefined), product);

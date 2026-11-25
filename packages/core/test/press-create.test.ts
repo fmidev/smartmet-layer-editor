@@ -55,9 +55,14 @@ describe("add layer", () => {
     const r = addLayerEdits(page(), "textblock", {}, [30, 40]);
     expect(r.ok && r.qid).toBe("textblock");
     const p = apply(page(), r.ok ? r.edits : []) as { views: { layers: JsonValue[] }[] };
-    expect(p.views[0]!.layers[1]).toMatchObject({ qid: "textblock", layer_type: "textblock", x: 30, y: 40, text: "Text", width: 100 });
+    expect(p.views[0]!.layers[1]).toMatchObject({ qid: "textblock", layer_type: "textblock", x: 30, y: 40, text: { fi: "Teksti" }, width: 100 });
     const again = addLayerEdits(p, "textblock", {});
     expect(again.ok && again.qid).toBe("textblock_2");
+  });
+  it("writes texts in the product language", () => {
+    const sv = apply(page(), [{ op: "set", path: ["language"], value: "sv" }]);
+    const r = addLayerEdits(sv, "textblock", {});
+    expect(r.ok && r.edits[0]).toMatchObject({ value: { text: { sv: "Text" }, attributes: { "font-family": "Roboto", "font-size": "10px" } } });
   });
   it("goes right after a selected layer, or into a group", () => {
     const g = apply(page(), [{ op: "insert", path: ["views", 0, "layers"], index: 1, value: { qid: "g", tag: "g", layers: [{ qid: "a", layer_type: "timetext" }] } }]);
@@ -75,7 +80,7 @@ describe("add layer", () => {
     expect(addLayerEdits(ref, "textblock", { into: "v" })).toMatchObject({ ok: false });
   });
   it("places a time text by its baseline, one font size below the given top", () => {
-    expect(newLayer("timetext", "t", 20, 40)).toMatchObject({ x: 20, y: 52 });
+    expect(newLayer("timetext", "t", 20, 40)).toMatchObject({ x: 20, y: 50 });
     expect(newLayer("textblock", "b", 20, 40)).toMatchObject({ x: 20, y: 40 });
   });
   it("creates the views of an empty product", () => {

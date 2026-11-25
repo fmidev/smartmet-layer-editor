@@ -247,7 +247,7 @@ describe("add layer", () => {
     add("textblock");
     await act(async () => {});
     expect(lastEdit()).toMatchObject({ label: "Add text block textblock", edits: [{ file: F, baseHash: "h0",
-      json: [{ op: "insert", path: ["views", 0, "layers"], index: 2, value: { qid: "textblock", layer_type: "textblock", x: 20, y: 20, text: "Text" } }] }] });
+      json: [{ op: "insert", path: ["views", 0, "layers"], index: 2, value: { qid: "textblock", layer_type: "textblock", x: 20, y: 20, text: { fi: "Teksti" } } }] }] });
   });
 
   it("after the selected layer, or into the group being edited", async () => {
