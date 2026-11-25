@@ -137,10 +137,26 @@ export interface AddWhere { into?: string; after?: string }
  */
 export function addLayerEdits(product: JsonValue, kind: NewLayerKind, where: AddWhere, at: [number, number] = [20, 20], symbol?: string): PressEditResult & { qid?: string } {
   if (kind === "image" && !symbol) return { ok: false, reason: "An image needs a symbol: the customer has no symbols" };
-  const tree = pressTree(product);
   const qid = unusedQid(product, kind);
   const language = isObj(product) && typeof product.language === "string" ? product.language : "fi";
-  const value = newLayer(kind, qid, at[0], at[1], symbol, language);
+  return insertLayerEdits(product, newLayer(kind, qid, at[0], at[1], symbol, language), where);
+}
+
+/** The press blocks "Add block" offers (press blocks design 2026-11-26). */
+export type NewBlockKind = "weathermap" | "contourmap" | "superblock";
+
+/** Adds a block made by `make` from a fresh qid (`base`, else the kind), placed as addLayerEdits places a layer. */
+export function addBlockEdits(product: JsonValue, kind: NewBlockKind, where: AddWhere, make: (qid: string) => Obj, base?: string): PressEditResult & { qid?: string } {
+  return insertLayerEdits(product, make(unusedQid(product, base ?? kind)), where);
+}
+
+/**
+ * Inserts a new layer value (with its qid): appended to the `layers` of the group or view `into`, or right after
+ * the layer `after` among its siblings, else appended to the first view. Appended layers are drawn on top.
+ */
+export function insertLayerEdits(product: JsonValue, value: Obj, where: AddWhere): PressEditResult & { qid?: string } {
+  const tree = pressTree(product);
+  const qid = typeof value.qid === "string" ? value.qid : undefined;
   const arrayOf = (n: PressNode): JsonEdit | string => {
     if (n.layersFrom) return `The layers of ${n.qid} come from ${n.layersFrom}; add the layer there`;
     const v = n.path.reduce<JsonValue | undefined>((c, k) => (c !== null && typeof c === "object" ? (c as Record<string | number, JsonValue>)[k] : undefined), product);
@@ -168,12 +184,12 @@ export function addLayerEdits(product: JsonValue, kind: NewLayerKind, where: Add
     if (!view) {
       if (!isObj(product)) return { ok: false, reason: "The product is not a JSON object" };
       if (product.views !== undefined) return { ok: false, reason: "The product has no view written in the file to add to" };
-      return { ok: true, qid, edits: [{ op: "set", path: ["views"], value: [{ qid: unusedQid(product, "page"), layers: [value] }] }] };
+      return { ok: true, ...(qid !== undefined ? { qid } : {}), edits: [{ op: "set", path: ["views"], value: [{ qid: unusedQid(product, "page"), layers: [value] }] }] };
     }
     edit = arrayOf(view);
   }
   if (typeof edit === "string") return { ok: false, reason: edit };
-  return { ok: true, qid, edits: [edit] };
+  return { ok: true, ...(qid !== undefined ? { qid } : {}), edits: [edit] };
 }
 
 /**
