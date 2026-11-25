@@ -21,7 +21,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Search box: ↑ ↓, Enter", "Moves through the hits, opens one"],
       ["File tree: Enter or Space", "Opens or closes a folder"],
       ["Undo, Redo (status bar)", "Undoes or redoes the last saved change, whichever view made it"],
-      ["« and »", "Show and hide the preview column"],
+      ["« and »", "Hide and show the file column (left) and the preview column (right)"],
       ["Drag a column border", "Resizes the columns"],
       ["Value fields: Enter or leaving the field", "Applies the value; in setting fields, empty removes the setting"],
     ],

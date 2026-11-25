@@ -71,6 +71,9 @@ export function App() {
   const [width, setWidth] = useState(320);
   const dragging = useRef(false);
   const [previewOpen, setPreviewOpen] = useState(true);
+  // the file column (search and tree) can be closed to give the views room; remembered in this browser
+  const [filesOpen, setFilesOpenState] = useState(() => { try { return localStorage.getItem("slayer.filesOpen") !== "0"; } catch { return true; } });
+  const setFilesOpen = (on: boolean) => { setFilesOpenState(on); try { localStorage.setItem("slayer.filesOpen", on ? "1" : "0"); } catch { /* no storage */ } };
   const [previewWidth, setPreviewWidth] = useState(460);
   const previewDragging = useRef(false);
   const [previewHost, setPreviewHost] = useState<HTMLElement | null>(null);
@@ -179,19 +182,29 @@ export function App() {
     if (previewDragging.current) setPreviewWidth(Math.max(200, Math.min(window.innerWidth - e.clientX, window.innerWidth - width - 200)));
   };
   const slot = useMemo(() => ({ host: previewHost, visible: previewOpen, ...(status?.smartmet ? { server: status.smartmet } : {}) }), [previewHost, previewOpen, status?.smartmet]);
-  const columns = previewOpen ? `${width}px 5px 1fr 5px ${previewWidth}px` : `${width}px 5px 1fr 28px`;
+  const left = filesOpen ? `${width}px 5px` : "28px";
+  const columns = previewOpen ? `${left} 1fr 5px ${previewWidth}px` : `${left} 1fr 28px`;
 
   return (
     <HelpProvider>
     <RefactorHost>
     <div className="app">
       <div className="panes" style={{ gridTemplateColumns: columns }}>
-        <nav className="left">
-          <Search index={status?.index} />
-          {tree && <Tree tree={tree} route={route} />}
+        {/* Stays mounted when closed: the search text and the open folders are kept. */}
+        <nav className={filesOpen ? "left" : "left collapsed"} aria-label="Files">
+          {filesOpen ? (
+            <div className="left-head">
+              <span>Files</span>
+              <button className="pane-toggle" title="Hide the files" aria-label="Hide the files" onClick={() => setFilesOpen(false)}>«</button>
+            </div>
+          ) : <button className="pane-toggle" title="Show the files" aria-label="Show the files" onClick={() => setFilesOpen(true)}>»</button>}
+          <div hidden={!filesOpen}>
+            <Search index={status?.index} />
+            {tree && <Tree tree={tree} route={route} />}
+          </div>
         </nav>
-        <div className="splitter" role="separator" onPointerDown={startDrag} onPointerMove={onDrag}
-          onPointerUp={() => { dragging.current = false; }} />
+        {filesOpen && <div className="splitter" role="separator" onPointerDown={startDrag} onPointerMove={onDrag}
+          onPointerUp={() => { dragging.current = false; }} />}
         <main className="centre">
           <PreviewHost.Provider value={slot}>
             {error ? <p className="error" role="alert">{error}</p> : <View route={route} tree={tree} status={status} change={change} origin={origin} git={git} onGit={applyGit} />}

@@ -1,11 +1,13 @@
 :root {
   --bg: #fff; --fg: #1d2023; --muted: #6a7078; --border: #d5d9de; --hover: #eef1f4;
   --sel: #d8e6fa; --err: #c62828; --warn: #b26a00; --accent: #1a5fb4;
+  --pasteboard: #c9ccd1; --page-edge: #6a7078;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #1c1e21; --fg: #dde1e5; --muted: #99a0a8; --border: #3a3e44; --hover: #272a2e;
-    --sel: #25415f; --err: #ef7a7a; --warn: #e0a64a; --accent: #7aaaf0; }
+    --sel: #25415f; --err: #ef7a7a; --warn: #e0a64a; --accent: #7aaaf0;
+    --pasteboard: #33363b; --page-edge: #0b0c0d; }
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
@@ -13,6 +15,9 @@ body { background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-s
 .app { display: flex; flex-direction: column; height: 100%; }
 .panes { display: grid; flex: 1; min-height: 0; }
 .left { overflow: auto; border-right: 1px solid var(--border); }
+.left-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.left.collapsed { display: flex; flex-direction: column; align-items: center; padding-top: 4px; }
+.left button.pane-toggle { background: var(--bg); color: var(--fg); border: 1px solid var(--border); cursor: pointer; }
 .centre { overflow: auto; padding: 8px 12px; }
 .splitter { cursor: col-resize; margin-left: -3px; }
 .statusbar { display: flex; gap: 16px; padding: 2px 8px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
@@ -225,13 +230,21 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-tree li.sel > .press-row { background: var(--sel); }
 .press-tree li.iso > .press-row { border-left: 3px solid var(--accent); }
 .press-tree .icon { border: none; background: none; color: var(--muted); cursor: pointer; width: 18px; padding: 0; }
-.press-canvas { position: relative; flex: 1; overflow: auto; outline: none; background: repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+/* layer names as plain list text, not buttons */
+.press-tree .press-name { border: none; background: none; color: var(--fg); font: inherit; padding: 0 3px; cursor: pointer; text-align: left; border-radius: 3px; }
+.press-tree .press-name:hover:not(:disabled) { background: var(--hover); }
+.press-tree .press-name:disabled { color: var(--muted); cursor: default; }
+.press-tree li.sel > .press-row .press-name { font-weight: 600; }
+/* The page on a plain pasteboard, edged and shadowed so its extent is clear. */
+.press-canvas { position: relative; flex: 1; overflow: auto; outline: none; background: var(--pasteboard); }
 .press-canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .press-host { display: inline-block; outline: none; }
 .press-host[data-tool="direct"] { cursor: crosshair; }
-.press-stage { position: relative; display: inline-block; min-width: 100%; }
+.press-stage { position: relative; display: block; margin: 20px; }
 .press-host { display: block; }
-.press-host svg.press-page { display: block; background: #fff; }
+.press-host svg.press-page { display: block; background: #fff; outline: 1px solid var(--page-edge); }
+/* the shadow on the box around the page: on the SVG itself it makes every repaint of a large page slow */
+.press-host:has(svg.press-page) { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
 .press-zoom { display: inline-flex; gap: 2px; }
 .press-time { display: inline-flex; gap: 8px; }
 .press-overlay { position: absolute; pointer-events: none; overflow: visible; }

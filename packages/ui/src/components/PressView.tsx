@@ -151,6 +151,8 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     if (!svg) return;
     svg.style.width = zoom === "fit" ? "100%" : `${natural * zoom}px`;
     svg.style.height = "auto";
+    // the box around the page (it carries the shadow) is as wide as the page
+    if (host.current) host.current.style.width = zoom === "fit" ? "" : "fit-content";
     measure();
   }, [zoom, natural, svgText]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -529,7 +531,7 @@ function PressLayers({ nodes, selected, hidden, locked, isolation, onPick, onHid
               <button className="icon" aria-pressed={hidden.has(n.qid)} aria-label={`${hidden.has(n.qid) ? "Show" : "Hide"} ${n.qid}`} title="Hide on the page (not saved)" onClick={() => onHide(n.qid!)}>{hidden.has(n.qid) ? "◌" : "●"}</button>
               <button className="icon" aria-pressed={locked.has(n.qid)} aria-label={`${locked.has(n.qid) ? "Unlock" : "Lock"} ${n.qid}`} title="Lock: not selectable on the page (not saved)" onClick={() => onLock(n.qid!)}>{locked.has(n.qid) ? "🔒" : "·"}</button>
             </>}
-            <button className="link" disabled={n.qid === undefined || n.kind === "view"} onClick={(e) => onPick(n, e.shiftKey)}>
+            <button className="press-name" disabled={n.qid === undefined || n.kind === "view"} onClick={(e) => onPick(n, e.shiftKey)}>
               {n.qid ?? (n.include ?? "(no qid)")}
             </button>
             <span className="note" title={n.layersFrom ? `Its layers come from ${n.layersFrom}; they are edited there` : undefined}> {n.kind}{n.group ? " group" : ""}{n.layersFrom ? `, layers from ${n.layersFrom.replace(/^(ref|json):/, "")}` : ""}</span>
