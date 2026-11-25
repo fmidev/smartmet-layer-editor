@@ -3,7 +3,7 @@
 // isoband scales, superblock definitions — comes from /api/press/blocks.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { MAP_SHOW, MAP_TOWNS, parseParameter, superblockProblems, type JsonEdit, type JsonPath, type JsonValue, type SuperblockParameter } from "@smartmet-layer-editor/core";
+import { conditionOf, intersectOf, itemsOfShow, MAP_SHOW, MAP_TOWNS, parseParameter, superblockProblems, type JsonEdit, type JsonPath, type JsonValue, type SuperblockParameter } from "@smartmet-layer-editor/core";
 import type { PressBlocksDto } from "@smartmet-layer-editor/server/dto";
 import { api } from "../api";
 import { formatRoute } from "../route";
@@ -167,6 +167,76 @@ function NameSelect({ label, value, names, none, onPick }: { label: string; valu
 const setOrRemove = (path: JsonPath, key: string, v: JsonValue | undefined, has: boolean): JsonEdit[] =>
   v === undefined ? (has ? [{ op: "remove", path: [...path, key] }] : []) : [{ op: "set", path: [...path, key], value: v }];
 
+/**
+ * A shape mask of a block or a part (Dali `inside` / `outside`, a Map): drawn everywhere, only inside a shape of the
+ * customer or the shared resources, or only outside it. An inline Map is shown as such (edited in All settings).
+ */
+function ShapeMask({ obj, path, shapes, onEdit, label }: { obj: Obj; path: JsonPath; shapes: PressBlocksDto["shapes"]; onEdit: Edit; label: string }) {
+  const mode = obj.inside !== undefined ? "inside" : obj.outside !== undefined ? "outside" : "";
+  const v = mode ? obj[mode] : undefined;
+  if (v !== undefined && typeof v !== "string") return <span className="note">{label}: {mode} an inline shape (All settings)</span>;
+  const shape = typeof v === "string" ? v : "";
+  const write = (m: string, sh: string) => {
+    const edits: JsonEdit[] = [];
+    for (const k of ["inside", "outside"]) if (obj[k] !== undefined && k !== m) edits.push({ op: "remove", path: [...path, k] });
+    if (m && sh) edits.push({ op: "set", path: [...path, m], value: sh });
+    else if (m && obj[m] !== undefined) edits.push({ op: "remove", path: [...path, m] });
+    if (edits.length) onEdit(edits, m && sh ? `${label}: only ${m} ${sh.replace(/^json:shapes\/|\.json$/g, "")}` : `${label}: everywhere`);
+  };
+  const names = [...shapes.map((x) => [x.value, x.name] as const), ...(shape && !shapes.some((x) => x.value === shape) ? [[shape, `${shape} (not found)`] as const] : [])];
+  return (
+    <span className="press-mask" role="group" aria-label={`${label} shape`}>
+      <select aria-label={`${label}: where`} value={mode} onChange={(e) => write(e.target.value, shape || (shapes[0]?.value ?? ""))}>
+        <option value="">everywhere</option><option value="inside">only inside</option><option value="outside">only outside</option>
+      </select>
+      {mode && <select aria-label={`${label}: shape`} value={shape} onChange={(e) => write(mode, e.target.value)}>
+        {!shape && <option value="">(choose a shape)</option>}
+        {names.map(([val, n]) => <option key={val} value={val}>{n}</option>)}
+      </select>}
+    </span>
+  );
+}
+
+/**
+ * A value condition (Dali `intersect`): drawn always, or only where a parameter is below or above a value. A
+ * condition the form cannot show (a list, both limits, more keys) is left to All settings.
+ */
+function ConditionMask({ value, onSet, label }: { value: JsonValue | undefined; onSet: (v: JsonValue | undefined, what: string) => void; label: string }) {
+  const c = conditionOf(value);
+  const [parameter, setParameter] = useState(typeof c === "object" ? c.parameter : "Temperature");
+  const [num, setNum] = useState(typeof c === "object" ? String(c.value) : "0");
+  const [bad, setBad] = useState<string>();
+  const [relation, setRelation] = useState<string>(typeof c === "object" ? c.relation : "");
+  useEffect(() => {
+    if (typeof c === "object") { setParameter(c.parameter); setNum(String(c.value)); setRelation(c.relation); } else if (c === undefined) setRelation("");
+  }, [JSON.stringify(value)]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (c === "custom") return <span className="note">{label}: a condition of its own (All settings)</span>;
+  const write = (rel: string, p: string, t: string) => {
+    setRelation(rel);
+    if (!rel) { if (value !== undefined) onSet(undefined, `${label}: always`); return; }
+    const n = Number(t);
+    if (!p.trim()) { setBad("Enter a parameter"); return; }
+    if (t.trim() === "" || !Number.isFinite(n)) { setBad("Enter a number"); return; }
+    setBad(undefined);
+    const next = intersectOf({ parameter: p.trim(), relation: rel as "below" | "above", value: n });
+    if (JSON.stringify(next) !== JSON.stringify(value)) onSet(next, `${label}: only where ${p.trim()} is ${rel} ${n}`);
+  };
+  return (
+    <span className="press-mask" role="group" aria-label={`${label} condition`}>
+      <select aria-label={`${label}: when`} value={relation} onChange={(e) => write(e.target.value, parameter, num)}>
+        <option value="">always</option><option value="below">only where … below</option><option value="above">only where … above</option>
+      </select>
+      {relation && <>
+        <input aria-label={`${label}: parameter`} size={11} value={parameter} onChange={(e) => setParameter(e.target.value)}
+          onBlur={() => write(relation, parameter, num)} onKeyDown={(e) => { if (e.key === "Enter") write(relation, parameter, num); }} />
+        <input aria-label={`${label}: value`} size={5} inputMode="decimal" value={num} onChange={(e) => setNum(e.target.value)}
+          onBlur={() => write(relation, parameter, num)} onKeyDown={(e) => { if (e.key === "Enter") write(relation, parameter, num); }} />
+      </>}
+      {bad && <span className="error" role="alert"> {bad}</span>}
+    </span>
+  );
+}
+
 /** The colours of a contour (an isoband scale of the customer or the shared resources; inline isobands are shown as such). */
 function ColoursSelect({ value, scales, onPick, label }: { value: JsonValue | undefined; scales: PressBlocksDto["isobands"]; onPick: (v: string | undefined) => void; label: string }) {
   if (Array.isArray(value)) return <span className="note">{value.length} isobands written in the block</span>;
@@ -187,6 +257,7 @@ function ColoursSelect({ value, scales, onPick, label }: { value: JsonValue | un
 export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: JsonPath; blocks: PressBlocksDto | undefined; onEdit: Edit }) {
   useHelpTopic("press-block");
   const scales = blocks?.isobands ?? [];
+  const shapes = blocks?.shapes ?? [];
   const contours = Array.isArray(obj.contours) ? obj.contours : [];
   const hasTowns = Array.isArray(obj.towns);
   const towns = hasTowns ? obj.towns as JsonValue[] : [];
@@ -229,6 +300,11 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
         <AreaLink area={obj.area} blocks={blocks} />
       </div>
       {contours.length > 0 && !obj.area && <p className="note">Contours need an area.</p>}
+      <div className="press-block-row">
+        <span className="note">Mask</span>
+        <ShapeMask obj={obj} path={path} shapes={shapes} onEdit={onEdit} label="Map" />
+        <span className="note">(contours and town items; not the background or the overlay)</span>
+      </div>
 
       <fieldset className="press-block-part"><legend>Contours</legend>
         {contours.length === 0 && <p className="note">None: a map of symbols only.</p>}
@@ -249,6 +325,8 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
                 {isObj(o.smoothing) && <option value="custom">custom (All settings)</option>}
               </select></label>
               {o.isobands === undefined && o.isolines === undefined && <span className="error"> needs colours or isolines</span>}
+              <ShapeMask obj={o} path={[...path, "contours", i]} shapes={shapes} onEdit={onEdit} label={`Contours ${n}`} />
+              <ConditionMask label={`Contours ${n}`} value={o.intersect} onSet={(v, what) => contourSet(i, "intersect", v, what)} />
               <button className="icon" aria-label={`Remove contours ${n}`} title="Remove these contours"
                 onClick={() => onEdit(contours.length === 1 ? [{ op: "remove", path: [...path, "contours"] }] : [{ op: "remove", path: [...path, "contours", i] }], `Remove contours ${n}`)}>×</button>
             </div>
@@ -266,7 +344,7 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
           <div className="press-block-row">
             <NameSelect label="Symbols" value={typeof obj.symbols === "string" ? obj.symbols : undefined} names={blocks?.symbolSets.filter((s) => !s.problem).map((s) => s.set) ?? []}
               none="(none)" onPick={(v) => onEdit(setOrRemove(path, "symbols", v, obj.symbols !== undefined), v ? `Symbols ${v}` : "Remove the symbol set")} />
-            {Array.isArray(obj.items) ? <span className="note">Drawn at each town: {obj.items.length} item{obj.items.length === 1 ? "" : "s"} (All settings).</span> : (
+            {Array.isArray(obj.items) ? null : (
               <span role="group" aria-label="Show">Show {MAP_SHOW.map((s) => (
                 <label key={s}><input type="checkbox" checked={show.includes(s)} onChange={(e) => {
                   const next = MAP_SHOW.filter((x) => (x === s ? e.target.checked : show.includes(x)));
@@ -274,8 +352,11 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
                 }} /> {s}</label>
               ))}</span>
             )}
+            {!Array.isArray(obj.items) && <button title="Replace the shortcuts by an item list, so that single items can have masks"
+              onClick={() => onEdit([{ op: "set", path: [...path, "items"], value: itemsOfShow(show) }, ...(obj.show !== undefined ? [{ op: "remove", path: [...path, "show"] } as JsonEdit] : [])], "Use an item list")}>Use an item list</button>}
             <button onClick={() => onEdit(["towns", "show", "items", "symbols", "times"].filter((k) => obj[k] !== undefined).map((k) => ({ op: "remove", path: [...path, k] }) as JsonEdit), "Remove the towns")}>Remove towns</button>
           </div>
+          {Array.isArray(obj.items) && <ItemList items={obj.items} path={[...path, "items"]} shapes={shapes} onEdit={onEdit} />}
           <table className="press-towns" aria-label="Towns">
             <thead><tr><th>Town</th><th>Longitude</th><th>Latitude</th><th /></tr></thead>
             <tbody>
@@ -367,4 +448,39 @@ export function SuperblockForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
 function AreaLink({ area, blocks }: { area: JsonValue | undefined; blocks: PressBlocksDto | undefined }) {
   const a = typeof area === "string" ? blocks?.areas.find((x) => x.name === area) : undefined;
   return a ? <a href={formatRoute({ view: "file", file: a.file })} title={a.file}>Edit the area</a> : null;
+}
+
+const ITEM_TYPES = ["symbol", "number", "text", "wind"] as const;
+
+/** The items drawn at each town (pointgrid cell types), in order, each with its own masks. */
+function ItemList({ items, path, shapes, onEdit }: { items: JsonValue[]; path: JsonPath; shapes: PressBlocksDto["shapes"]; onEdit: Edit }) {
+  const [type, setType] = useState<string>("number");
+  const [parameter, setParameter] = useState("");
+  const set = (i: number, key: string, v: JsonValue | undefined, has: boolean, what: string) => onEdit(setOrRemove([...path, i], key, v, has), what);
+  return (
+    <div className="press-items" role="group" aria-label="Items at each town">
+      {items.length === 0 && <p className="note">Nothing is drawn at the towns.</p>}
+      {items.map((it, i) => {
+        const o = isObj(it) ? it : {};
+        const n = i + 1, label = `Item ${n}`;
+        return (
+          <div key={i} className="press-block-row" role="group" aria-label={label}>
+            <span>{n}. {shown(o.type) || "?"}</span>
+            <label>Parameter <Field label={`Parameter of item ${n}`} size={12} value={shown(o.parameter)} onApply={(t) => {
+              if (!t.trim()) return "Enter a parameter";
+              set(i, "parameter", t.trim(), true, `${label}: ${t.trim()}`);
+            }} /></label>
+            <ShapeMask obj={o} path={[...path, i]} shapes={shapes} onEdit={onEdit} label={label} />
+            <ConditionMask label={label} value={o.intersect} onSet={(v, what) => set(i, "intersect", v, o.intersect !== undefined, what)} />
+            <button className="icon" aria-label={`Remove item ${n}`} title="Remove the item" onClick={() => onEdit([{ op: "remove", path: [...path, i] }], `Remove ${label}`)}>×</button>
+          </div>
+        );
+      })}
+      <div className="press-block-row">
+        <select aria-label="New item type" value={type} onChange={(e) => setType(e.target.value)}>{ITEM_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select>
+        <input aria-label="New item parameter" size={12} placeholder="parameter" value={parameter} onChange={(e) => setParameter(e.target.value)} />
+        <button disabled={!parameter.trim()} onClick={() => { onEdit([{ op: "insert", path, index: items.length, value: { type, parameter: parameter.trim() } }], `Add a ${type} item`); setParameter(""); }}>Add item</button>
+      </div>
+    </div>
+  );
 }

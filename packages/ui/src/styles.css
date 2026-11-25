@@ -346,3 +346,5 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-sb-param { display: contents; }
 .press-block-part { border: 1px solid var(--border); margin: 4px 0; padding: 2px 8px 6px; }
 .press-block-part > legend { color: var(--muted); }
+.press-mask { display: inline-flex; gap: 4px; align-items: baseline; }
+.press-items { margin: 4px 0; }

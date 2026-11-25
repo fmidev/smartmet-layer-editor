@@ -107,6 +107,33 @@ describe("block forms", () => {
     expect(onEdit.mock.lastCall![0]).toMatchObject([{ op: "set", path: [...P, "towns"] }, { op: "set", path: [...P, "show"], value: ["symbol", "temperature"] }]);
   });
 
+  it("masks: the map's clip shape, a contour's condition, an item list with per-item masks", () => {
+    const onEdit = vi.fn();
+    const m = { ...wm, contours: [{ parameter: "Temperature", isobands: "json:isobands/temperature.json" }] };
+    const { rerender } = render(<WeathermapForm obj={m} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    fireEvent.change(screen.getByLabelText("Map: where"), { target: { value: "inside" } });
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "inside"], value: "json:shapes/finland.json" }], "Map: only inside finland");
+    rerender(<WeathermapForm obj={{ ...m, inside: "json:shapes/finland.json" }} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    fireEvent.change(screen.getByLabelText("Map: where"), { target: { value: "outside" } });
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "remove", path: [...P, "inside"] }, { op: "set", path: [...P, "outside"], value: "json:shapes/finland.json" }], "Map: only outside finland");
+    fireEvent.change(screen.getByLabelText("Contours 1: when"), { target: { value: "below" } });
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "contours", 0, "intersect"], value: { parameter: "Temperature", hilimit: 0 } }], "Contours 1: only where Temperature is below 0");
+    fireEvent.click(screen.getByRole("button", { name: "Use an item list" }));
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "items"], value: [{ type: "symbol", parameter: "WeatherSymbol3" }, { type: "number", parameter: "Temperature" }] },
+      { op: "remove", path: [...P, "show"] }], "Use an item list");
+    const { show: _show, ...rest } = wm;
+    const items: { [k: string]: JsonValue } = { ...rest, items: [{ type: "symbol", parameter: "WeatherSymbol3" }, { type: "number", parameter: "Temperature", intersect: { parameter: "T", lolimit: 0, hilimit: 5 } }] };
+    rerender(<WeathermapForm obj={items} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    expect(screen.getByText(/Item 2: a condition of its own/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Item 1: when"), { target: { value: "below" } });
+    const v = screen.getByLabelText("Item 1: value");
+    fireEvent.change(v, { target: { value: "-1" } }); fireEvent.blur(v);
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "items", 0, "intersect"], value: { parameter: "Temperature", hilimit: -1 } }], "Item 1: only where Temperature is below -1");
+    fireEvent.change(screen.getByLabelText("New item parameter"), { target: { value: "Precipitation1h" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "insert", path: [...P, "items"], index: 2, value: { type: "number", parameter: "Precipitation1h" } }], "Add a number item");
+  });
+
   it("superblock: one field per declared parameter, typed; empty is the default; problems are shown", () => {
     const onEdit = vi.fn();
     const sb = { qid: "day2", layer_type: "superblock", definition: "mappanel", x: 0, y: 300, settings: { day: 2, other: 1 } };
