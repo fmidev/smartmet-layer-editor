@@ -208,3 +208,23 @@ describe("resize", () => {
     expect(resizeEdits(JSON.parse(R), "m", 1, 1).ok).toBe(false);
   });
 });
+
+describe("shaped textblocks", () => {
+  const S = `{ "views": [ { "qid": "v", "layers": [
+    { "qid": "g", "tag": "g", "attributes": { "transform": "translate(10,5)" }, "layers": [
+      { "qid": "s", "layer_type": "textblock", "text": "x", "shape": [[0, 0], [50, 0], [25, 40]] }
+    ] }
+  ] } ] }`;
+  it("moves the polygon, not x and y", () => {
+    const r = apply(S, moveEdits(JSON.parse(S), ["s"], 2, -1));
+    expect(r.value.views[0].layers[0].layers[0]).toEqual({ qid: "s", layer_type: "textblock", text: "x", shape: [[2, -1], [52, -1], [27, 39]] });
+  });
+  it("ungrouping passes the group's position to the polygon", () => {
+    const r = apply(S, ungroupEdits(JSON.parse(S), "g"));
+    expect(r.value.views[0].layers[0].shape).toEqual([[10, 5], [60, 5], [35, 45]]);
+    expect(r.value.views[0].layers[0].x).toBeUndefined();
+  });
+  it("has no wrap width to resize", () => {
+    expect(resizeEdits(JSON.parse(S), "s", 60, 10).ok).toBe(false);
+  });
+});

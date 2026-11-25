@@ -398,11 +398,29 @@
           "name": "align",
           "type": "string"
         },
+        "avoid_orphans": {
+          "default": "false",
+          "doc": "qdpress `AvoidOrphanSyllables`: drops the points that leave one to three letters next to a word end or punctuation. Needs `hyphenate: \"qdpress\"`, else throws.",
+          "name": "avoid_orphans",
+          "type": "bool"
+        },
         "direction": {
           "default": "\"auto\"",
           "doc": "`\"auto\"` (per paragraph from the first strong character), `\"ltr\"` or `\"rtl\"`, else throws. Unicode layout only: with `layout` `classic` (given, or by language) it throws.",
           "name": "direction",
           "type": "string"
+        },
+        "hyphenate": {
+          "default": "\"none\"",
+          "doc": "`\"none\"` or `\"qdpress\"`, else throws. `qdpress` breaks words that do not fit at the hyphenation points of qdpress and prints a hyphen.",
+          "name": "hyphenate",
+          "type": "string"
+        },
+        "indent": {
+          "default": "0",
+          "doc": "The first line of each paragraph starts this much later and is this much shorter (qdpress `Indent`).",
+          "name": "indent",
+          "type": "number"
         },
         "layout": {
           "default": "by script",
@@ -416,6 +434,12 @@
           "name": "line_height",
           "type": "number"
         },
+        "shape": {
+          "default": "none",
+          "doc": "At least 3 numeric points, else throws. A polygon in layer coordinates: every line spans the polygon at its baseline instead of `x .. x + width`. With `shape`, `y` and `width` are ignored (`x` too); the first baseline is `line_height / 2` below the top (smallest y) of the polygon. See \"qdpress paragraphs\".",
+          "name": "shape",
+          "type": "array of `[x, y]`"
+        },
         "source": {
           "default": "\"\"",
           "doc": "Name in the plugin's `press.texts`. Unknown name throws at init.",
@@ -427,6 +451,12 @@
           "doc": "Inline text. A string, or `{ \"fi\": \"...\", \"sv\": \"...\", \"default\": \"...\" }` per language (string values; an `attributes` key is also accepted and ignored here). Language choice, in order: the layer language (with the tag fallback of 9.4: `sv-FI` finds `sv`), the plugin's default language, then `default`; if none exists the render throws.",
           "name": "text",
           "type": "string or object"
+        },
+        "tolerance": {
+          "default": "0",
+          "doc": "Must be >= 0. A line that misses at most this much width is output as it is; the next word is not hyphenated (qdpress `Tolerance`, 20 units in its base EPS).",
+          "name": "tolerance",
+          "type": "number"
         },
         "width": {
           "default": "100",

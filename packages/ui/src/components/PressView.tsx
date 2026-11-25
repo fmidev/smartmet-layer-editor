@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { exposeEdits, groupEdits, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { exposeEdits, groupEdits, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
@@ -336,7 +336,8 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   // Resizing: one chart, image or textblock; the corner handle changes width/height (an image keeps its proportions
   // unless Shift is held; a textblock has only a wrap width).
   const resizeNode = selected.length === 1 ? index.get(selected[0]!) : undefined;
-  const resizable = resizeNode !== undefined && RESIZABLE[resizeNode.kind] !== undefined && !busy;
+  // a shaped textblock has no wrap width: its polygon sets the line widths
+  const resizable = resizeNode !== undefined && RESIZABLE[resizeNode.kind] !== undefined && !shapeOf(valueOf(resizeNode)) && !busy;
   const startResize = (e: PointerEvent<SVGRectElement>, box: { x: number; y: number; w: number; h: number }) => {
     const n = resizeNode!, el = elementsOf(n.qid!)[0];
     const v = valueOf(n);

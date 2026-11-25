@@ -36,12 +36,23 @@ export function moveKind(n: PressNode): "translate" | "xy" | undefined {
 const num = (v: JsonValue | undefined): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const round = (n: number): number => { const r = Math.round(n * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
 
+/** The polygon of a shaped textblock (press-layers.md §6 `shape`): it replaces x, y and width. */
+export function shapeOf(layer: JsonValue | undefined): [number, number][] | undefined {
+  if (!isObj(layer) || layer.layer_type !== "textblock" || !Array.isArray(layer.shape)) return undefined;
+  const pts = layer.shape;
+  return pts.every((p) => Array.isArray(p) && p.length === 2 && p.every((c) => typeof c === "number" && Number.isFinite(c)))
+    ? (pts as [number, number][]) : undefined;
+}
+const shifted = (pts: [number, number][], dx: number, dy: number): JsonValue => pts.map(([x, y]) => [round(x + dx), round(y + dy)]);
+
 /** Edits that move one layer by (dx, dy), or a reason it cannot be moved. */
 function shiftEdits(product: JsonValue, n: PressNode, dx: number, dy: number): JsonEdit[] | string {
   const layer = valueAt(product, n.path);
   if (!isObj(layer)) return `${n.qid ?? "the layer"} is included from another file`;
   const kind = moveKind(n);
   if (kind === "xy") {
+    const shape = shapeOf(layer);
+    if (shape) return dx === 0 && dy === 0 ? [] : [{ op: "set", path: [...n.path, "shape"], value: shifted(shape, dx, dy) }];
     const out: JsonEdit[] = [];
     if (dx !== 0) out.push({ op: "set", path: [...n.path, "x"], value: round(num(layer.x) + dx) });
     if (dy !== 0) out.push({ op: "set", path: [...n.path, "y"], value: round(num(layer.y) + dy) });
@@ -152,7 +163,11 @@ export function ungroupEdits(product: JsonValue, qid: string): PressEditResult {
     if (gx === 0 && gy === 0) { kids.push(c); continue; }
     if (!isObj(c)) return refuse(`${qid} contains an included layer that cannot take the group's position`);
     const kind = moveKind(child);
-    if (kind === "xy") { kids.push({ ...c, x: round(num(c.x) + gx), y: round(num(c.y) + gy) }); continue; }
+    if (kind === "xy") {
+      const shape = shapeOf(c);
+      kids.push(shape ? { ...c, shape: shifted(shape, gx, gy) } : { ...c, x: round(num(c.x) + gx), y: round(num(c.y) + gy) });
+      continue;
+    }
     if (kind !== "translate") return refuse(`${child.qid ?? "a layer"} (${child.kind}) in ${qid} has no position of its own and would lose the group's position`);
     const a = isObj(c.attributes) ? c.attributes : {};
     const t = typeof a.transform === "string" ? a.transform : undefined;
@@ -177,6 +192,7 @@ export function resizeEdits(product: JsonValue, qid: string, width: number, heig
   if (!keys) return refuse(`${qid} (${n.kind}) has no size of its own`);
   const layer = valueAt(product, n.path);
   if (!isObj(layer)) return refuse(`${qid} is included from another file`);
+  if (shapeOf(layer)) return refuse(`${qid} is shaped: its polygon sets the line widths`);
   const size = { width, height };
   const edits: JsonEdit[] = [];
   for (const k of keys) {
