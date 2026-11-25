@@ -40,6 +40,12 @@ export function pressSymbols(co: Checkout, customer: string): PressSymbolsDto | 
     }
   };
   if (base !== undefined && co.fs.isDir(base)) walk(base, "", 0);
+  // the symbols an image layer can show: a valid viewBox on the root element (press-layers.md, image symbol)
+  const framed: string[] = [];
+  for (const [set, names] of sets) for (const n of names) {
+    const name = set === "" ? n : `${set}/${n}`;
+    if (hasViewBox(pressSymbolText(co, customer, name))) framed.push(name);
+  }
   const products = readProducts(co, customer, false);
   const uses: Record<string, string[]> = {};
   for (const p of products) for (const r of symbolRefs(p.value)) (uses[r.symbol] ??= []).includes(p.file) || uses[r.symbol]!.push(p.file);
@@ -48,7 +54,18 @@ export function pressSymbols(co: Checkout, customer: string): PressSymbolsDto | 
     products: products.map((p) => ({ file: p.file, hash: p.hash })),
     sets: [...sets.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([set, names]) => ({ set, names: names.sort() })),
     uses,
+    framed: framed.sort(),
   };
+}
+
+/** Does the root element of the symbol text have a viewBox of 4 numbers with a positive width and height? */
+export function hasViewBox(text: string | undefined): boolean {
+  if (text === undefined) return false;
+  const root = /^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<[\w:-]+(\s[^>]*)?>/.exec(text);
+  const vb = root?.[1] ? /\sviewBox\s*=\s*["']([^"']*)["']/.exec(root[1]) : null;
+  if (!vb) return false;
+  const n = vb[1]!.trim().split(/[\s,]+/).map(Number);
+  return n.length === 4 && n.every(Number.isFinite) && n[2]! > 0 && n[3]! > 0;
 }
 
 /** The text of one symbol file, or undefined. */

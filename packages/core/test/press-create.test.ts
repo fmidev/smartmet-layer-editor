@@ -74,6 +74,10 @@ describe("add layer", () => {
     const ref = { views: [{ qid: "v", layers: "json:x.json" }] };
     expect(addLayerEdits(ref, "textblock", { into: "v" })).toMatchObject({ ok: false });
   });
+  it("places a time text by its baseline, one font size below the given top", () => {
+    expect(newLayer("timetext", "t", 20, 40)).toMatchObject({ x: 20, y: 52 });
+    expect(newLayer("textblock", "b", 20, 40)).toMatchObject({ x: 20, y: 40 });
+  });
   it("creates the views of an empty product", () => {
     const r = addLayerEdits({ title: "x" }, "timetext", {});
     expect(r.ok && r.edits[0]).toMatchObject({ op: "set", path: ["views"] });

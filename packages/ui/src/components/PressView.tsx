@@ -3,8 +3,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { addLayerEdits, exposeEdits, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
-import { api, getText } from "../api";
-import type { PressSymbolsDto } from "@smartmet-layer-editor/server/dto";
+import { getText } from "../api";
+import { PressImagePicker } from "./PressImagePicker";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
@@ -300,19 +300,37 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   };
 
   // Add layer: into the group being edited, else right after the one selected layer, else on top of the first view.
-  const addLayer = async (kind: NewLayerKind) => {
-    let symbol: string | undefined;
-    if (kind === "image") {
-      const c = customerOf(file);
-      const d = c ? await api<PressSymbolsDto>("/api/press/symbols", { customer: c }).catch(() => undefined) : undefined;
-      // the first symbol of the first set (sets made by the converter last): the user picks another in the panel
-      const sets = [...(d?.sets ?? [])].filter((x) => x.names.length > 0).sort((a, b) => Number(a.set.startsWith("converted")) - Number(b.set.startsWith("converted")));
-      const set = sets[0];
-      if (set) symbol = `${set.set === "" ? "" : `${set.set}/`}${set.names[0]!.replace(/\.svg$/i, "")}`;
+  // It is placed below the layer it follows (the selected one, else the last of the group or view), measured on
+  // the rendered page in that layer's own coordinates; an image first asks for its symbol.
+  const [picking, setPicking] = useState(false);
+  const below = (qid: string | undefined): [number, number] | undefined => {
+    const el = qid ? elementsOf(qid)[0] as SVGGraphicsElement | undefined : undefined;
+    const parent = el?.parentElement as unknown as SVGGraphicsElement | null | undefined;
+    const svg = svgRoot();
+    if (!el || !parent || !svg || typeof el.getBBox !== "function" || typeof el.getScreenCTM !== "function" || typeof parent.getScreenCTM !== "function") return undefined;
+    let b: DOMRect;
+    try { b = el.getBBox(); } catch { return undefined; }
+    const m = el.getScreenCTM(), pm = parent.getScreenCTM();
+    if (!m || !pm || b.width <= 0 || b.height <= 0) return undefined;
+    // a layer nearly as tall as the page (the paper, a background) is no place to put the next one below
+    const pageH = svg.getBoundingClientRect().height;
+    if (pageH > 0 && b.height * Math.abs(m.d) >= 0.8 * pageH) return undefined;
+    const t = pm.inverse().multiply(m);
+    const pts = [[b.x, b.y], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(t));
+    const r = (n: number) => Math.round(n * 10) / 10;
+    return [r(Math.min(pts[0]!.x, pts[1]!.x)), r(Math.max(pts[0]!.y, pts[1]!.y) + 6)];
+  };
+  const addLayer = async (kind: NewLayerKind, symbol?: string) => {
+    if (kind === "image" && symbol === undefined) {
+      if (!customerOf(file)) { notify({ kind: "error", text: "An image takes a symbol of a Dali customer; this product is not in one" }); return; }
+      setPicking(true);
+      return;
     }
     const one = selected.length === 1 ? index.get(selected[0]!) : undefined;
     const where = isolation !== undefined ? { into: isolation } : one?.qid !== undefined ? { after: one.qid } : {};
-    const r = addLayerEdits(root ?? null, kind, where, [20, 20], symbol);
+    const container = isolation !== undefined ? index.get(isolation) : tree.find((n) => n.kind === "view" && !n.include);
+    const anchor = one?.qid ?? [...(container?.children ?? [])].reverse().find((c) => c.qid !== undefined)?.qid;
+    const r = addLayerEdits(root ?? null, kind, where, below(anchor) ?? [20, 20], symbol);
     if (await save(r, `Add ${NEW_LAYER_LABELS[kind].toLowerCase()}${r.ok && r.qid ? ` ${r.qid}` : ""}`) && r.ok && r.qid) setSelected([r.qid]);
   };
 
@@ -440,9 +458,12 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
           <button aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(16, (z === "fit" ? currentScale() : z) * 1.25))}>+</button>
         </span>
         {isolation !== undefined && <span className="press-iso">Inside {isolation} <button onClick={() => setIsolation(undefined)} title="Leave the group (Esc)">Leave</button></span>}
+      </div>
+      <div className="press-status">
         {updating ? <span className="note" role="status">Saved; the server shows the change in about 10 s…</span> : loading && <span className="note">Rendering…</span>}
         {selNodes.length > 0 && <span className="note">{selNodes.map(label).join(", ")}{unmovable.length > 0 ? ` — ${unmovable.map(label).join(", ")} cannot be moved; group to move` : ""}</span>}
       </div>
+      {picking && customerOf(file) && <PressImagePicker customer={customerOf(file)!} onCancel={() => setPicking(false)} onPick={(sym) => { setPicking(false); void addLayer("image", sym); }} />}
       {problem && <p className="error" role="alert">{problem}</p>}
       {unmarked && <p className="note">No layer has a qid: add qids to the layers to select them on the page.</p>}
       <div className="press-body">

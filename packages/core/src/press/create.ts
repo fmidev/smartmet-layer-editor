@@ -83,15 +83,18 @@ export const NEW_LAYER_LABELS: Record<NewLayerKind, string> = {
 const FONT: Obj = { "font-family": "sans-serif", "font-size": 12 };
 const HELSINKI = { name: "Helsinki", longitude: 24.94, latitude: 60.17 };
 
-/** A fresh layer of the kind at (x, y), with what it needs to render; an image needs a symbol name. */
+/**
+ * A fresh layer of the kind with its top left corner at (x, y), with what it needs to render; an image needs a
+ * symbol name. A time text is placed by its baseline: one font size lower.
+ */
 export function newLayer(kind: NewLayerKind, qid: string, x: number, y: number, symbol?: string): Obj {
   switch (kind) {
     case "textblock":
       return { qid, layer_type: "textblock", x, y, width: 100, text: "Text", attributes: { ...FONT } };
     case "timetext":
-      return { qid, layer_type: "timetext", x, y, attributes: { ...FONT } };
+      return { qid, layer_type: "timetext", x, y: Math.round((y + (FONT["font-size"] as number)) * 10) / 10, attributes: { ...FONT } };
     case "image":
-      return { qid, layer_type: "image", symbol: symbol ?? "", x, y, width: 30 };
+      return { qid, layer_type: "image", symbol: symbol ?? "", x, y, width: 100 };
     case "table":
       return {
         qid, layer_type: "table", x, y,

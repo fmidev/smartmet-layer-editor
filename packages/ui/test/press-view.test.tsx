@@ -49,7 +49,7 @@ describe("press view", () => {
     await act(async () => {});
     fireEvent.pointerDown(el("t"), { button: 0 });
     fireEvent.pointerUp(el("t"));
-    expect(screen.getByRole("toolbar").textContent).toContain("panel");
+    expect(document.querySelector(".press-status")!.textContent).toContain("panel");
     fireEvent.keyDown(page(), { key: "ArrowRight", shiftKey: true });
     await act(async () => {});
     expect(postMock).toHaveBeenCalledTimes(1);
@@ -126,7 +126,7 @@ describe("press view selection timing", () => {
       fireEvent.pointerDown(el("t"), { button: 0 }); fireEvent.pointerUp(el("t"));
       fireEvent.pointerDown(el("logo"), { button: 0, shiftKey: true }); fireEvent.pointerUp(el("logo"));
     });
-    expect(screen.getByRole("toolbar").textContent).toContain("panel, logo");
+    expect(document.querySelector(".press-status")!.textContent).toContain("panel, logo");
   });
 });
 
@@ -263,23 +263,34 @@ describe("add layer", () => {
     expect(lastEdit().edits[0].json[0]).toMatchObject({ op: "insert", path: ["views", 0, "layers", 0, "layers"], index: 2, value: { layer_type: "chart" } });
   });
 
-  it("an image takes the first symbol of the customer, converted sets last", async () => {
-    apiMock.mockResolvedValue({ customer: "press", products: [], uses: {}, sets: [{ set: "converted/x", names: ["a"] }, { set: "fmi_classic", names: ["symbol_1", "symbol_2"] }] });
-    show();
-    await act(async () => {});
-    add("image");
-    await act(async () => {});
-    expect(apiMock).toHaveBeenCalledWith("/api/press/symbols", { customer: "press" });
-    expect(lastEdit().edits[0].json[0].value).toMatchObject({ layer_type: "image", symbol: "fmi_classic/symbol_1" });
-  });
-
-  it("an image without symbols is refused", async () => {
-    apiMock.mockRejectedValue(new Error("404"));
+  it("an image asks for its symbol among those an image can show", async () => {
+    apiMock.mockImplementation((path: string) => Promise.resolve(path === "/api/press/symbols"
+      ? { customer: "press", products: [], uses: {}, sets: [], framed: ["logo/fmi", "maps/finland"] } : { text: '<svg viewBox="0 0 1 1"/>' }));
     show();
     await act(async () => {});
     add("image");
     await act(async () => {});
     expect(postMock).not.toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledWith({ kind: "error", text: expect.stringMatching(/needs a symbol/) });
+    const dialog = screen.getByRole("dialog", { name: "Image: choose a symbol" });
+    expect(apiMock).toHaveBeenCalledWith("/api/press/symbols", { customer: "press" });
+    fireEvent.change(screen.getByLabelText("Filter symbols"), { target: { value: "fin" } });
+    expect((screen.getByLabelText("Symbol") as HTMLSelectElement).value).toBe("maps/finland");
+    fireEvent.click(screen.getByRole("button", { name: "Add image" }));
+    await act(async () => {});
+    expect(dialog.isConnected).toBe(false);
+    expect(lastEdit().edits[0].json[0].value).toMatchObject({ layer_type: "image", symbol: "maps/finland" });
+  });
+
+  it("the chooser says when the customer has no usable symbols, and Esc cancels", async () => {
+    apiMock.mockResolvedValue({ customer: "press", products: [], uses: {}, sets: [{ set: "w", names: ["s1"] }], framed: [] });
+    show();
+    await act(async () => {});
+    add("image");
+    await act(async () => {});
+    expect(screen.getByRole("dialog").textContent).toMatch(/no symbols an image can show/);
+    expect((screen.getByRole("button", { name: "Add image" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(postMock).not.toHaveBeenCalled();
   });
 });

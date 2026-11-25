@@ -474,4 +474,6 @@ export interface PressSymbolsDto {
   sets: { set: string; names: string[] }[];
   /** "<set>/<name>" → the products referring to it */
   uses: Record<string, RelPath[]>;
+  /** "<set>/<name>" of the symbols an image layer can show (a viewBox on the root element), sorted */
+  framed: string[];
 }

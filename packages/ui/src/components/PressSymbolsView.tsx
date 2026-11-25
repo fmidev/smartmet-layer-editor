@@ -73,7 +73,7 @@ function SymbolGrid({ customer, set, names, uses }: { customer: string; set: str
 }
 
 /** One symbol drawn by a <use> of it, scaled to its bounding box. */
-function SymbolPreview({ customer, name }: { customer: string; name: string }) {
+export function SymbolPreview({ customer, name }: { customer: string; name: string }) {
   const host = useRef<HTMLSpanElement>(null);
   const [bad, setBad] = useState(false);
   useEffect(() => {
