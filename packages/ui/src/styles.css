@@ -285,4 +285,7 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-swap { margin: 8px 0; padding: 6px; border: 1px solid var(--border); }
 .press-swap h3 { margin: 0 0 4px; font-size: 13px; }
 .warn { color: var(--warn); }
+.press-overlay .press-shape polygon { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.press-overlay .press-shape-corner { fill: #fff; stroke: var(--accent); stroke-dasharray: none; pointer-events: all; cursor: move; }
+.press-overlay .press-shape-edge { fill: var(--accent); fill-opacity: 0.5; stroke: none; pointer-events: all; cursor: copy; }
 .press-overlay .press-handle { fill: var(--accent); stroke: #fff; pointer-events: all; cursor: nwse-resize; stroke-dasharray: none; }

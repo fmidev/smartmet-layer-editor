@@ -1,8 +1,8 @@
 // The press canvas: the page rendered by the SmartMet Server with each element marked by its layer qid, with
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { exposeEdits, groupEdits, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { exposeEdits, groupEdits, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
@@ -12,6 +12,7 @@ import { ExposeContext, panelSettings, pressBlockSettings, PressProperties } fro
 import { PressTemplate } from "./PressTemplate";
 import { PressPalette } from "./PressPalette";
 import { PressSettingsFile } from "./PressSettingsFile";
+import { PressShape, type Pt } from "./PressShape";
 
 export interface PressViewProps {
   file: string;
@@ -81,6 +82,8 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   const dayshiftF = useStoredField(`slayer.press.dayshift:${file}`, (t) => (/^-?\d{1,3}$/.test(t) ? undefined : "Day shift must be a whole number of days"), notify);
   const time = timeF.value;
   const [boxes, setBoxes] = useState<{ qid: string; x: number; y: number; w: number; h: number }[]>([]);
+  // the coordinate frame of the one selected shaped textblock: its layer coordinates (those of the parent element)
+  const [shapeFrame, setShapeFrame] = useState<{ qid: string; toPage: DOMMatrix; parent: SVGGraphicsElement }>();
   const host = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | undefined>(undefined);
   const seq = useRef(0);
@@ -158,8 +161,13 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
       (el as SVGElement).style.display = n && [...hidden].some((h) => { const hn = index.get(h); return hn !== undefined && within(n, new Set([hn])); }) ? "none" : "";
     }
     const rootM = typeof svg.getScreenCTM === "function" ? svg.getScreenCTM() : null;
+    setShapeFrame(undefined);
     if (!rootM) { setBoxes([]); return; }
     const inv = rootM.inverse();
+    const one = selected.length === 1 ? index.get(selected[0]!) : undefined;
+    const parent = one && shapeOf(valueOf(one)) ? elementsOf(one.qid!)[0]?.parentElement as unknown as SVGGraphicsElement | null : null;
+    const pm = parent && typeof parent.getScreenCTM === "function" ? parent.getScreenCTM() : null;
+    if (one && parent && pm) setShapeFrame({ qid: one.qid!, toPage: inv.multiply(pm), parent });
     const out: typeof boxes = [];
     for (const q of selected) {
       for (const el of elementsOf(q)) {
@@ -176,7 +184,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
       }
     }
     setBoxes(out);
-  }, [selected, hidden, index, svgText]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected, hidden, index, svgText, root]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { measure(); }, [measure]);
 
   const lockedNodes = useMemo(() => new Set([...locked].map((q) => index.get(q)).filter((n): n is PressNode => n !== undefined)), [locked, index]);
@@ -327,7 +335,11 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     const v = valueOf(n);
     const obj = v !== null && typeof v === "object" && !Array.isArray(v) ? v : undefined;
     const type = n.kind === "view" ? undefined : obj && typeof obj.layer_type === "string" ? obj.layer_type : "tag";
-    const settings = type === undefined ? structSettings("Press condition").length ? [{ name: "condition", type: "Press condition", doc: "The view is generated only when this holds." }] : [] : panelSettings(type);
+    let settings = type === undefined ? structSettings("Press condition").length ? [{ name: "condition", type: "Press condition", doc: "The view is generated only when this holds." }] : [] : panelSettings(type);
+    // A shaped textblock: the polygon replaces x, y and width; shown only when the file still has them.
+    if (type === "textblock" && shapeOf(obj)) settings = settings
+      .filter((d) => !["x", "y", "width"].includes(d.name) || Object.hasOwn(obj!, d.name))
+      .map((d) => (["x", "y", "width"].includes(d.name) ? { ...d, doc: `Ignored: the shape sets the position and the line widths. ${d.doc}` } : d));
     return <PressProperties key={n.qid} title={`${n.qid} (${type ?? "view"})`} value={v} path={n.path} settings={settings}
       {...(obj ? {} : { readOnly: "Included from another file: edit it there." })} onEdit={edit} />;
   };
@@ -367,6 +379,16 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     window.addEventListener("pointerup", up);
   };
 
+  // The polygon of one selected shaped textblock: corners and edge midpoints as handles.
+  const shapeNode = shapeFrame && selected.length === 1 && selected[0] === shapeFrame.qid ? index.get(shapeFrame.qid) : undefined;
+  const shapePts = shapeNode ? shapeOf(valueOf(shapeNode)) : undefined;
+  const shapeEditor = shapeFrame && shapeNode && shapePts ? (k: number) => (
+    <PressShape points={shapePts} size={k} disabled={busy}
+      toPage={([x, y]) => { const p = new DOMPoint(x, y).matrixTransform(shapeFrame.toPage); return [p.x, p.y]; }}
+      toLayerVector={(sx, sy) => toUserVector(shapeFrame.parent, sx, sy)}
+      onCommit={(pts: Pt[], what) => save(shapeEdits(root ?? null, shapeFrame.qid, pts), `${what} of ${shapeFrame.qid}`)} />
+  ) : undefined;
+
   const selNodes = selected.map((q) => index.get(q)).filter((n): n is PressNode => n !== undefined);
   const unmovable = selNodes.filter((n) => !moveKind(n));
   const unmarked = [...index.keys()].length === 0 && svgText !== undefined;
@@ -404,7 +426,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
           <div className="press-stage">
             <div ref={host} className="press-host" data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick} tabIndex={-1} />
-            <SelectionOverlay svg={svgRoot()} boxes={boxes} {...(resizable ? { onResizeStart: startResize } : {})} />
+            <SelectionOverlay svg={svgRoot()} boxes={boxes} {...(resizable ? { onResizeStart: startResize } : {})} extra={shapeEditor} />
           </div>
         </div>
         <aside className="press-side">
@@ -414,7 +436,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
           }}>{properties()}</ExposeContext.Provider>
         </aside>
       </div>
-      <p className="note">Click selects a group, Shift-click adds, double-click enters a group (Esc leaves). Drag or arrow keys move (Shift: 10).</p>
+      <p className="note">Click selects a group, Shift-click adds, double-click enters a group (Esc leaves). Drag or arrow keys move (Shift: 10). A shaped text block: drag a corner, drag an edge's middle dot to add a corner, Alt-click a corner to remove it.</p>
     </div>
   );
 }
@@ -441,12 +463,14 @@ function useStoredField(key: string, invalid: (t: string) => string | undefined,
 }
 
 /** Rectangles over the page for the selected items, drawn in the page's coordinates. */
-function SelectionOverlay({ svg, boxes, onResizeStart }: {
+function SelectionOverlay({ svg, boxes, onResizeStart, extra }: {
   svg: SVGSVGElement | null; boxes: { qid: string; x: number; y: number; w: number; h: number }[];
+  /** more handles, given the size of a 10 px handle in page units */
+  extra?: ((handle: number) => ReactNode) | undefined;
   /** given for one resizable selected layer: its corner handle starts a resize */
   onResizeStart?: (e: PointerEvent<SVGRectElement>, box: { x: number; y: number; w: number; h: number }) => void;
 }) {
-  if (!svg || boxes.length === 0) return null;
+  if (!svg || (boxes.length === 0 && !extra)) return null;
   const vb = svg.viewBox?.baseVal;
   const r = svg.getBoundingClientRect();
   const w = vb && vb.width > 0 ? vb.width : r.width, h = vb && vb.height > 0 ? vb.height : r.height;
@@ -455,6 +479,7 @@ function SelectionOverlay({ svg, boxes, onResizeStart }: {
     <svg className="press-overlay" style={{ left: 0, top: 0, width: r.width, height: r.height }}
       viewBox={`${x0} ${y0} ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
       {boxes.map((b, i) => <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} vectorEffect="non-scaling-stroke" />)}
+      {extra?.((w / Math.max(1, r.width)) * 10)}
       {onResizeStart && boxes.length === 1 && (() => {
         const b = boxes[0]!, k = (w / Math.max(1, r.width)) * 10; // a 10 px square at any zoom
         return <rect className="press-handle" role="button" aria-label="Resize" x={b.x + b.w - k / 2} y={b.y + b.h - k / 2} width={k} height={k}

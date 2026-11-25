@@ -201,3 +201,18 @@ export function resizeEdits(product: JsonValue, qid: string, width: number, heig
   }
   return { ok: true, edits };
 }
+
+/** Edits that give a shaped textblock a new polygon (points rounded to 0.1; at least 3, all finite). */
+export function shapeEdits(product: JsonValue, qid: string, points: readonly (readonly [number, number])[]): PressEditResult {
+  const nodes = nodesOf(product, [qid]);
+  if (typeof nodes === "string") return refuse(nodes);
+  const n = nodes[0]!;
+  const layer = valueAt(product, n.path);
+  if (!isObj(layer)) return refuse(`${qid} is included from another file`);
+  if (!shapeOf(layer)) return refuse(`${qid} is not a shaped textblock`);
+  if (points.length < 3) return refuse("A shape needs at least 3 points");
+  if (!points.every((p) => p.every(Number.isFinite))) return refuse("A shape point is not a number");
+  const r1 = (v: number) => { const r = Math.round(v * 10) / 10; return Object.is(r, -0) ? 0 : r; };
+  const value: JsonValue = points.map(([x, y]) => [r1(x), r1(y)]);
+  return JSON.stringify(value) === JSON.stringify(layer.shape) ? { ok: true, edits: [] } : { ok: true, edits: [{ op: "set", path: [...n.path, "shape"], value }] };
+}

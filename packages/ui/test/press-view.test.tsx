@@ -216,3 +216,23 @@ describe("press properties of a struct-or-string setting", () => {
     expect(set).toHaveBeenCalledWith("%H:%M");
   });
 });
+
+describe("shaped textblock", () => {
+  it("its properties leave out x, y and width unless the file has them", async () => {
+    const shaped: JsonValue = { views: [{ qid: "page", layers: [
+      { qid: "s", layer_type: "textblock", text: "x", shape: [[0, 0], [50, 0], [25, 40]] },
+      { qid: "s2", layer_type: "textblock", text: "x", x: 3, shape: [[0, 0], [50, 0], [25, 40]] },
+    ] }] };
+    getTextMock.mockResolvedValue({ ok: true, value: `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g data-qid="page"><text data-qid="s">x</text><text data-qid="s2">x</text></g></svg>` });
+    render(<PressView file={F} hash="h0" root={shaped} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    fireEvent.pointerDown(el("s"), { button: 0 }); fireEvent.pointerUp(el("s"));
+    const panel = screen.getByRole("region", { name: "Properties of s (textblock)" });
+    expect(panel.querySelector("#pf-views-0-layers-0-x")).toBeNull();
+    expect(panel.querySelector("#pf-views-0-layers-0-width")).toBeNull();
+    expect(panel.querySelector("#pf-views-0-layers-0-shape")).not.toBeNull();
+    fireEvent.pointerDown(el("s2"), { button: 0 }); fireEvent.pointerUp(el("s2"));
+    const label = screen.getByRole("region", { name: "Properties of s2 (textblock)" }).querySelector('label[for="pf-views-0-layers-1-x"]')!;
+    expect(label.getAttribute("title")).toMatch(/Ignored: the shape sets/);
+  });
+});

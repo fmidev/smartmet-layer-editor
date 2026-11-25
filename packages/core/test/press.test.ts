@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyJsonEdits } from "../src/jsondoc/edit.js";
 import { formatTransform, parseTranslate, withTranslate } from "../src/press/transform.js";
 import { pressTree, findNode, type PressNode } from "../src/press/model.js";
-import { groupEdits, moveEdits, resizeEdits, ungroupEdits, type PressEditResult } from "../src/press/edits.js";
+import { groupEdits, moveEdits, resizeEdits, shapeEdits, ungroupEdits, type PressEditResult } from "../src/press/edits.js";
 
 const apply = (text: string, r: PressEditResult): any => {
   if (!r.ok) throw new Error(r.reason);
@@ -226,5 +226,14 @@ describe("shaped textblocks", () => {
   });
   it("has no wrap width to resize", () => {
     expect(resizeEdits(JSON.parse(S), "s", 60, 10).ok).toBe(false);
+  });
+  it("sets a new polygon, rounded, of at least 3 points", () => {
+    const r = apply(S, shapeEdits(JSON.parse(S), "s", [[0, 0], [50.04, 0], [50, 30], [-0.01, 40]]));
+    expect(r.value.views[0].layers[0].layers[0].shape).toEqual([[0, 0], [50, 0], [50, 30], [0, 40]]);
+    expect(shapeEdits(JSON.parse(S), "s", [[0, 0], [1, 1]]).ok).toBe(false);
+    expect(shapeEdits(JSON.parse(S), "s", [[0, 0], [1, NaN], [2, 2]]).ok).toBe(false);
+    expect(shapeEdits(JSON.parse(S), "g", [[0, 0], [1, 1], [2, 2]]).ok).toBe(false);
+    const same = shapeEdits(JSON.parse(S), "s", [[0, 0], [50, 0], [25, 40]]);
+    expect(same.ok && same.edits).toEqual([]);
   });
 });
