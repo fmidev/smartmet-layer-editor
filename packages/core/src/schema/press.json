@@ -776,7 +776,7 @@
           "default": "one, `at`",
           "doc": "Several times of the town items draw one pointgrid each (a qdpress segment with several steps). Each entry is `{at: {...}, dx, dy}` (or the `at` object itself); `dx`/`dy` offset all the towns of that time.",
           "name": "times",
-          "type": "[Press pointgrid at]"
+          "type": "array"
         },
         "towns": {
           "default": "none",

@@ -47,7 +47,7 @@ const LINKS: Record<string, Record<string, string>> = {
   "type:Press condition data": { at: "Press pointgrid at", locations: "[Press table locations]" },
   "type:Press": { page: "Press page" },
   "layer:tag": { tags: "[Press tags entry]" },
-  "layer:weathermap": { contours: "[Press weathermap contours]", towns: "[Press pointgrid locations]", items: "[Press table cells]", at: "Press pointgrid at", times: "[Press pointgrid at]" },
+  "layer:weathermap": { contours: "[Press weathermap contours]", towns: "[Press pointgrid locations]", items: "[Press table cells]", at: "Press pointgrid at" }, // times[]: {at, dx, dy} or an at object itself, not one structure
   "layer:group": { condition: "Press condition" },
   common: { press: "Press", condition: "Press condition" },
 };
