@@ -529,6 +529,12 @@
           "name": "polar",
           "type": "string"
         },
+        "second": {
+          "default": "none",
+          "doc": "A second time for the kind `valid` (qdpress `#SubTimeText` with its own Day and Hour: `16.11.-21.11.`), else throws. Keys `day` (int, default the layer `day`) and `hour` (0-23, default the layer `hour`), unknown keys throw; the hour is in `hour_tz` as the first time's. The tokens of `format` with the flag `2` (`%2-d`, `%2-m`, `%2Y`, `%2{MMMd}`, 9.4) show it, the other tokens the first time. A format with the flag `2` and no `second` throws at init. `second: {}` is the first time.",
+          "name": "second",
+          "type": "object"
+        },
         "x": {
           "default": "0`, `0",
           "doc": "Text position.",
@@ -1525,7 +1531,7 @@
         },
         "parameters": {
           "default": "required",
-          "doc": "Non-empty array of querydata parameter names, else throws; malformed names throw at init, a parameter not in the data throws at render. The values are momentary at the cell time (aggregate blocks per parameter are not supported).",
+          "doc": "Non-empty array of querydata parameter names, else throws; malformed names throw at init, a parameter not in the data throws at render. The values are momentary at the cell time unless `aggregate` is given.",
           "name": "parameters",
           "type": "array of string"
         },
@@ -1559,15 +1565,27 @@
           "name": "table",
           "type": "string"
         },
+        "text": {
+          "default": "required",
+          "doc": "The text. A string is used in every language; an object maps languages to texts with the fallback of the `texts[].text` of text cells (the layer language with its tag fallback, the plugin default language, then `default`; rendering throws when none exists). The text is XML-escaped. A missing key or any other type throws at init.",
+          "name": "text",
+          "type": "string or object"
+        },
         "texts": {
           "default": "required",
           "doc": "Non-empty, else throws. Entries are described below. The first matching entry wins.",
           "name": "texts",
           "type": "[Press table texts]"
         },
+        "time_suffix": {
+          "default": "none",
+          "doc": "The time of the cell is appended to the name (qdpress `#StationName` with a `#SubTimeText`: `Kokkola 21.11. klo 14`). Keys `format` (required, time format tokens 9.4, include a leading space yourself), `language` and `tz` as in a `time` cell (below), and `hours` (int, default 0): hours added to the cell time (qdpress `Hour` of the sub time text differing from the segment hour); unknown keys, a missing `format`, a bad format, language or zone throw at init.",
+          "name": "time_suffix",
+          "type": "object"
+        },
         "type": {
           "default": "\"number\"",
-          "doc": "`\"number\"`, `\"symbol\"`, `\"text\"`, `\"multisymbol\"`, `\"name\"` or `\"time\"`, else throws. Selects the allowed key set. `multisymbol`, `name` and `time` cells have their own key sets, see below.",
+          "doc": "`\"number\"`, `\"symbol\"`, `\"text\"`, `\"multisymbol\"`, `\"name\"`, `\"time\"` or `\"constant\"`, else throws. Selects the allowed key set. `multisymbol`, `name`, `time` and `constant` cells have their own key sets, see below.",
           "name": "type",
           "type": "string"
         },
