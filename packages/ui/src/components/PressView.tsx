@@ -2,9 +2,10 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { addLayerEdits, exposeEdits, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { addBlockEdits, addLayerEdits, exposeEdits, newContourmap, newSuperblock, newWeathermap, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
+import { ContourmapForm, PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
@@ -326,12 +327,31 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
       setPicking(true);
       return;
     }
+    const { where, at } = placeNew();
+    const r = addLayerEdits(root ?? null, kind, where, at, symbol);
+    if (await save(r, `Add ${NEW_LAYER_LABELS[kind].toLowerCase()}${r.ok && r.qid ? ` ${r.qid}` : ""}`) && r.ok && r.qid) setSelected([r.qid]);
+  };
+  /** Where a new layer or block goes and its top left corner (below the layer it follows). */
+  const placeNew = () => {
     const one = selected.length === 1 ? index.get(selected[0]!) : undefined;
     const where = isolation !== undefined ? { into: isolation } : one?.qid !== undefined ? { after: one.qid } : {};
     const container = isolation !== undefined ? index.get(isolation) : tree.find((n) => n.kind === "view" && !n.include);
     const anchor = one?.qid ?? [...(container?.children ?? [])].reverse().find((c) => c.qid !== undefined)?.qid;
-    const r = addLayerEdits(root ?? null, kind, where, below(anchor) ?? [20, 20], symbol);
-    if (await save(r, `Add ${NEW_LAYER_LABELS[kind].toLowerCase()}${r.ok && r.qid ? ` ${r.qid}` : ""}`) && r.ok && r.qid) setSelected([r.qid]);
+    return { where, at: below(anchor) ?? ([20, 20] as [number, number]) };
+  };
+
+  // Blocks (press blocks design 2026-11-26): what the customer's blocks can name, for the dialog and the forms.
+  const [addingBlock, setAddingBlock] = useState(false);
+  const blocks = usePressBlocks(customerOf(file), refresh);
+  const addBlock = async (c: BlockChoice) => {
+    setAddingBlock(false);
+    const { where, at } = placeNew();
+    const [x, y] = at;
+    const r = c.kind === "weathermap" ? addBlockEdits(root ?? null, "weathermap", where, (q) => newWeathermap(q, x, y, { ...(c.area ? { area: c.area } : {}), ...(c.symbols ? { symbols: c.symbols } : {}) }))
+      : c.kind === "contourmap" ? addBlockEdits(root ?? null, "contourmap", where, (q) => newContourmap(q, x, y, { area: c.area, parameter: c.parameter, ...(c.isobands ? { isobands: c.isobands } : {}) }))
+      : addBlockEdits(root ?? null, "superblock", where, (q) => newSuperblock(q, x, y, c.definition), c.definition.replace(/[^\w-]/g, "_"));
+    const what = c.kind === "weathermap" ? "weather map" : c.kind === "contourmap" ? "contour map" : `superblock ${c.definition}`;
+    if (await save(r, `Add ${what}${r.ok && r.qid ? ` ${r.qid}` : ""}`) && r.ok && r.qid) setSelected([r.qid]);
   };
 
   const toggle = (set: Set<string>, q: string, put: (s: Set<string>) => void) => { const s = new Set(set); if (s.has(q)) s.delete(q); else s.add(q); put(s); };
@@ -381,8 +401,15 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     if (type === "textblock" && shapeOf(obj)) settings = settings
       .filter((d) => !["x", "y", "width"].includes(d.name) || Object.hasOwn(obj!, d.name))
       .map((d) => (["x", "y", "width"].includes(d.name) ? { ...d, doc: `Ignored: the shape sets the position and the line widths. ${d.doc}` } : d));
-    return <PressProperties key={n.qid} title={`${n.qid} (${type ?? "view"})`} value={v} path={n.path} settings={settings}
+    const all = <PressProperties key={n.qid} title={`${n.qid} (${type ?? "view"})`} value={v} path={n.path} settings={settings}
       {...(obj ? {} : { readOnly: "Included from another file: edit it there." })} onEdit={edit} />;
+    // A block: its form first, then all its settings.
+    const dto = typeof blocks === "object" ? blocks : undefined;
+    const form = !obj ? undefined : type === "weathermap" ? <WeathermapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
+      : type === "contourmap" ? <ContourmapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
+      : type === "superblock" ? <SuperblockForm obj={obj} path={n.path} blocks={dto} onEdit={edit} /> : undefined;
+    if (!form) return all;
+    return <>{form}{typeof blocks === "string" && <p className="note">{blocks}</p>}<details className="press-block-all"><summary>All settings</summary>{all}</details></>;
   };
   const valueOf = (n: PressNode): JsonValue | undefined => n.path.reduce<JsonValue | undefined>((c, k) => (c !== null && typeof c === "object" ? (c as Record<string | number, JsonValue>)[k] : undefined), root ?? undefined);
 
@@ -441,6 +468,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
         <button aria-pressed={tool === "direct"} title="Direct selection (A): selects one layer inside a group" onClick={() => setTool("direct")}>Direct</button>
         <button disabled={busy || selected.length === 0} title="Group (Ctrl-G)" onClick={group}>Group</button>
         <button disabled={busy || selNodes.length !== 1 || !selNodes[0]!.group} title="Ungroup (Shift-Ctrl-G)" onClick={ungroup}>Ungroup</button>
+        <button disabled={busy || !customerOf(file)} title="Adds a weather map, a contour map or a superblock of the customer" onClick={() => setAddingBlock(true)}>Add block…</button>
         <select aria-label="Add layer" disabled={busy} value="" title="Adds a layer: into the group being edited, else after the selected layer, else on top of the page"
           onChange={(e) => { const k = e.target.value as NewLayerKind; e.target.value = ""; if (k) void addLayer(k); }}>
           <option value="">Add layer…</option>
@@ -463,6 +491,7 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
         {updating ? <span className="note" role="status">Saved; the server shows the change in about 10 s…</span> : loading && <span className="note">Rendering…</span>}
         {selNodes.length > 0 && <span className="note">{selNodes.map(label).join(", ")}{unmovable.length > 0 ? ` — ${unmovable.map(label).join(", ")} cannot be moved; group to move` : ""}</span>}
       </div>
+      {addingBlock && customerOf(file) && <PressAddBlock customer={customerOf(file)!} blocks={blocks} onCancel={() => setAddingBlock(false)} onAdd={(c) => { void addBlock(c); }} />}
       {picking && customerOf(file) && <PressImagePicker customer={customerOf(file)!} onCancel={() => setPicking(false)} onPick={(sym) => { setPicking(false); void addLayer("image", sym); }} />}
       {problem && <p className="error" role="alert">{problem}</p>}
       {unmarked && <p className="note">No layer has a qid: add qids to the layers to select them on the page.</p>}

@@ -334,3 +334,13 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-image-preview .press-symbol-preview svg { width: 160px; height: 120px; }
 /* the status of the canvas: its own line, so the page does not move when it appears */
 .press-status { min-height: 1.5em; display: flex; gap: 12px; align-items: baseline; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* press blocks */
+.press-add-block { min-width: 28rem; }
+.press-block-kinds { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.press-block-options, .press-block-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 4px 0; }
+.press-block-row fieldset, fieldset.press-block-row { border: 1px solid var(--border); padding: 2px 8px; }
+.press-block-form { border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-bottom: 6px; }
+.press-towns { border-collapse: collapse; margin: 4px 0; }
+.press-towns td, .press-towns th { padding: 1px 3px; text-align: left; font-weight: normal; color: var(--muted); }
+.press-block-all > summary { cursor: pointer; color: var(--muted); }
+.press-sb-param { display: contents; }

@@ -66,6 +66,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["← → ↑ ↓", "Moves the selection by 1; with Shift by 10"],
       ["Ctrl-G, Shift-Ctrl-G", "Groups the selection; ungroups the selected group"],
       ["Add layer…", "Adds a text block, time text, image, table, chart or group: inside the group being edited, else after the selected layer, else on top of the page; it is placed below the layer it follows"],
+      ["Add block…", "Adds a weather map, a contour map or a superblock of the customer, placed like a new layer; the block is selected and its form shown"],
       ["Add layer… Image", "Asks for the symbol: the customer's symbols an image can show (with a viewBox), with a filter and a preview; double-click or Add image"],
       ["Drag the corner handle", "Resizes a chart, an image (Shift: free proportions) or a text block's wrap width"],
       ["☆ next to a setting", "Shows the setting in the template customiser"],
@@ -101,6 +102,18 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Page, Width, Height, Bleed", "The trim size in millimetres and the bleed around it (blank page only)"],
       ["Create, or Enter", "Creates the file and opens it"],
       ["+ New press product in the tree", "Opens this page for that customer"],
+    ],
+  },
+  {
+    id: "press-block", title: "Press block", category: "Press", level: 3,
+    intro: "A block is one layer in the file that the server draws as many parts: a weather map, a contour map, or a superblock made from a definition of the customer. A click on any part selects the block.",
+    rows: [
+      ["Drag the block, or ← → ↑ ↓", "Moves it (its x, y)"],
+      ["Drag the corner handle", "Resizes a weather or contour map (its width, height)"],
+      ["Area, Symbols, Colours", "The customer's area presets, symbol sets with a mapping and isoband scales"],
+      ["Towns: edit a cell, Enter", "Changes the town; × removes it; the last row adds one"],
+      ["Superblock settings", "One field per parameter of the definition; empty means the definition's default"],
+      ["All settings", "Every key of the block, as for any layer"],
     ],
   },
   {
