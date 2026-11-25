@@ -116,7 +116,7 @@ export function newLayer(kind: NewLayerKind, qid: string, x: number, y: number, 
         attributes: { "font-family": "sans-serif", "font-size": 9 },
       };
     case "group":
-      return { qid, tag: "g", attributes: { transform: `translate(${x},${y})` }, layers: [] };
+      return { qid, layer_type: "group", x, y, layers: [] };
   }
 }
 

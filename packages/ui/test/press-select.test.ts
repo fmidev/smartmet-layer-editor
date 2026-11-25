@@ -73,3 +73,15 @@ describe("clicks inside a live partial view", () => {
     expect(hitOfMarks(lx, [])).toBeUndefined();
   });
 });
+
+describe("marks of block parts", () => {
+  it("a part `<qid>.<part>` (nested too) is its block; an unknown mark is nothing", async () => {
+    const { pressTree } = await import("@smartmet-layer-editor/core");
+    const { qidIndex, nodeOfMark } = await import("../src/press/select");
+    const idx = qidIndex(pressTree({ views: [{ qid: "page", layers: [{ qid: "day2", layer_type: "superblock" }, { qid: "a.b", layer_type: "timetext" }] }] }));
+    expect(nodeOfMark(idx, "day2.map.title")?.qid).toBe("day2");
+    expect(nodeOfMark(idx, "day2.map/3")?.qid).toBe("day2");
+    expect(nodeOfMark(idx, "a.b")?.qid).toBe("a.b");
+    expect(nodeOfMark(idx, "x.y")).toBeUndefined();
+  });
+});

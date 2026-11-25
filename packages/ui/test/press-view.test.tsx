@@ -78,7 +78,7 @@ describe("press view", () => {
     fireEvent.keyDown(page(), { key: "g", ctrlKey: true });
     await act(async () => {});
     const json = lastEdit().edits[0].json;
-    expect(json.at(-1)).toMatchObject({ op: "insert", path: ["views", 0, "layers"], index: 0, value: { qid: "group", tag: "g" } });
+    expect(json.at(-1)).toMatchObject({ op: "insert", path: ["views", 0, "layers"], index: 0, value: { qid: "group", layer_type: "group" } });
     expect(json.at(-1).value.layers.map((l: { qid: string }) => l.qid)).toEqual(["panel", "logo"]);
   });
 

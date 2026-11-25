@@ -24,12 +24,18 @@ function nodesOf(product: JsonValue, qids: string[]): PressNode[] | string {
 }
 
 /** Press layers placed by their own `x`, `y` keys (press-layers.md §4–7). */
-export const XY_LAYERS = new Set(["table", "timetext", "textblock", "image", "extreme", "chart"]);
+export const XY_LAYERS = new Set(["table", "timetext", "textblock", "image", "extreme", "chart", "group", "weathermap", "contourmap", "superblock"]);
 
-/** How a layer is moved: a group by its translate, a press layer by x/y; others cannot be moved. */
+/** The press blocks that are single layers in the file but draw parts of their own (marked `<qid>.<part>`). */
+export const BLOCK_LAYERS = new Set(["weathermap", "contourmap", "superblock"]);
+
+/**
+ * How a layer is moved: a legacy `tag: "g"` group by its translate, a `group` layer, a block and a press layer by
+ * x/y; others cannot be moved.
+ */
 export function moveKind(n: PressNode): "translate" | "xy" | undefined {
-  if (n.group) return "translate";
   if (XY_LAYERS.has(n.kind)) return "xy";
+  if (n.group) return "translate";
   return undefined;
 }
 
@@ -127,7 +133,7 @@ const parentPath = (p: JsonPath): JsonPath => p.slice(0, -1);
 const indexOf = (p: JsonPath): number => p[p.length - 1] as number;
 const samePath = (a: JsonPath, b: JsonPath) => a.length === b.length && a.every((s, i) => s === b[i]);
 
-/** Wraps sibling layers into a new `tag: "g"` group placed where the first of them was. */
+/** Wraps sibling layers into a new `group` layer placed where the first of them was. */
 export function groupEdits(product: JsonValue, qids: string[], qid?: string): PressEditResult {
   if (qids.length === 0) return refuse("Nothing selected");
   const nodes = nodesOf(product, qids);
@@ -136,7 +142,7 @@ export function groupEdits(product: JsonValue, qids: string[], qid?: string): Pr
   if (!nodes.every((n) => samePath(parentPath(n.path), arr))) return refuse("Only layers of the same group can be grouped");
   const sorted = [...nodes].sort((a, b) => indexOf(a.path) - indexOf(b.path));
   const layers = sorted.map((n) => valueAt(product, n.path)!);
-  const group: Obj = { qid: qid ?? freshQid(product, "group"), tag: "g", attributes: { transform: "translate(0,0)" }, layers };
+  const group: Obj = { qid: qid ?? freshQid(product, "group"), layer_type: "group", layers };
   const first = indexOf(sorted[0]!.path);
   const edits: JsonEdit[] = [...sorted].reverse().map((n) => ({ op: "remove", path: n.path }) as JsonEdit);
   edits.push({ op: "insert", path: arr, index: first, value: group });
@@ -154,9 +160,12 @@ export function ungroupEdits(product: JsonValue, qid: string): PressEditResult {
   const transform = typeof attrs.transform === "string" ? attrs.transform : undefined;
   if (Object.keys(attrs).some((k) => k !== "transform")) return refuse(`${qid} has attributes other than transform; its layers would lose them`);
   if (!isPureTranslate(transform)) return refuse(`${qid} is rotated or scaled; only a translated group can be ungrouped`);
-  const keys = Object.keys(v).filter((k) => !["qid", "tag", "attributes", "layers"].includes(k));
+  // a `group` layer is placed by its x/y and its translate; a legacy `tag: "g"` by its translate
+  const own = v.layer_type === "group" ? ["qid", "layer_type", "x", "y", "attributes", "layers"] : ["qid", "tag", "attributes", "layers"];
+  const keys = Object.keys(v).filter((k) => !own.includes(k));
   if (keys.length > 0) return refuse(`${qid} has settings (${keys.join(", ")}) its layers would lose`);
-  const [gx, gy] = parseTranslate(transform);
+  const [tx, ty] = parseTranslate(transform);
+  const gx = tx + (v.layer_type === "group" ? num(v.x) : 0), gy = ty + (v.layer_type === "group" ? num(v.y) : 0);
   const kids: JsonValue[] = [];
   for (const child of g.children) {
     const c = valueAt(product, child.path)!;
@@ -181,7 +190,9 @@ export function ungroupEdits(product: JsonValue, qid: string): PressEditResult {
 }
 
 /** Press layers sized by their own keys: both width and height, or only the wrap width. */
-export const RESIZABLE: Record<string, ("width" | "height")[]> = { chart: ["width", "height"], image: ["width", "height"], textblock: ["width"] };
+export const RESIZABLE: Record<string, ("width" | "height")[]> = {
+  chart: ["width", "height"], image: ["width", "height"], textblock: ["width"], weathermap: ["width", "height"], contourmap: ["width", "height"],
+};
 
 /** Edits that give a layer a new size (rounded to 0.1; at least 1), for the keys its type has. */
 export function resizeEdits(product: JsonValue, qid: string, width: number, height: number): PressEditResult {

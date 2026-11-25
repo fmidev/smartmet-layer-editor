@@ -11,9 +11,20 @@ export function qidIndex(tree: PressNode[]): Map<string, PressNode> {
   return m;
 }
 
-/** The node of a `data-qid` value; a `tags` entry (`<qid>/<index>`) is its layer. */
-export const nodeOfMark = (index: Map<string, PressNode>, mark: string): PressNode | undefined =>
-  index.get(mark) ?? index.get(mark.replace(/\/\d+$/, ""));
+/**
+ * The node of a `data-qid` value: a `tags` entry or a pointgrid station (`<qid>/<index>`) is its layer, and a part
+ * of a block or superblock (`<qid>.<part>`, nested `<qid>.<part>.<part>`) is the block, the nearest one written in
+ * the product.
+ */
+export function nodeOfMark(index: Map<string, PressNode>, mark: string): PressNode | undefined {
+  const exact = index.get(mark) ?? index.get(mark.replace(/\/\d+$/, ""));
+  if (exact) return exact;
+  for (let m = mark.replace(/\/\d+$/, ""), dot = m.lastIndexOf("."); dot > 0; m = m.slice(0, dot), dot = m.lastIndexOf(".")) {
+    const n = index.get(m.slice(0, dot));
+    if (n) return n;
+  }
+  return undefined;
+}
 
 /**
  * The node a click hits, from the `data-qid` marks around the clicked element (nearest first). Inside a layer whose

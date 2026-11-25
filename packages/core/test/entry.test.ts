@@ -197,6 +197,7 @@ describe("package entries", () => {
         "panelSettings",
         "structSettings",
         "addLayerEdits",
+        "BLOCK_LAYERS",
         "fromTemplateEdits",
         "NEW_LAYER_KINDS",
         "NEW_LAYER_LABELS",

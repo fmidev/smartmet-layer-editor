@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../src/types.js";
 import { applyJsonEdits } from "../src/jsondoc/edit.js";
 import { formatTransform, parseTranslate, withTranslate } from "../src/press/transform.js";
 import { pressTree, findNode, type PressNode } from "../src/press/model.js";
-import { groupEdits, moveEdits, resizeEdits, shapeEdits, ungroupEdits, type PressEditResult } from "../src/press/edits.js";
+import { groupEdits, moveEdits, moveKind, resizeEdits, shapeEdits, ungroupEdits, type PressEditResult } from "../src/press/edits.js";
 
 const apply = (text: string, r: PressEditResult): any => {
   if (!r.ok) throw new Error(r.reason);
@@ -107,7 +108,7 @@ describe("press edits", () => {
     const r = apply(P, groupEdits(JSON.parse(P), ["free", "logo"]));
     const ls = r.value.views[0].layers;
     expect(ls.map((l: any) => l.qid ?? l)).toEqual(["paper", "title", "group", "json:layers/included.json"]);
-    expect(ls[2]).toMatchObject({ tag: "g", attributes: { transform: "translate(0,0)" } });
+    expect(ls[2]).toEqual({ qid: "group", layer_type: "group", layers: expect.any(Array) });
     expect(ls[2].layers.map((l: any) => l.qid)).toEqual(["logo", "free"]);
   });
   it("picks a qid not in use", () => {
@@ -235,5 +236,36 @@ describe("shaped textblocks", () => {
     expect(shapeEdits(JSON.parse(S), "g", [[0, 0], [1, 1], [2, 2]]).ok).toBe(false);
     const same = shapeEdits(JSON.parse(S), "s", [[0, 0], [50, 0], [25, 40]]);
     expect(same.ok && same.edits).toEqual([]);
+  });
+});
+
+describe("group layers and blocks (press blocks design 2026-11-26)", () => {
+  const prod = (): JsonValue => ({ views: [{ qid: "page", layers: [
+    { qid: "g", layer_type: "group", x: 10, y: 20, layers: [
+      { qid: "t", layer_type: "timetext", x: 1, y: 2 },
+      { qid: "old", tag: "g", attributes: { transform: "translate(3,4)" }, layers: [] } ] },
+    { qid: "wm", layer_type: "weathermap", x: 5, y: 6, width: 100, height: 150 },
+    { qid: "sb", layer_type: "superblock", definition: "mappanel", x: 0, y: 300, settings: { day: 2 } },
+  ] }] });
+  const node = (q: string) => findNode(pressTree(prod()), q)!;
+
+  it("a group layer is a container moved by x/y; a legacy tag g by its translate", () => {
+    expect(node("g").group).toBe(true);
+    expect(moveKind(node("g"))).toBe("xy");
+    expect(moveKind(node("old"))).toBe("translate");
+    expect(moveEdits(prod(), ["g"], 2, -1)).toEqual({ ok: true, edits: [{ op: "set", path: ["views", 0, "layers", 0, "x"], value: 12 }, { op: "set", path: ["views", 0, "layers", 0, "y"], value: 19 }] });
+  });
+  it("blocks move by x/y; map blocks resize by width/height, a superblock does not", () => {
+    expect(moveEdits(prod(), ["wm", "sb"], 1, 1).ok).toBe(true);
+    expect(resizeEdits(prod(), "wm", 120, 160)).toEqual({ ok: true, edits: [
+      { op: "set", path: ["views", 0, "layers", 1, "width"], value: 120 }, { op: "set", path: ["views", 0, "layers", 1, "height"], value: 160 }] });
+    expect(resizeEdits(prod(), "sb", 10, 10)).toMatchObject({ ok: false });
+  });
+  it("ungrouping a group layer passes its x/y to the layers", () => {
+    const r = ungroupEdits(prod(), "g");
+    expect(r.ok && r.edits.slice(1)).toEqual([
+      { op: "insert", path: ["views", 0, "layers"], index: 0, value: { qid: "t", layer_type: "timetext", x: 11, y: 22 } },
+      { op: "insert", path: ["views", 0, "layers"], index: 1, value: { qid: "old", tag: "g", attributes: { transform: "translate(13,24)" }, layers: [] } },
+    ]);
   });
 });
