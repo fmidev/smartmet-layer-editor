@@ -7,6 +7,7 @@ import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
 import { FontRow, TableForm } from "./PressTable";
+import { ChartForm } from "./PressChart";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
@@ -420,7 +421,8 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     const form = !obj ? undefined : type === MAP_BLOCK_TYPE ? <WeathermapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
       : type === "superblock" ? <SuperblockForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
       : type === "table" ? <TableForm obj={obj} path={n.path} blocks={dto} onEdit={edit}
-        onCreate={(f, text, edits, label) => { void save({ ok: true, edits }, label, { file: f, text }); }} /> : undefined;
+        onCreate={(f, text, edits, label) => { void save({ ok: true, edits }, label, { file: f, text }); }} />
+      : type === "chart" ? <ChartForm obj={obj} path={n.path} root={root ?? undefined} onEdit={edit} /> : undefined;
     // A text block or a time text: its font above all its settings.
     if (!form && obj && (type === "textblock" || type === "timetext"))
       return <><section className="press-block-form" aria-label="Text"><FontRow obj={obj} path={n.path} onEdit={edit} {...(type === "textblock" ? { defaultSize: "10px" } : {})} /></section>{all}</>;

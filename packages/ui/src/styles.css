@@ -348,3 +348,4 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-block-part > legend { color: var(--muted); }
 .press-mask { display: inline-flex; gap: 4px; align-items: baseline; }
 .press-items { margin: 4px 0; }
+.press-chart-series { border-bottom: 1px solid var(--border, #ddd); padding: 2px 0; }
