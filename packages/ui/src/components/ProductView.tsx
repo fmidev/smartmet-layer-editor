@@ -22,6 +22,7 @@ import { PressView } from "./PressView";
 import { PressCustomiser } from "./PressCustomiser";
 import { templateInfo } from "@smartmet-layer-editor/core";
 import { useHelpTopic } from "../help/Help";
+import { SuggestionsProvider } from "./EditorSuggestions";
 
 export interface Change { seq: number; /** absent: anything may have changed */ files?: string[]; /** after an SSE reconnect: events may have been missed */ reconnect?: true }
 type ProductRoute = Extract<Route, { view: "product" }>;
@@ -255,6 +256,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
         paused={!slot.visible} {...(slot.server ? { server: slot.server } : {})} style={previewStyle} onStyle={setPreviewStyle} />
     : <p className="note">Preview is available for wms and dali products.</p>, slot.host);
   return (
+    <SuggestionsProvider file={file} hash={dto.hash} root={root}>
     <div className="product">
       {preview}
       <header className="phead">
@@ -304,6 +306,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
       </div>}
       <IssueList issues={dto.issues} productFile={file} />
     </div>
+    </SuggestionsProvider>
   );
 }
 

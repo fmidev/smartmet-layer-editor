@@ -169,6 +169,20 @@ describe("write api", () => {
     expect(fs.existsSync(abs(NEW))).toBe(false);
   });
 
+  it("preview: the files before and after, nothing written and nothing in the history", async () => {
+    const r = await post("/api/edit/preview", { edits: [{ file: T, baseHash: sha(ISOBANDS), json: [{ op: "set", path: ["parameter"], value: "Pressure" }] }] });
+    expect(r.status).toBe(200);
+    const files = (r.body as { files: { file: string; before?: string; after: string }[] }).files;
+    expect(files).toHaveLength(1);
+    expect(files[0]!.file).toBe(T);
+    expect(files[0]!.before).toBe(ISOBANDS);
+    expect(files[0]!.after).toContain('"Pressure"');
+    expect(read(T)).toBe(ISOBANDS);
+    expect(((await get("/api/history")).body as HistoryDto).undo).toEqual([]);
+    // the same conflicts as an edit
+    expect((await post("/api/edit/preview", { edits: [{ file: T, baseHash: "0".repeat(64), json: [] }] })).status).toBe(409);
+  });
+
   it("edit css", async () => {
     const r = await post("/api/edit", { edits: [{ file: TEMP_CSS, baseHash: sha(CSS), css: [{ op: "setDecl", className: "cold", prop: "fill", value: "#0000aa" }] }] });
     expect(r.status).toBe(200);

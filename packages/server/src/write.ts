@@ -22,7 +22,7 @@ import {
   type JsonEdit,
   type JsonPath,
 } from "@smartmet-layer-editor/core";
-import type { BatchEditRequest, ConflictDto, CopyRequest, EditRequest, EditResponse, RefusedDto, RelPath, WriteFailedDto } from "./dto.js";
+import type { BatchEditRequest, ConflictDto, CopyRequest, EditPreviewDto, EditRequest, EditResponse, RefusedDto, RelPath, WriteFailedDto } from "./dto.js";
 import { History, type HistoryEntry, type HistoryFile } from "./history.js";
 import { toAbs } from "./paths.js";
 
@@ -378,6 +378,14 @@ export class Editor {
   }
 
   /**
+   * The batch as /api/edit would apply it (the same checks, conflicts and refusals), without writing:
+   * each changed file before and after (EditPreviewDto). Nothing enters the history.
+   */
+  previewEdit(body: unknown): Promise<Outcome> {
+    return this.serial.run(() => this.guard(() => this.editNow(parseBatch(body), true)));
+  }
+
+  /**
    * Runs `plan` in the write queue and applies the batch it returns exactly as /api/edit does (the
    * same checks, conflicts, refusals and undo entry). `plan` reads the files it needs itself, so
    * nothing can change between its reading and the write; it may throw a Stop (stop, refused,
@@ -450,7 +458,7 @@ export class Editor {
     }
   }
 
-  private editNow(req: BatchEditRequest): Outcome {
+  private editNow(req: BatchEditRequest, dryRun = false): Outcome {
     // The batch's view of each file: what it is now and what it will be.
     const plan = new Map<RelPath, Step>();
     for (const c of req.copies ?? []) {
@@ -492,6 +500,11 @@ export class Editor {
     const all = [...plan.values()];
     const files = all.map((s) => ({ file: s.target.rel, hash: sha256(s.after!) }));
     const steps = all.filter((s) => s.current.kind === "absent" || !sameBytes(s.current.bytes, s.after!));
+    if (dryRun) {
+      const text = (b: Uint8Array) => new TextDecoder().decode(b);
+      const body: EditPreviewDto = { files: steps.map((s) => ({ file: s.target.rel, ...(s.current.kind === "file" ? { before: text(s.current.bytes) } : {}), after: text(s.after!) })) };
+      return { status: 200, body };
+    }
     if (steps.length === 0) return { status: 200, body: { files, undoId: "" } satisfies EditResponse };
 
     const label = req.label ?? defaultLabel(req);

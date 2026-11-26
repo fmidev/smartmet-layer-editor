@@ -173,6 +173,42 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Add location, remove", "Adds or removes a row of a location list (one row always stays)"],
     ],
   },
+  {
+    id: "scale-editor", title: "Colour scale", category: "Product", level: 2,
+    intro: "The bands of an isoband or isoline layer: limits, names, colours, and the operations on them. Each operation is one undoable change; files used by other products ask first.",
+    rows: [
+      ["Click a band", "Selects it for Split, Merge with next and Densify"],
+      ["Split…, Merge with next, Insert…, Shift…", "Change the limits; names follow the scale's pattern and CSS rules follow the classes"],
+      ["Regenerate names…, Apply palette…, Copy palette from…", "Rename by a pattern; colour the bands by 2-5 stops; take another scale's colours"],
+      ["Densify into 2-4 parts", "Splits the selected band, or every band, into equal parts; the pieces get colours from the band's towards the next band's"],
+      ["Checks: look alike", "Neighbouring colours closer than CIEDE2000 5 (computed), also as seen with deuteranopia or protanopia"],
+      ["Checks: lightness", "A lightness that changes direction more than once is hard to read without the legend (heuristic)"],
+      ["Checks: 0 °C edge, 5 °C bands", "The convention of the converted temperature scales; Shift the limits puts an edge at 0"],
+      ["Checks: CMYK palette", "Colours of a press product's scale missing from its press.palette (the ICC gamut is not checked here)"],
+      ["Commonly used with …", "The scales the customer's products use for the same parameter, most used first; Copy its colours"],
+    ],
+  },
+  {
+    id: "smoothing", title: "Smoothing", category: "Product", level: 2,
+    intro: "The smoothing of an isoband, isoline or isolabel layer in pipeline order: the grid, the cells and the contours. Presets fill a form; Apply writes it.",
+    rows: [
+      ["Printed style for <parameter>", "The setting that reproduces the qdpress/shape2ps maps for this kind of parameter; not a claim of accuracy"],
+      ["grid cell (m), metres per pixel", "Rule 9.8 sizes the box grid smoother from them; known producers and the product's projection fill them in"],
+      ["Printed style buttons", "Fill the smoother or filter form (or remove a grid smoother for precipitation); then Apply"],
+      ["Presets, Apply, Remove, Reset", "Generic starting points; write the form; remove the setting; undo the typing"],
+    ],
+  },
+  {
+    id: "suggestions", title: "Suggestions", category: "Product", level: 3,
+    intro: "Suggestions for the open product. Rules and checks of the rendered page run quietly after each change; the button at the right end of the preview toolbar shows only when there is something to suggest. Nothing is applied by itself.",
+    rows: [
+      ["Suggestions (n)", "Opens or closes the list, grouped by layer or block"],
+      ["printed style, convention, computed, heuristic", "The basis of a suggestion: the look of the qdpress/shape2ps maps, what the products use, measured, or a rule of thumb"],
+      ["approximate", "Text measured with the browser's fonts, which may differ from the server's"],
+      ["Preview…", "Shows the change as a diff; Apply writes it as one undoable change"],
+      ["Dismiss", "Hides the suggestion until the browser session ends"],
+    ],
+  },
 ];
 
 export const topicById = (id: string): HelpTopic | undefined => HELP_TOPICS.find((t) => t.id === id);

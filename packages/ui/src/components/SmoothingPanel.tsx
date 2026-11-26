@@ -4,11 +4,12 @@
 // allowedValues), presets, and Apply / Remove. A change is one /api/edit batch on the file the
 // setting is written in, or on the layer object's file when it is not set: one undo step.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { allowedValues, SMOOTHING_PRESETS, smoothingEdits, structSchema, type JsonPath, type JsonValue, type SettingDoc } from "@smartmet-layer-editor/core";
+import { allowedValues, KNOWN_GRID_CELLS_M, printedStylePresets, SMOOTHING_PRESETS, smoothingEdits, structSchema, type JsonPath, type JsonValue, type PrintedStylePreset, type SettingDoc } from "@smartmet-layer-editor/core";
 import type { SmoothingDto, SmoothingSettingDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
 import { saveBatch } from "../edit/session";
 import { formatRoute } from "../route";
+import { useHelpTopic } from "../help/Help";
 import { IssueList } from "./IssueList";
 import type { Change } from "./ProductView";
 
@@ -70,7 +71,7 @@ function fromFields(struct: string, f: Fields, current: JsonValue | undefined): 
 
 const fileLink = (file: string, line?: number) => <a href={formatRoute({ view: "file", file, ...(line !== undefined ? { line } : {}) })}>{file}{line !== undefined ? `:${line}` : ""}</a>;
 
-function SettingEditor({ s, dto, busy, onSave }: { s: SmoothingSettingDto; dto: SmoothingDto; busy: boolean; onSave: (s: SmoothingSettingDto, value: JsonValue | undefined, label: string) => void }) {
+function SettingEditor({ s, dto, busy, onSave, printed = [] }: { s: SmoothingSettingDto; dto: SmoothingDto; busy: boolean; onSave: (s: SmoothingSettingDto, value: JsonValue | undefined, label: string) => void; printed?: PrintedStylePreset[] }) {
   const struct = STRUCT[s.setting];
   const [fields, setFields] = useState<Fields>(() => toFields(s.value));
   const [scalar, setScalar] = useState(() => (s.value === undefined || isPlain(s.value) ? "" : String(s.value)));
@@ -90,6 +91,15 @@ function SettingEditor({ s, dto, busy, onSave }: { s: SmoothingSettingDto; dto: 
         <span className="note">{s.source ? <>written in {fileLink(s.source.file, s.source.line)}{s.source.via ? ` (via ${s.source.via})` : ""}</> : "not set"}</span>
       </h4>
       {s.readOnly && <p className="note" role="status">{s.readOnly}</p>}
+      {printed.length > 0 && (
+        <div className="smooth-presets" role="group" aria-label={`${s.setting} printed style`}>
+          {printed.map((p) => (
+            <button key={p.name} title={`${p.basis}: ${p.doc}${p.evidence ? ` (${p.evidence})` : ""}`} disabled={locked || (p.value === null && s.value === undefined)}
+              onClick={() => (p.value === null ? onSave(s, undefined, `Remove ${s.setting} (printed style)`) : struct ? setFields(toFields(p.value)) : setScalar(String(p.value)))}>
+              <span className="suggest-basis">{p.basis}</span>{p.name}</button>
+          ))}
+        </div>
+      )}
       {presets.length > 0 && (
         <div className="smooth-presets" role="group" aria-label={`${s.setting} presets`}>
           {presets.map((p) => (
@@ -149,6 +159,7 @@ function SettingEditor({ s, dto, busy, onSave }: { s: SmoothingSettingDto; dto: 
 }
 
 export function SmoothingPanel({ target, change, onClose }: { target: SmoothingTargetRef; change: Change; onClose?: () => void }) {
+  useHelpTopic("smoothing");
   const [dto, setDto] = useState<SmoothingDto>();
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -172,6 +183,17 @@ export function SmoothingPanel({ target, change, onClose }: { target: SmoothingT
   }, [change]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byName = useMemo(() => new Map((dto?.settings ?? []).map((s) => [s.setting, s])), [dto]);
+  // the printed-style presets of the parameter: rule 9.8 needs the grid cell and the map scale
+  const [cellText, setCellText] = useState("");
+  const [mppText, setMppText] = useState("");
+  useEffect(() => {
+    setCellText(dto?.producer !== undefined && KNOWN_GRID_CELLS_M[dto.producer] !== undefined ? String(KNOWN_GRID_CELLS_M[dto.producer]) : "");
+    setMppText(dto?.metresPerPixel !== undefined ? String(Math.round(dto.metresPerPixel)) : "");
+  }, [dto?.producer, dto?.metresPerPixel]);
+  const positive = (t: string) => { const n = Number(t); return t.trim() !== "" && n > 0 ? n : undefined; };
+  const printed = useMemo(() => printedStylePresets(dto?.parameter, dto?.producer, {
+    ...(positive(cellText) !== undefined ? { cellM: positive(cellText)! } : {}), ...(positive(mppText) !== undefined ? { metresPerPixel: positive(mppText)! } : {}),
+  }), [dto?.parameter, dto?.producer, cellText, mppText]);
 
   if (problem) return <div className="smoothing-panel"><p className="error" role="alert">{problem}</p>{onClose && <button onClick={onClose}>Close</button>}</div>;
   if (!dto) return <div className="smoothing-panel"><p className="note">Loading smoothing…</p></div>;
@@ -221,12 +243,25 @@ export function SmoothingPanel({ target, change, onClose }: { target: SmoothingT
       )}
       {message && <p className={message.kind === "error" ? "error" : "note"} role={message.kind === "error" ? "alert" : "status"}>{message.text}</p>}
       <IssueList issues={dto.issues} productFile={dto.product} />
+      {printed.parameterClass && (
+        <section className="smooth-printed" aria-label="Printed style">
+          <h4>Printed style for {dto.parameter} <span className="note">reproduces the qdpress/shape2ps maps; not a claim of accuracy</span></h4>
+          {printed.presets.some((p) => p.setting === "smoother") || printed.missing ? (
+            <div className="smooth-form">
+              <label><span>grid cell (m)</span><input aria-label="Grid cell metres" type="number" min={1} value={cellText} onChange={(e) => setCellText(e.target.value)} /></label>
+              <label><span>metres per pixel</span><input aria-label="Metres per pixel" type="number" min={0} step="any" value={mppText} onChange={(e) => setMppText(e.target.value)} /></label>
+            </div>
+          ) : null}
+          {printed.missing && <p className="note">Rule 9.8 box smoother: {printed.missing}{/^The /.test(printed.missing) ? " is needed." : ""}</p>}
+          {printed.presets.length > 0 && <p className="note">Use the printed-style buttons below, then Apply.</p>}
+        </section>
+      )}
       {STAGES.map((st) => (
         <section key={st.title} className="smooth-stage" aria-label={st.title}>
           <h4>{st.title} <span className="note">{st.doc}</span></h4>
           {st.settings.map((n) => {
             const s = byName.get(n);
-            return s ? <SettingEditor key={n} s={s} dto={dto} busy={busy} onSave={save} /> : null;
+            return s ? <SettingEditor key={n} s={s} dto={dto} busy={busy} onSave={save} printed={printed.presets.filter((p) => p.setting === n)} /> : null;
           })}
         </section>
       ))}

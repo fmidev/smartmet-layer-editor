@@ -485,6 +485,7 @@ export function registerApi(
 
   const answer = (reply: FastifyReply, o: Outcome) => reply.code(o.status).send(o.body);
   app.post("/api/edit", async (request, reply) => answer(reply, await editor.edit(request.body)));
+  app.post("/api/edit/preview", async (request, reply) => answer(reply, await editor.previewEdit(request.body)));
   app.post("/api/undo", async (request, reply) => answer(reply, await editor.undo(request.body)));
   app.post("/api/redo", async (request, reply) => answer(reply, await editor.redo(request.body)));
   app.get("/api/history", async (): Promise<HistoryDto> => editor.history.dto());

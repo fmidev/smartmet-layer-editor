@@ -11,8 +11,10 @@ import { saveBatch, scaleOp, type SaveOutcome } from "../edit/session";
 import type { ScopePlan } from "../edit/variant-scope";
 import { formatRoute } from "../route";
 import { ColourBar } from "./ColourBar";
+import { useHelpTopic } from "../help/Help";
 import { IssueList } from "./IssueList";
 import type { Change } from "./ProductView";
+import { ScaleChecks } from "./ScaleChecks";
 import { ScopeDialog } from "./ScopeDialog";
 import { UsageDialog } from "./UsageDialog";
 
@@ -133,6 +135,7 @@ function ScalePicker({ onPick, onCancel }: { onPick: (t: ScaleTarget, label: str
 }
 
 export function ScaleEditor({ target, change, onClose, variant }: { target: ScaleTarget; change: Change; onClose?: () => void; variant?: VariantContext }) {
+  useHelpTopic("scale-editor");
   const [dto, setDto] = useState<ScaleDto>();
   const [problem, setProblem] = useState<string>();
   const [context, setContext] = useState<string>(); // file target: the product giving the CSS
@@ -320,6 +323,8 @@ export function ScaleEditor({ target, change, onClose, variant }: { target: Scal
             <button disabled={locked} onClick={() => setTool("copy")}>Copy palette from…</button>
           </div>
           {tool && <ToolForm tool={tool} dto={dto} sel={sel} onCancel={() => setTool(undefined)} run={(o, args, label, files) => op(o, args, label, files ?? structural)} colourFiles={colourFiles(dto.bands)} />}
+          <ScaleChecks dto={dto} sel={sel} locked={locked} op={(o, args, label, files) => op(o, args, label, files ?? structural)} structural={structural}
+            colourFiles={colourFiles(dto.bands)} {...("layer" in effective ? { usageTarget: effective } : {})} />
           <div className="scale-body">
             <table className="bands">
               <thead><tr><th>#</th>{iso ? <><th>lolimit</th><th>hilimit</th></> : <th>value</th>}<th>qid</th><th>class</th><th>{prop}</th><th>alpha</th>{!iso && <th>stroke-width</th>}<th>source</th></tr></thead>

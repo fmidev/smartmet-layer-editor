@@ -157,6 +157,52 @@ describe("scale api", () => {
     expect(read(L)).toBe(before);
   });
 
+  it("densify splits every band into equal parts and colours them towards the next band, as one batch", async () => {
+    const s = await scaleOf();
+    const before = read(L), beforeCss = read(CSSF);
+    const r = await post("/api/scale/op", { target: layerTarget, op: "densify", args: { parts: 2 }, baseHashes: s.hashes, label: "Densify" });
+    expect(r.status).toBe(200);
+    const after = await scaleOf();
+    expect(after.bands.map((b) => [b.lo, b.hi, b.qid])).toEqual([[0, 5, "T_0_5"], [5, 10, "T_5_10"], [10, 15, "T_10_15"], [15, 20, "T_15_20"]]);
+    // the first piece keeps the band's colour; the second goes towards the next band's
+    expect(after.bands[0]!.fill?.hex).toBe("#0000ff");
+    expect(after.bands[2]!.fill?.hex).toBe("#ff0000");
+    expect(after.bands[1]!.fill?.hex).not.toBe("#0000ff");
+    // the last band has no next colour: its pieces keep it
+    expect(after.bands[3]!.fill?.hex).toBe("#ff0000");
+    const h = (await get("/api/history")).body as HistoryDto;
+    expect(h.undo[0]).toMatchObject({ label: "Densify" });
+    expect((await post("/api/undo", {})).status).toBe(200);
+    expect(read(L)).toBe(before);
+    expect(read(CSSF)).toBe(beforeCss);
+    expect((await post("/api/scale/op", { target: layerTarget, op: "densify", args: { parts: 7 }, baseHashes: s.hashes })).status).toBe(400);
+  });
+
+  it("usage: the scales the customer's products use for the parameter", async () => {
+    const r = await get(`/api/scale/usage?product=${q(P)}&layer=${q(JSON.stringify(layerTarget.layer))}`);
+    expect(r.status).toBe(200);
+    // the fixture's layer has no parameter
+    expect(r.body).toEqual({ scales: [] });
+    // three products with Temperature: two use one include, one has its own bands
+    const TI = "wms/customers/fmi/layers/isobands/temp.json";
+    const U = ["u1", "u2", "u3"].map((n) => `wms/customers/fmi/products/${n}.json`);
+    fx.write(TI, JSON.stringify([{ lolimit: 0, hilimit: 5, attributes: { fill: "#ff0000" } }]));
+    const prod = (iso: unknown) => JSON.stringify({ title: "U", views: [{ layers: [{ layer_type: "isoband", parameter: "Temperature", isobands: iso }] }] });
+    fx.write(U[0]!, prod("json:isobands/temp.json"));
+    fx.write(U[1]!, prod("json:isobands/temp.json"));
+    fx.write(U[2]!, prod([{ lolimit: 0, hilimit: 10, attributes: { fill: "#00ff00" } }]));
+    try {
+      const u = await get(`/api/scale/usage?product=${q(U[2]!)}&layer=${q(JSON.stringify(["views", 0, "layers", 0]))}`);
+      expect(u.status).toBe(200);
+      expect(u.body.parameter).toBe("Temperature");
+      expect(u.body.scales.map((x: { label: string; count: number; current?: true }) => [x.label, x.count, x.current ?? false]))
+        .toEqual([[TI, 2, false], ["written in u3", 1, true]]);
+      expect(u.body.scales[0].source).toEqual({ product: U[0], layer: ["views", 0, "layers", 0] });
+    } finally {
+      for (const f of [TI, ...U]) fs.rmSync(abs(f));
+    }
+  });
+
   it("palette edits the CSS rules", async () => {
     const s = await scaleOf();
     const r = await post("/api/scale/op", { target: layerTarget, op: "palette", args: { stops: ["#000000", "#ffffff"] }, baseHashes: s.hashes });

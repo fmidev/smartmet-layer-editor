@@ -156,7 +156,14 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
     const file = `${base}/${PRESS_BLOCK_DIRS.areas}/${name}.json`;
     const r = readObject(co, file);
     const problem = "problem" in r ? r.problem : r.value.projection === undefined || typeof r.value.projection !== "object" ? "has no projection" : undefined;
-    return { name, file, ...(problem ? { problem } : {}) };
+    const v = "problem" in r ? undefined : r.value;
+    const grid = v && typeof v.grid === "object" && v.grid !== null && !Array.isArray(v.grid) ? v.grid as Record<string, unknown> : undefined;
+    const cellM = typeof grid?.cell_m === "number" && grid.cell_m > 0 ? grid.cell_m : undefined;
+    const proj = v && typeof v.projection === "object" && v.projection !== null && !Array.isArray(v.projection) ? v.projection as Record<string, unknown> : undefined;
+    const crs = typeof proj?.bboxcrs === "string" ? proj.bboxcrs : typeof proj?.crs === "string" ? proj.crs : undefined;
+    const geographic = crs !== undefined && /^(EPSG:4326|WGS84|CRS:84|EPSG:4258)$|\+proj=(longlat|latlong)/i.test(crs);
+    const gridProducer = typeof grid?.producer === "string" && grid.producer !== "" ? grid.producer : undefined;
+    return { name, file, ...(problem ? { problem } : {}), ...(cellM !== undefined ? { cellM } : {}), ...(gridProducer !== undefined ? { gridProducer } : {}), ...(geographic ? { geographic: true } : {}) };
   });
   const symbolSets: PressBlocksDto["symbolSets"] = [];
   const symAbs = toAbs(co, `${base}/${PRESS_BLOCK_DIRS.symbols}`);

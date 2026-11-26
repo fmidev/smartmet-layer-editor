@@ -85,6 +85,8 @@ export interface BatchEditRequest { edits: EditRequest[]; copies?: CopyRequest[]
  * "" means the file was removed (undo of a copy). undoId is "" when nothing changed.
  */
 export interface EditResponse { files: { file: RelPath; hash: string }[]; undoId: string }
+/** POST /api/edit/preview (a BatchEditRequest): what /api/edit would write, nothing written. `before` absent: a new file. */
+export interface EditPreviewDto { files: { file: RelPath; before?: string; after: string }[] }
 /** POST /api/undo and /api/redo; with `id`, refused (409 "history-changed") unless it is the next entry. */
 export interface UndoRequest { id?: string }
 /** 409: the file is not as expected. currentHash "" means it does not exist; currentText when readable. */
@@ -140,6 +142,8 @@ export interface SmoothingSettingDto {
 export interface SmoothingDto {
   layerType: string;
   product: RelPath;
+  /** the layer's parameter, the producer it reads (its own or inherited) and the map scale of its projection, when known */
+  parameter?: string; producer?: string; metresPerPixel?: number;
   /** the `source` the layer inherits ("grid", "querydata"...), when given */
   source?: string;
   layerSource: SourceRef;
@@ -171,6 +175,8 @@ export interface ScaleBandDto {
 export interface ScaleDto {
   kind: "isoband" | "isoline" | "isoline-generator";
   bands: ScaleBandDto[];
+  /** the layer's parameter, and the CMYK palette its press product names (press.palette), when given */
+  parameter?: string; pressPalette?: string;
   generator?: Record<string, JsonValue>; generatorSource?: SourceRef; generatorPath?: JsonPath;
   autoqid?: string; autoclass?: string;
   /** the layer's `css` as written and the file it resolves to */
@@ -199,7 +205,12 @@ export interface ScaleDto {
    */
   copiedFrom?: SourceRef;
 }
-export type ScaleOp = "split" | "merge" | "insert" | "shift" | "regenerate" | "palette" | "copyPalette" | "colour" | "strokeWidth" | "generator";
+/** GET /api/scale/usage?product=&layer=: the scales the customer's products use for the layer's parameter, most used first. */
+export interface ScaleUsageDto {
+  parameter?: string;
+  scales: { label: string; file?: RelPath; count: number; products: string[]; source: ScaleTarget; current?: true }[];
+}
+export type ScaleOp = "split" | "merge" | "insert" | "shift" | "regenerate" | "palette" | "copyPalette" | "colour" | "strokeWidth" | "generator" | "densify";
 /**
  * POST /api/scale/op. The server re-reads the scale, runs the core operation and applies its edits as one
  * batch through the /api/edit path. Every file named in baseHashes (send ScaleDto.hashes) must be unchanged
@@ -207,7 +218,8 @@ export type ScaleOp = "split" | "merge" | "insert" | "shift" | "regenerate" | "p
  * args: split {index, at}; merge {index}; insert {index, lo?, hi?, value?, colour?}; shift {delta, from?, to?}
  * (band indices, `to` exclusive); regenerate {pattern: {qid?, className?}}; palette {stops (2–5), from?, to?};
  * copyPalette {source: ScaleTarget}; colour {index, colour, which: "fill" | "stroke"}; strokeWidth {index, value}
- * (written in the class rule that sets it, else the band's attributes); generator {key, value}.
+ * (written in the class rule that sets it, else the band's attributes); generator {key, value}; densify {parts (2-4),
+ * from?, to?}: every closed band split into equal parts, the pieces coloured towards the next band.
  */
 export interface ScaleOpRequest { target: ScaleTarget; op: ScaleOp; args: Record<string, unknown>; baseHashes: Record<RelPath, string>; label?: string }
 
@@ -482,7 +494,7 @@ export interface SuperblockParameterDto {
 export interface PressBlocksDto {
   customer: string;
   /** area presets: the value of a block's `area` */
-  areas: { name: string; file: RelPath; problem?: string }[];
+  areas: { name: string; file: RelPath; problem?: string; /** grid.cell_m and grid.producer of the preset (rule 9.8) */ cellM?: number; gridProducer?: string; /** the bounds are geographic (shape2ps smoothing refused) */ geographic?: boolean }[];
   /** symbol sets with a weather-code mapping: the value of a weathermap's `symbols` */
   symbolSets: { set: string; file: RelPath; parameter?: string; /** value to symbol name (relative to the set), for a table symbol cell */ values?: Record<string, string>; /** the default scale of the set */ scale?: number; problem?: string }[];
   /** isoband colour scales of the customer and the shared resources: the value of a weathermap contour's `isobands` */

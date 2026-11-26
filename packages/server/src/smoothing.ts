@@ -6,10 +6,12 @@ import {
   checkLayerSettings,
   checkSmoothing,
   expandWmsLayers,
+  metresPerPixel,
   readSmoothing,
   resolveProduct,
   SMOOTHING_SETTINGS,
   smoothingTarget,
+  toJson,
   type Checkout,
   type Issue,
   type Origin,
@@ -50,6 +52,16 @@ function inheritedSource(nodes: RNode[]): string | undefined {
     const n = nodes[i];
     const s = n.kind === "object" ? n.entries.get("source") : undefined;
     if (s?.kind === "scalar" && typeof s.value === "string") return s.value;
+  }
+  return undefined;
+}
+
+/** The nearest value of `key` on the chain (the layer, then its views and the product). */
+function inheritedNode(nodes: RNode[], key: string): RNode | undefined {
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const n = nodes[i];
+    const v = n.kind === "object" ? n.entries.get(key) : undefined;
+    if (v !== undefined) return v;
   }
   return undefined;
 }
@@ -119,9 +131,17 @@ export function registerSmoothingApi(app: FastifyInstance, co: Checkout, state: 
       hashes[r] = sha256(bytes);
       if (index !== undefined) usedBy[r] = index.usage.usedBy(f).map((u) => h.entry(u, index));
     }
+    const str = (n: RNode | undefined) => (n?.kind === "scalar" && typeof n.value === "string" ? n.value : undefined);
+    const parameter = str(layer.entries.get("parameter"));
+    const producer = str(inheritedNode(nodes, "producer"));
+    const projection = inheritedNode(nodes, "projection");
+    const mpp = projection?.kind === "object" ? metresPerPixel(toJson(projection)) : undefined;
     return {
       layerType: s.layerType,
       product: h.rel(p.file)!,
+      ...(parameter !== undefined ? { parameter } : {}),
+      ...(producer !== undefined ? { producer } : {}),
+      ...(mpp !== undefined && Number.isFinite(mpp) ? { metresPerPixel: mpp } : {}),
       ...(inherited !== undefined ? { source: inherited } : {}),
       layerSource: source(s.layerOrigin),
       settings,

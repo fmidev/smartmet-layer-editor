@@ -143,6 +143,19 @@ tr.selected { background: var(--sel); }
 .preview-host:empty::before { content: "Open a product to see its preview."; color: var(--muted); }
 .preview-tabs { display: flex; gap: 4px; margin-bottom: 6px; }
 .preview-tabs button[aria-selected="true"] { background: var(--sel); }
+/* editor suggestions: a reserved slot at the right end of the preview toolbar, a calm button, a panel */
+.suggest-slot { margin-left: auto; min-width: 9.5em; display: flex; justify-content: flex-end; }
+.suggest-button { border-color: var(--accent); color: var(--accent); }
+.suggest-button[aria-expanded="true"] { background: var(--sel); }
+.suggest-count { display: inline-block; min-width: 1.4em; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--bg, #fff); font-size: 11px; text-align: center; }
+.suggest-panel { border: 1px solid var(--accent); border-radius: 4px; padding: 6px 8px; margin-bottom: 8px; max-height: 60vh; overflow: auto; }
+.suggest-panel > header { display: flex; justify-content: space-between; align-items: center; }
+.suggest-group h4 { margin: 8px 0 2px; font-size: 12px; }
+.suggest-item { border-top: 1px solid var(--border, #ddd); padding: 4px 0; }
+.suggest-item p { margin: 2px 0; }
+.suggest-basis { display: inline-block; font-size: 10px; padding: 0 4px; margin-right: 4px; border-radius: 6px; border: 1px solid var(--accent); color: var(--accent); }
+.suggest-evidence { font-size: 11px; }
+.suggest-actions, .suggest-tools { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
 .preview-controls { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 6px; }
 .preview-controls select, .preview-controls input { background: var(--bg); color: var(--fg); border: 1px solid var(--border); max-width: 100%; }
 .preview-size { width: 6ch; }
@@ -349,3 +362,9 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-mask { display: inline-flex; gap: 4px; align-items: baseline; }
 .press-items { margin: 4px 0; }
 .press-chart-series { border-bottom: 1px solid var(--border, #ddd); padding: 2px 0; }
+
+.scale-checks { margin: 6px 0; }
+.scale-checks > summary { cursor: pointer; }
+.scale-findings { margin: 4px 0; padding-left: 18px; }
+.scale-findings li { margin: 2px 0; }
+.scale-usage { margin: 4px 0; }

@@ -56,6 +56,27 @@ describe("smoothing panel", () => {
     expect(methods).not.toContain("pyramid");
   });
 
+  it("printed style for the parameter: rule 9.8 from the grid cell and the map scale, with its basis", async () => {
+    await show(dto({ parameter: "Temperature", producer: "ecmwf_eurooppa_pinta_xh", metresPerPixel: 12760 / 0.8 }));
+    expect(screen.getByRole("region", { name: "Printed style" })).toBeTruthy();
+    expect((screen.getByLabelText("Grid cell metres") as HTMLInputElement).value).toBe("12760");
+    const box = screen.getByRole("button", { name: /Printed style: box R6 P2/ });
+    expect(box.textContent).toContain("printed style");
+    fireEvent.click(box);
+    expect((screen.getByLabelText("method", { selector: "#smooth-smoother-method" }) as HTMLSelectElement).value).toBe("box");
+    expect((screen.getByLabelText("radius", { selector: "#smooth-smoother-radius" }) as HTMLInputElement).value).toBe("6");
+    // another map scale gives another size; without it, what is missing is said
+    fireEvent.change(screen.getByLabelText("Metres per pixel"), { target: { value: "" } });
+    expect(screen.queryByRole("button", { name: /Printed style: box/ })).toBeNull();
+    expect(screen.getByText(/The metres per pixel of the map is needed/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Printed style: Bezier/ })).toBeTruthy();
+  });
+
+  it("no printed-style section for parameters without advice", async () => {
+    await show(dto({ parameter: "WindSpeedMS" }));
+    expect(screen.queryByRole("region", { name: "Printed style" })).toBeNull();
+  });
+
   it("a preset fills the form; Apply writes the setting into the layer's file", async () => {
     await show();
     const smoother = screen.getByRole("region", { name: "smoother" });

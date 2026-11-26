@@ -7,6 +7,7 @@ import type { NoServerDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, Sm
 import { getBlob, getJson } from "../api";
 import { lineDiff } from "../edit/session";
 import { DiffTable, hunks } from "./DiffView";
+import { SuggestionsButton, SuggestionsPanel } from "./EditorSuggestions";
 
 /**
  * The right-hand preview column: the element to render into, whether it is shown (a hidden panel stays
@@ -246,7 +247,9 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
         <button role="tab" aria-selected={tab === "map"} onClick={() => setTab("map")}>Map</button>
         <button role="tab" aria-selected={tab === "cnf"} onClick={() => setTab("cnf")}>As the server sees it</button>
         <button className="preview-reload" onClick={() => setTick((n) => n + 1)}>Reload</button>
+        <SuggestionsButton />
       </div>
+      <SuggestionsPanel />
       {starting ? <p className="note" role="status">SmartMet Server is starting…</p> : optionsProblem && <ProblemText problem={optionsProblem} />}
       {tab === "map" && !noServer && (
         <>

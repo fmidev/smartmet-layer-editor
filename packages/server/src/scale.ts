@@ -2,12 +2,16 @@
 // applied through the Editor's batch path: one write path, one undo history) and GET /api/styles.
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
+  applyCssEdits,
+  applyJsonEdits,
   applyPalette,
+  overlayFs,
   checkScale,
   copyPalette,
   detectPattern,
   expandWmsLayers,
   insertBand,
+  listProducts,
   mergeBands,
   parseColour,
   readScale,
@@ -28,6 +32,8 @@ import {
   formatColour,
   type Checkout,
   type CheckoutIndex,
+  type CssEdit,
+  type JsonEdit,
   type Colour,
   type FileEdits,
   type Issue,
@@ -48,6 +54,7 @@ import type {
   ScaleDto,
   ScaleOp,
   ScaleTarget,
+  ScaleUsageDto,
   SourceRef,
   StyleOverrideDto,
   StylesDto,
@@ -68,7 +75,7 @@ export interface ApiHelpers {
 }
 
 const MAX_CONTEXTS = 30;
-const OPS: ScaleOp[] = ["split", "merge", "insert", "shift", "regenerate", "palette", "copyPalette", "colour", "strokeWidth", "generator"];
+const OPS: ScaleOp[] = ["split", "merge", "insert", "shift", "regenerate", "palette", "copyPalette", "colour", "strokeWidth", "generator", "densify"];
 
 class Answer extends Error {
   constructor(readonly status: number, readonly body: Record<string, unknown>) {
@@ -123,6 +130,21 @@ function nodeAt(root: RNode | undefined, path: JsonPath): RNode | undefined {
 }
 
 /** Every isoband / isoline layer object below n. */
+const scalarString = (n: RNode, key: string): string | undefined => {
+  const v = n.kind === "object" ? n.entries.get(key) : undefined;
+  return v?.kind === "scalar" && typeof v.value === "string" ? v.value : undefined;
+};
+
+/** The scale layers of a tree with their paths. */
+function scaleLayersAt(n: RNode, path: JsonPath = [], out: { node: RNode; path: JsonPath }[] = []): { node: RNode; path: JsonPath }[] {
+  if (n.kind === "array") n.items.forEach((x, i) => scaleLayersAt(x, [...path, i], out));
+  else if (n.kind === "object") {
+    if (isScaleLayer(n)) out.push({ node: n, path });
+    for (const [k, x] of n.entries) scaleLayersAt(x, [...path, k], out);
+  }
+  return out;
+}
+
 function scaleLayers(n: RNode, out: RNode[] = []): RNode[] {
   if (n.kind === "array") n.items.forEach((x) => scaleLayers(x, out));
   else if (n.kind === "object") {
@@ -344,9 +366,15 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
     }
     const pattern = detectPattern(s);
     const cssFile = s.cssFile === undefined ? undefined : h.rel(s.cssFile);
+    const parameter = scalarString(l.layer, "parameter");
+    const pressRoot = l.product.root === "dali" ? resolveProduct(co, l.product).root : undefined;
+    const pressNode = pressRoot?.kind === "object" ? pressRoot.entries.get("press") : undefined;
+    const pressPalette = pressNode !== undefined ? scalarString(pressNode, "palette") : undefined;
     return {
       kind: s.kind,
       bands,
+      ...(parameter !== undefined ? { parameter } : {}),
+      ...(pressPalette !== undefined ? { pressPalette } : {}),
       ...(s.generator !== undefined ? { generator: s.generator } : {}),
       ...(s.generatorOrigin !== undefined ? { generatorSource: source(s.generatorOrigin), generatorPath: s.generatorOrigin.path } : {}),
       ...(s.autoqid !== undefined ? { autoqid: s.autoqid } : {}),
@@ -420,6 +448,46 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
     }, reply),
   );
 
+  /**
+   * The scales the customer's products use for the layer's parameter (same layer type), most used first: an
+   * include file is one scale; an inline scale is identified by its limits and colours.
+   */
+  app.get("/api/scale/usage", async (request, reply) =>
+    run((): ScaleUsageDto => {
+      const t = parseTarget(request.query, true) ?? fail(400, "Bad scale parameters");
+      if (!("layer" in t)) return fail(400, "A layer target is needed");
+      const reader = new Reader(co);
+      const l = locate(t, reader);
+      const parameter = scalarString(l.layer, "parameter");
+      if (parameter === undefined) return { scales: [] };
+      const type = scalarString(l.layer, "layer_type");
+      const keyOf = (sc: Scale, p: ProductRef): { key: string; label: string; file?: RelPath } => {
+        const f = sc.bands[0]?.origin.file;
+        if (f !== undefined && f !== p.file) { const rel = h.rel(f); if (rel !== undefined) return { key: `file:${rel}`, label: rel, file: rel }; }
+        return { key: `inline:${JSON.stringify(sc.bands.map((b) => [b.lo, b.hi, b.value, b.fill?.kind === "rgba" ? formatColour(b.fill, "hex") : b.stroke?.kind === "rgba" ? formatColour(b.stroke, "hex") : ""]))}`, label: `written in ${p.name}` };
+      };
+      const mine = keyOf(l.scale, l.product).key;
+      const found = new Map<string, { label: string; file?: RelPath; products: string[]; source: ScaleTarget }>();
+      for (const p of listProducts(co, l.product.root, l.product.customer)) {
+        let trees: Tree[];
+        try { trees = reader.productTrees(p).slice(0, 1); } catch { continue; }
+        for (const tree of trees)
+          for (const { node, path } of scaleLayersAt(tree.root)) {
+            if (scalarString(node, "parameter") !== parameter || scalarString(node, "layer_type") !== type) continue;
+            const sc = reader.scale(p, node);
+            if (sc === undefined || sc.kind === "isoline-generator" || sc.bands.length === 0) continue;
+            const k = keyOf(sc, p);
+            const e = found.get(k.key) ?? { label: k.label, ...(k.file ? { file: k.file } : {}), products: [], source: { product: h.rel(p.file)!, layer: path } };
+            if (!e.products.includes(p.name)) e.products.push(p.name);
+            found.set(k.key, e);
+          }
+      }
+      const scales = [...found].map(([key, e]) => ({ label: e.label, ...(e.file ? { file: e.file } : {}), count: e.products.length, products: e.products.slice(0, 10), source: e.source, ...(key === mine ? { current: true as const } : {}) }))
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).slice(0, 12);
+      return { parameter, scales };
+    }, reply),
+  );
+
   app.post("/api/scale/op", async (request, reply) => {
     const body = request.body;
     const bad = () => reply.code(400).send({ error: "Bad scale op request" });
@@ -453,7 +521,8 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
       if (l.readOnly !== undefined) refused(targetRel, l.readOnly);
       let edits: FileEdits;
       try {
-        edits = compute(l, op, args, reader, (src) => {
+        if (op === "densify") edits = densify(target, l, args);
+        else edits = compute(l, op, args, reader, (src) => {
           try {
             return locate(src, reader).scale;
           } catch (err) {
@@ -479,6 +548,60 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
     });
     return reply.code(outcome.status).send(outcome.body);
   });
+
+  /**
+   * Densify: every closed isoband in from..to-1 split into `parts` (2-4) equal bands by the split operation,
+   * one after another on an overlay of the checkout (each split sees the previous ones), then the pieces of
+   * each band coloured from its colour towards the next band's by the palette operation. The edits are the
+   * concatenation per file, so they apply in order as one batch. Colours are left as they are when the
+   * palette refuses (a class shared by the pieces).
+   */
+  function densify(target: ScaleTarget, l: Located, a: Record<string, unknown>): FileEdits {
+    const parts = a.parts;
+    if (typeof parts !== "number" || !Number.isInteger(parts) || parts < 2 || parts > 4) return fail(400, "Bad argument parts");
+    const s0 = l.scale;
+    if (s0.kind !== "isoband") throw new ScaleOpError("Only isoband scales can be densified");
+    const from = a.from === undefined ? 0 : isIdx(a.from) ? a.from : fail(400, "Bad argument from");
+    const to = a.to === undefined ? s0.bands.length : isIdx(a.to) ? a.to : fail(400, "Bad argument to");
+    if (from > to || to > s0.bands.length) throw new ScaleOpError(`Band range out of range: ${from}…${to}`);
+    const which = s0.bands.map((b, i) => i >= from && i < to && b.lo !== undefined && b.hi !== undefined && b.hi > b.lo && !(isObj(b.raw) && "value" in b.raw));
+    if (!which.some(Boolean)) throw new ScaleOpError("No band with both limits to densify in the range");
+    const changes = new Map<string, string | null>();
+    const lists = new Map<string, { json: JsonEdit[]; css: CssEdit[] }>();
+    const textOf = (abs: string) => changes.get(abs) ?? co.fs.readText(abs) ?? "";
+    const apply = (fe: FileEdits) => {
+      for (const e of fe) {
+        let t = textOf(e.file);
+        const list = lists.get(e.file) ?? { json: [], css: [] };
+        if (e.json?.length) { const r = applyJsonEdits(t, e.json); if (!r.ok) throw new ScaleOpError(r.reason); t = r.text; list.json.push(...e.json); }
+        if (e.css?.length) { const r = applyCssEdits(t, e.css); if (!r.ok) throw new ScaleOpError(r.reason); t = r.text; list.css.push(...e.css); }
+        changes.set(e.file, t);
+        lists.set(e.file, list);
+      }
+    };
+    const now = () => locate(target, new Reader({ ...co, fs: overlayFs(co.fs, changes) })).scale;
+    const tidy = (x: number) => Number(x.toPrecision(12));
+    // highest band first: the indices of the lower bands stay valid
+    for (let i = s0.bands.length - 1; i >= 0; i--) {
+      if (!which[i]) continue;
+      const b = s0.bands[i]!;
+      const step = (b.hi! - b.lo!) / parts;
+      for (let k = 1; k < parts; k++) apply(splitBand(now(), i + k - 1, tidy(b.lo! + k * step)));
+    }
+    let start = 0;
+    const starts = s0.bands.map((_, i) => { const at = start; start += which[i] ? parts : 1; return at; });
+    for (let i = 0; i < s0.bands.length - 1; i++) {
+      const c = s0.bands[i]!.fill, next = s0.bands[i + 1]!.fill;
+      if (!which[i] || c?.kind !== "rgba" || next?.kind !== "rgba") continue;
+      try {
+        apply(applyPalette(now(), [formatColour(c, "hex"), formatColour(next, "hex")], { from: starts[i]!, to: starts[i]! + parts + 1 }));
+      } catch (err) {
+        // a class the pieces share cannot carry two colours: they keep the band's colour
+        if (!(err instanceof ScaleOpError)) throw err;
+      }
+    }
+    return [...lists].map(([file, x]) => ({ file, ...(x.json.length ? { json: x.json } : {}), ...(x.css.length ? { css: x.css } : {}) }));
+  }
 
   /** The ScaleOpError-throwing core call for an op; malformed args answer 400. */
   function compute(l: Located, op: ScaleOp, a: Record<string, unknown>, r: Reader, source: (t: ScaleTarget) => Scale): FileEdits {
@@ -542,6 +665,8 @@ export function registerScaleApi(app: FastifyInstance, co: Checkout, state: Chec
         return setBandStrokeWidth(s, idx("index")!, str("value"));
       case "generator":
         return setGenerator(s, str("key"), num("value")!);
+      case "densify":
+        return fail(400, "densify is not a single operation");
     }
   }
 

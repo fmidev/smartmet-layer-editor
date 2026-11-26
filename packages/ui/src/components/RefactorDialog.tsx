@@ -3,10 +3,10 @@
 // and a handoff to the git panel to commit this refactoring on its own.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
-  ConflictDto, ProofDto, RefactorApplyResponse, RefactorCheckEvent, RefactorPreviewDto, RefactorRequest, WriteFailedDto,
+  BatchEditRequest, ConflictDto, EditPreviewDto, ProofDto, RefactorApplyResponse, RefactorCheckEvent, RefactorPreviewDto, RefactorRequest, WriteFailedDto,
 } from "@smartmet-layer-editor/server/dto";
 import { onServerEvent, post } from "../api";
-import { notifyWritten, undoRedo } from "../edit/session";
+import { notifyWritten, saveBatch, undoRedo } from "../edit/session";
 import { formatRoute, gitHandoff, parseRoute } from "../route";
 import { DiffTable, fileDiffRows, hunks } from "./DiffView";
 
@@ -235,8 +235,68 @@ export function RefactorDialog({ request, note, onClose }: {
   );
 }
 
-/** What a suggestion or a report item opens: the dialog hosted by RefactorHost. */
-export interface RefactorOpen { request: RefactorRequest; note?: string }
+/**
+ * An edit that changes the output (an editor suggestion): its diff before anything is written, then Apply as
+ * one undoable change. No equivalence proof: the change is meant to show.
+ */
+export function EditPreviewDialog({ edit, title, note, onClose }: { edit: BatchEditRequest; title: string; note?: string; onClose: () => void }) {
+  const [preview, setPreview] = useState<EditPreviewDto>();
+  const [problem, setProblem] = useState<string>();
+  const [state, setState] = useState<{ s: "idle" } | { s: "applying" } | { s: "applied"; undoId: string; undone?: boolean; error?: string } | { s: "failed"; message: string }>({ s: "idle" });
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const load = async () => {
+    setPreview(undefined); setProblem(undefined); setState({ s: "idle" });
+    try {
+      const r = await post<unknown>("/api/edit/preview", edit);
+      if (!live.current) return;
+      const b = r.body as { error?: string } | undefined;
+      if (r.status === 200) setPreview(r.body as EditPreviewDto);
+      else if (r.status === 409 && b?.error === "conflict") setProblem(`${(r.body as ConflictDto).file} changed since the suggestion was made; reload the product and look again.`);
+      else setProblem(reasonOf(r.body, r.status));
+    } catch (e) { if (live.current) setProblem(errorText(e)); }
+  };
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const doApply = async () => {
+    setState({ s: "applying" });
+    const out = await saveBatch(edit);
+    if (!live.current) return;
+    if (out.kind === "saved") setState({ s: "applied", undoId: out.response.undoId });
+    else setState({ s: "failed", message: out.kind === "conflict" ? `${out.conflict.file} changed meanwhile; nothing was written.` : out.kind === "refused" ? out.reason : out.message });
+  };
+  const doUndo = async (undoId: string) => {
+    const r = await undoRedo("undo", undoId);
+    if (!live.current) return;
+    setState(r.ok ? { s: "applied", undoId, undone: true } : { s: "applied", undoId, error: r.message });
+  };
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog wide refactor-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-preview-title">
+        <h3 id="edit-preview-title">{title}</h3>
+        <div className="dialog-body">
+          {note && <p className="note">{note}</p>}
+          {!preview && !problem && <p className="note" role="status">Preparing the change…</p>}
+          {problem && <p className="error" role="alert">{problem}</p>}
+          {preview && (preview.files.length === 0 ? <p className="note">The change is already there: nothing to write.</p>
+            : preview.files.map((f) => <FileDiff key={f.file} file={f.file} {...(f.before !== undefined ? { old: f.before } : {})} now={f.after} />))}
+          {state.s === "applying" && <p className="note" role="status">Applying…</p>}
+          {state.s === "failed" && <p className="error" role="alert">{state.message}</p>}
+          {state.s === "applied" && (state.undone ? <p className="note" role="status">Undone: the files are as before.</p>
+            : <p role="status">Applied as one undoable change; the preview shows it after the next render.</p>)}
+          {state.s === "applied" && state.error && <p className="error" role="alert">{state.error}</p>}
+        </div>
+        <div className="dialog-buttons">
+          {preview && state.s === "idle" && preview.files.length > 0 && <button onClick={() => void doApply()}>Apply</button>}
+          {state.s === "applied" && !state.undone && state.undoId !== "" && <button onClick={() => void doUndo(state.undoId)}>Undo</button>}
+          <button autoFocus onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** What a suggestion or a report item opens: the dialog hosted by RefactorHost (a refactoring, or an edit to preview). */
+export type RefactorOpen = { request: RefactorRequest; note?: string } | { edit: BatchEditRequest; title: string; note?: string };
 const RefactorContext = createContext<((r: RefactorOpen) => void) | undefined>(undefined);
 /** Opens the refactoring dialog of the nearest RefactorHost (undefined outside one). */
 export const useRefactor = (): ((r: RefactorOpen) => void) | undefined => useContext(RefactorContext);
@@ -252,7 +312,9 @@ export function RefactorHost({ children }: { children: ReactNode }) {
   return (
     <RefactorContext.Provider value={show}>
       {children}
-      {open && <RefactorDialog key={open.n} request={open.request} {...(open.note !== undefined ? { note: open.note } : {})} onClose={() => setOpen(undefined)} />}
+      {open && ("request" in open
+        ? <RefactorDialog key={open.n} request={open.request} {...(open.note !== undefined ? { note: open.note } : {})} onClose={() => setOpen(undefined)} />
+        : <EditPreviewDialog key={open.n} edit={open.edit} title={open.title} {...(open.note !== undefined ? { note: open.note } : {})} onClose={() => setOpen(undefined)} />)}
     </RefactorContext.Provider>
   );
 }
