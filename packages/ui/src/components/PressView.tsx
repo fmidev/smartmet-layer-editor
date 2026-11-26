@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { addBlockEdits, addLayerEdits, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { addBlockEdits, addLayerEdits, duplicateEdits, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
@@ -285,6 +285,11 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   };
 
   const group = () => { if (selected.length > 0) void save(groupEdits(root ?? null, selected), "Group").then((ok) => { if (ok) setSelected([]); }); };
+  const duplicate = async () => {
+    if (selected.length !== 1) return;
+    const r = duplicateEdits(root ?? null, selected[0]!);
+    if (await save(r, `Duplicate ${selected[0]}`) && r.ok && r.qid) setSelected([r.qid]);
+  };
   const ungroup = () => {
     const g = selected.length === 1 ? index.get(selected[0]!) : undefined;
     if (!g?.group) { notify({ kind: "note", text: "Select one group to ungroup" }); return; }
@@ -303,6 +308,9 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       const r = moveEdits(root ?? null, selected, ax * k, ay * k);
       if (r.ok) for (const q of selected) for (const el of elementsOf(q)) el.setAttribute("transform", `translate(${ax * k},${ay * k})${el.getAttribute("transform") ? ` ${el.getAttribute("transform")}` : ""}`);
       void save(r, `Move ${selected.length === 1 ? selected[0] : `${selected.length} items`}`);
+    } else if (mod && e.key.toLowerCase() === "d") {
+      e.preventDefault();
+      void duplicate();
     } else if (mod && e.key.toLowerCase() === "g") {
       e.preventDefault();
       if (e.shiftKey) ungroup(); else group();
@@ -568,6 +576,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       <div className="press-toolbar" role="toolbar" aria-label="Press tools">
         <button aria-pressed={tool === "select"} title="Selection (V): selects whole groups" onClick={() => setTool("select")}>Select</button>
         <button aria-pressed={tool === "direct"} title="Direct selection (A): selects one layer inside a group" onClick={() => setTool("direct")}>Direct</button>
+        <button disabled={busy || selected.length !== 1} title="Duplicate (Ctrl-D): a copy beside it" onClick={() => void duplicate()}>Duplicate</button>
         <button disabled={busy || selected.length === 0} title="Group (Ctrl-G)" onClick={group}>Group</button>
         <button disabled={busy || selNodes.length !== 1 || !selNodes[0]!.group} title="Ungroup (Shift-Ctrl-G)" onClick={ungroup}>Ungroup</button>
         <button disabled={busy || !customerOf(file)} title="Adds a weather map, a contour map or a superblock of the customer" onClick={() => setAddingBlock(true)}>Add block…</button>

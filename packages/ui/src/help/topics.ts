@@ -65,6 +65,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Drag", "Moves the selection"],
       ["← → ↑ ↓", "Moves the selection by 1; with Shift by 10"],
       ["Ctrl-G, Shift-Ctrl-G", "Groups the selection; ungroups the selected group"],
+      ["Ctrl-D, or Duplicate", "A copy of the selected layer or block beside it (new qids), selected"],
       ["Add layer…", "Adds a text block, time text, image, table, chart or group: inside the group being edited, else after the selected layer, else on top of the page; it is placed below the layer it follows"],
       ["Add block…", "Adds a weather map (symbols, contours or both) or a superblock of the customer, placed like a new layer; the block is selected and its form shown"],
       ["Add layer… Image", "Asks for the symbol: the customer's symbols an image can show (with a viewBox), with a filter and a preview; double-click or Add image"],
@@ -110,6 +111,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: "press-block", title: "Press block", category: "Press", level: 3,
     intro: "A block is one layer in the file that the server draws as many parts: a weather map (contours under symbols and temperatures at towns, either part optional) or a superblock made from a definition of the customer. A click on any part selects the block.",
     rows: [
+      ["When: Day, Hour, local time or UTC", "The time the map shows (its at): days from the product day; empty is the product time"],
       ["Drag the block, or ← → ↑ ↓", "Moves it (its x, y)"],
       ["Drag the corner handle", "Resizes a weather map (its width, height)"],
       ["Area, Symbols, Colours", "The customer's area presets, symbol sets with a mapping and isoband scales"],

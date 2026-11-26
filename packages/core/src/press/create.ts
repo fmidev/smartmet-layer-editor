@@ -205,3 +205,29 @@ export function fromTemplateEdits(title: string, templateFile: string): JsonEdit
     { op: "set", path: ["template", "from"], value: templateFile },
   ];
 }
+
+/**
+ * A copy of the layer `qid` right after it: its qid and the qids of its inner layers new (`<qid>_2`, …), moved right by its
+ * width and a gap of 10 (else by 20) so that it does not cover the original.
+ */
+export function duplicateEdits(product: JsonValue, qid: string): PressEditResult & { qid?: string } {
+  const n = findNode(pressTree(product), qid);
+  if (!n) return { ok: false, reason: `${qid} is not written in the product file` };
+  const v = n.path.reduce<JsonValue | undefined>((c, k) => (c !== null && typeof c === "object" ? (c as Record<string | number, JsonValue>)[k] : undefined), product);
+  if (!isObj(v)) return { ok: false, reason: `${qid} is included from another file` };
+  const copy = structuredClone(v) as Obj;
+  const used = new Set<string>();
+  for (const m of walk(pressTree(product))) if (m.qid) used.add(m.qid);
+  const fresh = (base: string) => { let q = base; for (let i = 2; used.has(q); i++) q = `${base.replace(/_\d+$/, "")}_${i}`; used.add(q); return q; };
+  const rename = (o: JsonValue) => {
+    if (Array.isArray(o)) { o.forEach(rename); return; }
+    if (!isObj(o)) return;
+    if (typeof o.qid === "string") o.qid = fresh(o.qid);
+    if (Array.isArray(o.layers)) rename(o.layers);
+  };
+  rename(copy);
+  const width = typeof copy.width === "number" ? copy.width : undefined;
+  if (typeof copy.x === "number") copy.x = Math.round((copy.x + (width !== undefined ? width + 10 : 20)) * 10) / 10;
+  else if (n.kind === "textblock" && Array.isArray(copy.shape)) copy.shape = (copy.shape as JsonValue[]).map((p) => (Array.isArray(p) && typeof p[0] === "number" ? [p[0] + 20, p[1]!] : p));
+  return insertLayerEdits(product, copy, { after: qid });
+}

@@ -255,6 +255,36 @@ function ColoursSelect({ value, scales, onPick, label }: { value: JsonValue | un
  * The form of a weather map block (press blocks design 2026-11-26, amended): placement and area, its contours (drawn
  * first, in order) and its towns with what is shown at them (drawn on top).
  */
+/** When a weather map shows: its `at` (9.7) day, hour and whether the hour is UTC or the product's local time. */
+function MapTime({ obj, path, onEdit }: { obj: Obj; path: JsonPath; onEdit: Edit }) {
+  const at = isObj(obj.at) ? obj.at : undefined;
+  const put = (key: string, v: JsonValue | undefined, label: string) => {
+    if (v === undefined) { if (at && at[key] !== undefined) onEdit(Object.keys(at).length === 1 ? [{ op: "remove", path: [...path, "at"] }] : [{ op: "remove", path: [...path, "at", key] }], label); return; }
+    onEdit([at ? { op: "set", path: [...path, "at", key], value: v } : { op: "set", path: [...path, "at"], value: { [key]: v } }], label);
+  };
+  const int = (key: string, label: string, lo: number, hi: number) => (
+    <label>{label} <Field label={`Map ${label.toLowerCase()}`} numeric size={3} value={shown(at?.[key])} onApply={(t) => {
+      if (t.trim() === "") { put(key, undefined, `Map ${label.toLowerCase()}: default`); return; }
+      const n = Number(t);
+      if (!Number.isInteger(n) || n < lo || n > hi) return `A whole number ${lo}…${hi}`;
+      put(key, n, `Map ${label.toLowerCase()} ${n}`);
+    }} /></label>
+  );
+  const complex = at && Object.keys(at).some((k) => !["day", "hour", "localtime"].includes(k));
+  return (
+    <div className="press-block-row" role="group" aria-label="When">
+      <span className="note">When</span>
+      {complex ? <span className="note">set in All settings (at)</span> : <>
+        {int("day", "Day", -366, 366)}{int("hour", "Hour", 0, 23)}
+        <select aria-label="Map hour zone" value={at?.localtime === "utc" ? "utc" : "product"} onChange={(e) => put("localtime", e.target.value === "utc" ? "utc" : undefined, e.target.value === "utc" ? "Map hour in UTC" : "Map hour in local time")}>
+          <option value="product">local time</option><option value="utc">UTC</option>
+        </select>
+        {!at && <span className="note">default: the product time</span>}
+      </>}
+    </div>
+  );
+}
+
 export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: JsonPath; blocks: PressBlocksDto | undefined; onEdit: Edit }) {
   useHelpTopic("press-block");
   const scales = blocks?.isobands ?? [];
@@ -282,6 +312,7 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
         <AreaLink area={obj.area} blocks={blocks} />
       </div>
       {contours.length > 0 && !obj.area && <p className="note">Contours need an area.</p>}
+      <MapTime obj={obj} path={path} onEdit={onEdit} />
       <div className="press-block-row">
         <span className="note">Mask</span>
         <ShapeMask obj={obj} path={path} shapes={shapes} onEdit={onEdit} label="Map" />

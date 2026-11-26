@@ -197,6 +197,7 @@ describe("package entries", () => {
         "panelSettings",
         "structSettings",
         "addLayerEdits",
+        "duplicateEdits",
         "BLOCK_LAYERS",
         "makeShapeEdits",
         "addBlockEdits",

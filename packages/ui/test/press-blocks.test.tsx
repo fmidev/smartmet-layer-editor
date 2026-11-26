@@ -64,6 +64,26 @@ describe("block forms", () => {
   const wm = { qid: "wm", layer_type: "weathermap", x: 20, y: 60, width: 180, height: 295, area: "finland", symbols: "fmi_classic",
     towns: [{ name: "Helsinki", longitude: 24.94, latitude: 60.17 }], show: ["symbol", "temperature"] };
 
+  it("weather map: when it shows (at day, hour, UTC)", () => {
+    const onEdit = vi.fn();
+    const type = (label: string, value: string) => { const el = screen.getByLabelText(label); fireEvent.change(el, { target: { value } }); fireEvent.blur(el); };
+    const { rerender } = render(<WeathermapForm obj={wm} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    expect(screen.getByText("default: the product time")).toBeTruthy();
+    type("Map day", "2");
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "at"], value: { day: 2 } }], "Map day 2");
+    rerender(<WeathermapForm obj={{ ...wm, at: { day: 2 } }} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    type("Map hour", "12");
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "at", "hour"], value: 12 }], "Map hour 12");
+    fireEvent.change(screen.getByLabelText("Map hour zone"), { target: { value: "utc" } });
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "at", "localtime"], value: "utc" }], "Map hour in UTC");
+    type("Map day", "");
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "remove", path: [...P, "at"] }], "Map day: default");
+    type("Map hour", "24");
+    expect(screen.getByRole("alert").textContent).toMatch(/0…23/);
+    rerender(<WeathermapForm obj={{ ...wm, at: { latest: true } }} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    expect(screen.getByText("set in All settings (at)")).toBeTruthy();
+  });
+
   it("weather map: size, area, show and towns are edits of the block", () => {
     const onEdit = vi.fn();
     render(<WeathermapForm obj={wm} path={P} blocks={BLOCKS} onEdit={onEdit} />);
