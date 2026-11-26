@@ -35,11 +35,15 @@ export function fieldKind(d: SettingDoc): FieldKind {
   return { kind: "json" };
 }
 
-/** Settings shown for a layer type in the panel: its own documented settings, then `condition`. */
+/** Settings every layer has (Dali Layer), shown when a layer type does not document them itself. */
+const CSS_SETTING: SettingDoc = { name: "css", type: "string",
+  doc: "A stylesheet of the layer, e.g. /customers/<customer>/layers/<name>.css: its rules style the classes of the layer's texts and shapes." };
+
+/** Settings shown for a layer type in the panel: its own documented settings, then `css` and `condition`. */
 export function panelSettings(layerType: string): SettingDoc[] {
   const own = Object.values(layerSchema(layerType)?.settings ?? {}).filter((d) => !["layer_type", "qid", "tag", "layers", "attributes"].includes(d.name));
   const cond = structSchema("Press condition") ? [{ name: "condition", type: "Press condition", doc: "The layer is generated only when this holds (press-layers.md §9.6)." }] : [];
-  return [...own, ...cond.filter((c) => !own.some((o) => o.name === c.name))];
+  return [...own, ...[CSS_SETTING, ...cond].filter((c) => !own.some((o) => o.name === c.name))];
 }
 
 /** The settings of a structure, in documentation order. */

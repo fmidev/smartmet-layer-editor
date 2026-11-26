@@ -22,6 +22,9 @@ describe("press fields", () => {
     const names = panelSettings("timetext").map((d) => d.name);
     expect(names).toContain("format");
     expect(names.at(-1)).toBe("condition");
+    // every layer can have a stylesheet: a table does not document css itself; a weathermap does, once
+    expect(panelSettings("table").map((d) => d.name).slice(-2)).toEqual(["css", "condition"]);
+    expect(panelSettings("weathermap").filter((d) => d.name === "css")).toHaveLength(1);
     expect(structSettings("Press page").map((d) => d.name)).toEqual(expect.arrayContaining(["width", "unit", "bleed"]));
   });
 });
