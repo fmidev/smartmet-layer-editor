@@ -2,9 +2,10 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { addBlockEdits, addLayerEdits, duplicateEdits, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
+import { PressCatalogue } from "./PressCatalogue";
 import { PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
 import { DataRow, FontRow, TableForm } from "./PressTable";
 import { ChartForm } from "./PressChart";
@@ -395,11 +396,16 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     const where = isolation !== undefined ? { into: isolation } : one?.qid !== undefined ? { after: one.qid } : {};
     const container = isolation !== undefined ? index.get(isolation) : tree.find((n) => n.kind === "view" && !n.include);
     const anchor = one?.qid ?? [...(container?.children ?? [])].reverse().find((c) => c.qid !== undefined)?.qid;
-    return { where, at: below(anchor) ?? ([20, 20] as [number, number]) };
+    // a component just inserted is not drawn yet: the next one goes below it by its known size
+    const last = lastPlaced.current;
+    const fallback: [number, number] = anchor !== undefined && last?.qid === anchor ? [last.x, last.bottom] : [20, 20];
+    return { where, at: below(anchor) ?? fallback };
   };
+  const lastPlaced = useRef<{ qid: string; x: number; bottom: number }>(undefined);
 
   // Blocks (press blocks design 2026-11-26): what the customer's blocks can name, for the dialog and the forms.
   const [addingBlock, setAddingBlock] = useState(false);
+  const [cataloguing, setCataloguing] = useState(false);
   const blocks = usePressBlocks(customerOf(file), refresh);
 
   // Suggestions A: the page as drawn, quietly after each render, with the server's fonts when they can be loaded.
@@ -485,6 +491,18 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       : addBlockEdits(root ?? null, "superblock", where, (q) => newSuperblock(q, x, y, c.definition), c.definition.replace(/[^\w-]/g, "_"));
     const what = c.kind === "map" ? (c.contour && c.towns ? "weather map with contours" : c.contour ? "contour map" : "weather map") : `superblock ${c.definition}`;
     if (await save(r, `Add ${what}${r.ok && r.qid ? ` ${r.qid}` : ""}`) && r.ok && r.qid) setSelected([r.qid]);
+  };
+
+  /** A component of the catalogue: a copy inserted as a new layer (group) and selected. */
+  const addFromCatalogue = async (item: CatalogItem) => {
+    setCataloguing(false);
+    const { where, at } = placeNew();
+    const qid = unusedQid(root ?? null, item.base);
+    const r = insertLayerEdits(root ?? null, item.make(qid, at[0], at[1]), where);
+    if (await save(r, `Add ${item.title} ${qid}`) && r.ok) {
+      lastPlaced.current = { qid, x: at[0], bottom: Math.round((at[1] + item.size[1] + 8) * 10) / 10 };
+      setSelected([qid]);
+    }
   };
 
   const toggle = (set: Set<string>, q: string, put: (s: Set<string>) => void) => { const s = new Set(set); if (s.has(q)) s.delete(q); else s.add(q); put(s); };
@@ -618,6 +636,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
         <button disabled={busy || selected.length !== 1} title="Duplicate (Ctrl-D): a copy beside it" onClick={() => void duplicate()}>Duplicate</button>
         <button disabled={busy || selected.length === 0} title="Group (Ctrl-G)" onClick={group}>Group</button>
         <button disabled={busy || selNodes.length !== 1 || !selNodes[0]!.group} title="Ungroup (Shift-Ctrl-G)" onClick={ungroup}>Ungroup</button>
+        <button disabled={busy || !customerOf(file)} title="Ready-made tables, maps and texts of the customer: one click inserts one" onClick={() => setCataloguing(true)}>Catalogue…</button>
         <button disabled={busy || !customerOf(file)} title="Adds a weather map, a contour map or a superblock of the customer" onClick={() => setAddingBlock(true)}>Add block…</button>
         <select aria-label="Add layer" disabled={busy} value="" title="Adds a layer: into the group being edited, else after the selected layer, else on top of the page"
           onChange={(e) => { const k = e.target.value as NewLayerKind; e.target.value = ""; if (k) void addLayer(k); }}>
@@ -642,6 +661,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
         {selNodes.length > 0 && <span className="note">{selNodes.map(label).join(", ")}{unmovable.length > 0 ? ` — ${unmovable.map(label).join(", ")} cannot be moved; group to move` : ""}</span>}
       </div>
       {addingBlock && customerOf(file) && <PressAddBlock customer={customerOf(file)!} blocks={blocks} onCancel={() => setAddingBlock(false)} onAdd={(c) => { void addBlock(c); }} />}
+      {cataloguing && customerOf(file) && <PressCatalogue customer={customerOf(file)!} blocks={blocks} onCancel={() => setCataloguing(false)} onPick={(i) => { void addFromCatalogue(i); }} />}
       {picking && customerOf(file) && <PressImagePicker customer={customerOf(file)!} onCancel={() => setPicking(false)} onPick={(sym) => { setPicking(false); void addLayer("image", sym); }} />}
       {problem && <p className="error" role="alert">{problem}</p>}
       {unmarked && <p className="note">No layer has a qid: add qids to the layers to select them on the page.</p>}

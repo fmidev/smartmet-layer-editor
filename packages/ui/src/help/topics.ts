@@ -54,6 +54,19 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: "press-catalogue", title: "Press catalogue", category: "Press", level: 3,
+    intro: "Ready-made components made from what the customer has (area presets, symbol sets, the temperature colour scale, the Finland shape, superblocks). A component is inserted as an ordinary group of layers: a copy to edit freely, with no link back to the catalogue.",
+    rows: [
+      ["Click a card", "Inserts the component after the selected layer (inside the group being edited), else on top of the page, below the layer it follows; the group is selected"],
+      ["Filter", "Shows the components whose name or description contains the text"],
+      ["Tables", "Kotimaa (ten towns, five days), Eurooppa (ten capitals) and Lomakohteet (ten destinations, three days): a title, the weekdays, a symbol and the day's highest temperature per day, every other row striped. Foreign tables read press_pointforecast; change it in the table's Data"],
+      ["Maps", "Suomi (one map), Suomi 4 päivää (2 × 2 small maps with weekdays), a regional map of every area preset inside Finland (the towns inside the area, apart from each other) and Eurooppa: the temperature colours clipped to Finland with its border, symbols and temperatures"],
+      ["Texts and blocks", "The national forecast text (source suomineito), sunrise and sunset (the sun_times superblock) and the time the forecast was made"],
+      ["A greyed card", "The customer lacks what it needs; the card says what (an area preset, a symbol set with a mapping, a superblock)"],
+      ["Esc, or a click outside", "Closes the catalogue"],
+    ],
+  },
+  {
     id: "press-canvas", title: "Press canvas", category: "Press", level: 2,
     intro: "The page as the server renders it. Every change is saved to the product file at once; the page is rendered again about 10 s later.",
     rows: [
@@ -67,6 +80,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Ctrl-G, Shift-Ctrl-G", "Groups the selection; ungroups the selected group"],
       ["Ctrl-D, or Duplicate", "A copy of the selected layer or block beside it (new qids), selected"],
       ["Add layer…", "Adds a text block, time text, image, table, chart, extreme value (the warmest or coldest of the stations, \"{value}\" or \"{place}\") or group: inside the group being edited, else after the selected layer, else on top of the page; it is placed below the layer it follows"],
+      ["Catalogue…", "Ready-made tables, maps and texts of the customer: a click inserts one as a group, placed like a new layer, and selects it"],
       ["Add block…", "Adds a weather map (symbols, contours or both) or a superblock of the customer, placed like a new layer; the block is selected and its form shown"],
       ["Add layer… Image", "Asks for the symbol: the customer's symbols an image can show (with a viewBox), with a filter and a preview; double-click or Add image"],
       ["Drag the corner handle", "Resizes a chart, an image (Shift: free proportions) or a text block's wrap width"],

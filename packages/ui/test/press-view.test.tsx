@@ -394,3 +394,56 @@ describe("add layer", () => {
     expect(postMock).not.toHaveBeenCalled();
   });
 });
+
+describe("press catalogue", () => {
+  it("a click on a card inserts the component as a group after the selected layer and selects it; what the customer lacks is greyed", async () => {
+    apiMock.mockImplementation((path: string) => Promise.resolve(path === "/api/press/blocks" ? {
+      customer: "press", shapes: [{ name: "finland", value: "json:shapes/finland.json", file: "f" }],
+      areas: [{ name: "finland", file: "a", bounds: [17.6, 58.9, 33.7, 70.8], aspect: 1.64 }],
+      symbolSets: [{ set: "fmi/table", file: "s", parameter: "WeatherSymbol3", values: { "1": "symbol_1" }, scale: 0.9 }],
+      isobands: [{ name: "temperature", value: "json:isobands/temperature.json", file: "i" }],
+      tableStylesheet: { value: "table.css", file: "t", exists: false, canCreate: true }, superblocks: [],
+    } : { text: "" }));
+    show();
+    await act(async () => {});
+    fireEvent.pointerDown(el("logo"), { button: 0 }); fireEvent.pointerUp(el("logo"));
+    fireEvent.click(screen.getByRole("button", { name: "Catalogue…" }));
+    await act(async () => {});
+    const dialog = screen.getByRole("dialog", { name: "Catalogue" });
+    // no sun_times superblock: its card is greyed with the reason
+    expect((screen.getByRole("button", { name: /Aurinko/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Filter the catalogue"), { target: { value: "eurooppa" } });
+    expect(screen.queryByRole("button", { name: /Kotimaa/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Eurooppa \(European cities\)/ }));
+    await act(async () => {});
+    expect(dialog.isConnected).toBe(false);
+    const json = lastEdit().edits[0].json[0];
+    expect(json).toMatchObject({ op: "insert", path: ["views", 0, "layers"], index: 2,
+      value: { qid: "table_europe", layer_type: "group", layers: [{ qid: "table_europe_title" }, { qid: "table_europe_table", layer_type: "table" }] } });
+    expect(lastEdit().label).toBe("Add Eurooppa (European cities) table_europe");
+  });
+
+  it("a second component goes below the first one before the page shows it", async () => {
+    apiMock.mockImplementation((path: string) => Promise.resolve(path === "/api/press/blocks" ? {
+      customer: "press", shapes: [], areas: [], isobands: [], tableStylesheet: { value: "table.css", file: "t", exists: false, canCreate: true }, superblocks: [],
+      symbolSets: [{ set: "fmi/table", file: "s", parameter: "WeatherSymbol3", values: { "1": "symbol_1" }, scale: 0.9 }],
+    } : { text: "" }));
+    const r = show();
+    await act(async () => {});
+    const pick = async (name: RegExp) => {
+      fireEvent.click(screen.getByRole("button", { name: "Catalogue…" }));
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name }));
+      await act(async () => {});
+    };
+    await pick(/Kotimaa/);
+    const first = lastEdit().edits[0].json[0].value;
+    // the product as saved: the first table is in the file, not yet drawn
+    const views = (product as { views: { qid: string; layers: JsonValue[] }[] }).views;
+    const saved: JsonValue = { views: [{ ...views[0]!, layers: [...views[0]!.layers, first] }] };
+    r.rerender(<PressView file={F} hash="h1" root={saved} refresh={0} notify={notify} onSaved={onSaved} />);
+    await pick(/Eurooppa \(European cities\)/);
+    const second = lastEdit().edits[0].json[0];
+    expect(second).toMatchObject({ op: "insert", index: 3, value: { qid: "table_europe", x: first.x, y: first.y + 12 + 10 + 10 * 11 + 8 } });
+  });
+});

@@ -349,6 +349,17 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-status { min-height: 1.5em; display: flex; gap: 12px; align-items: baseline; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* press blocks */
 .press-add-block { min-width: 28rem; }
+.press-catalogue { width: min(52rem, 94vw); max-height: 88vh; overflow: auto; }
+.press-catalogue h4 { margin: 0.8rem 0 0.3rem; }
+.press-catalogue-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.5rem; }
+.press-catalogue-card { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; text-align: left; padding: 0.4rem; min-height: 9rem; }
+.press-catalogue-card:disabled { opacity: 0.55; }
+.press-catalogue-sketch { background: #fff; border: 1px solid #ccc; align-self: center; }
+.press-catalogue-sketch .sk-title { fill: #333; }
+.press-catalogue-sketch .sk-row { fill: #ccc; }
+.press-catalogue-sketch .sk-stripe { fill: #dfe6f2; }
+.press-catalogue-sketch .sk-land { fill: #dbeaf6; stroke: #999; stroke-width: 0.6; }
+.press-catalogue-sketch .sk-sym { fill: #f2b400; }
 .press-block-kinds { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .press-block-options, .press-block-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 4px 0; }
 .press-block-row fieldset, fieldset.press-block-row { border: 1px solid var(--border); padding: 2px 8px; }
