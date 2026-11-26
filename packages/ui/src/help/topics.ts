@@ -132,6 +132,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Font, Size, Bold, Italic", "The font of all texts of the table; rules of its stylesheet may override it for some classes"],
       ["Days", "Day offsets from the product day, one column each: 0, 1, 2 (negative for the past)"],
       ["Hour, or An hour per column", "One hour for every column, or a list of hours as long as the days (e.g. days 0, 0, 1 with hours 12, 18, 6)"],
+      ["Data", "The producer the table reads (e.g. press_suomi_obs for observations); empty: the product's"],
       ["Local time", "How the hour is read: the product zone, UTC, the station's zone, or as qdpress did"],
       ["Row height, Column width", "The size of a table cell, in points"],
       ["Name column, Header row", "The width of the town names and the height of the weekday row (empty: none)"],

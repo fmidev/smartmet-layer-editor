@@ -135,6 +135,11 @@ export function TableForm({ obj, path, blocks, onEdit, onCreate }: { obj: Obj; p
                 ...subEdits(obj, path, "times", "hours", days.map(() => h))], "An hour per column");
             }}>An hour per column</button>
           </>}
+          <label>Data <Field label="Table data" size={14} value={shown(obj.producer)} onApply={(t) => {
+            const v = t.trim();
+            onEdit(v ? [{ op: "set", path: [...path, "producer"], value: v }] : obj.producer !== undefined ? [{ op: "remove", path: [...path, "producer"] }] : [], v ? `Data ${v}` : "Data: the product's");
+          }} /></label>
+          {obj.producer === undefined && <span className="note">the product's data</span>}
           <label>Local time <select aria-label="Local time" value={typeof times.localtime === "string" ? times.localtime : ""}
             onChange={(e) => set("times", "localtime", e.target.value || undefined, `Local time ${e.target.value || "default"}`)}>
             <option value="">(default)</option>{LOCALTIMES.map((l) => <option key={l} value={l}>{l}</option>)}

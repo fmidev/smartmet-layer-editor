@@ -64,6 +64,19 @@ describe("block forms", () => {
   const wm = { qid: "wm", layer_type: "weathermap", x: 20, y: 60, width: 180, height: 295, area: "finland", symbols: "fmi_classic",
     towns: [{ name: "Helsinki", longitude: 24.94, latitude: 60.17 }], show: ["symbol", "temperature"] };
 
+  it("weather map items: a town name item above the symbol, and the position of an item", () => {
+    const onEdit = vi.fn();
+    const type = (label: string, value: string) => { const el = screen.getByLabelText(label); fireEvent.change(el, { target: { value } }); fireEvent.blur(el); };
+    const { show: _show, ...rest } = wm;
+    render(<WeathermapForm obj={{ ...rest, items: [{ type: "symbol", parameter: "WeatherSymbol3" }] }} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    fireEvent.change(screen.getByLabelText("New item type"), { target: { value: "name" } });
+    expect(screen.queryByLabelText("New item parameter")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "insert", path: [...P, "items"], index: 1, value: { type: "name", dy: -14 } }], "Add a town name item");
+    type("dy of item 1", "4");
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "items", 0, "dy"], value: 4 }], "Item 1: dy 4");
+  });
+
   it("weather map: when it shows (at day, hour, UTC)", () => {
     const onEdit = vi.fn();
     const type = (label: string, value: string) => { const el = screen.getByLabelText(label); fireEvent.change(el, { target: { value } }); fireEvent.blur(el); };

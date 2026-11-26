@@ -19,7 +19,8 @@ export function usePressBlocks(customer: string | undefined, reload = 0): PressB
   useEffect(() => {
     if (!customer) { setDto("This product is not in a Dali customer directory"); return; }
     let live = true;
-    setDto(undefined);
+    // a reload keeps the previous answer until the new one arrives (no "not found" flicker after each save)
+    setDto((d) => (typeof d === "object" && d.customer === customer ? d : undefined));
     Promise.resolve().then(() => api<PressBlocksDto>("/api/press/blocks", { customer })).then((d) => { if (live) setDto(d ?? "No answer about the blocks"); },
       (e: unknown) => { if (live) setDto(e instanceof Error ? e.message : String(e)); });
     return () => { live = false; };
@@ -448,7 +449,7 @@ function AreaLink({ area, blocks }: { area: JsonValue | undefined; blocks: Press
   return a ? <a href={formatRoute({ view: "file", file: a.file })} title={a.file}>Edit the area</a> : null;
 }
 
-const ITEM_TYPES = ["symbol", "number", "text", "wind"] as const;
+const ITEM_TYPES = ["symbol", "number", "text", "wind", "name"] as const;
 
 /** The items drawn at each town (pointgrid cell types), in order, each with its own masks. */
 function ItemList({ items, path, shapes, onEdit }: { items: JsonValue[]; path: JsonPath; shapes: PressBlocksDto["shapes"]; onEdit: Edit }) {
@@ -464,10 +465,18 @@ function ItemList({ items, path, shapes, onEdit }: { items: JsonValue[]; path: J
         return (
           <div key={i} className="press-block-row" role="group" aria-label={label}>
             <span>{n}. {shown(o.type) || "?"}</span>
-            <label>Parameter <Field label={`Parameter of item ${n}`} size={12} value={shown(o.parameter)} onApply={(t) => {
+            {o.type !== "name" && <label>Parameter <Field label={`Parameter of item ${n}`} size={12} value={shown(o.parameter)} onApply={(t) => {
               if (!t.trim()) return "Enter a parameter";
               set(i, "parameter", t.trim(), true, `${label}: ${t.trim()}`);
-            }} /></label>
+            }} /></label>}
+            {(["dx", "dy"] as const).map((k) => (
+              <label key={k}>{k} <Field label={`${k} of item ${n}`} numeric size={3} value={shown(o[k])} onApply={(t) => {
+                if (t.trim() === "") { set(i, k, undefined, o[k] !== undefined, `${label}: ${k} default`); return; }
+                const v = Number(t);
+                if (!Number.isFinite(v)) return "Enter a number";
+                set(i, k, v, true, `${label}: ${k} ${v}`);
+              }} /></label>
+            ))}
             {(o.type === "symbol" || o.type === "wind") && <label>Size <Field label={`Size of item ${n}`} numeric size={4} value={shown(o.scale)} onApply={(t) => {
               if (t.trim() === "") { set(i, "scale", undefined, o.scale !== undefined, `${label}: default size`); return; }
               const v = Number(t);
@@ -482,8 +491,12 @@ function ItemList({ items, path, shapes, onEdit }: { items: JsonValue[]; path: J
       })}
       <div className="press-block-row">
         <select aria-label="New item type" value={type} onChange={(e) => setType(e.target.value)}>{ITEM_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select>
-        <input aria-label="New item parameter" size={12} placeholder="parameter" value={parameter} onChange={(e) => setParameter(e.target.value)} />
-        <button disabled={!parameter.trim()} onClick={() => { onEdit([{ op: "insert", path, index: items.length, value: { type, parameter: parameter.trim() } }], `Add a ${type} item`); setParameter(""); }}>Add item</button>
+        {type !== "name" && <input aria-label="New item parameter" size={12} placeholder="parameter" value={parameter} onChange={(e) => setParameter(e.target.value)} />}
+        <button disabled={type !== "name" && !parameter.trim()} onClick={() => {
+          // a town name: above the symbol
+          const value: Obj = type === "name" ? { type, dy: -14 } : { type, parameter: parameter.trim() };
+          onEdit([{ op: "insert", path, index: items.length, value }], `Add a ${type === "name" ? "town name" : type} item`); setParameter("");
+        }}>Add item</button>
       </div>
     </div>
   );

@@ -36,6 +36,8 @@ describe("table form", () => {
     const onEdit = vi.fn();
     const { rerender } = render(<TableForm obj={table} path={P} blocks={BLOCKS} onEdit={onEdit} />);
     expect((screen.getByLabelText("Days") as HTMLInputElement).value).toBe("0, 1, 2");
+    type("Table data", "press_suomi_obs");
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "producer"], value: "press_suomi_obs" }], "Data press_suomi_obs");
     type("Days", "0 1 2 3");
     expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "times", "days"], value: [0, 1, 2, 3] }], "Days 0, 1, 2, 3");
     type("Days", "x");
