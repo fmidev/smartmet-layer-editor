@@ -401,6 +401,9 @@ export function registerPreviewApi(
       if (dayshift !== undefined && dayshift !== "" && !/^-?\d{1,3}$/.test(dayshift)) throw new BadParam("dayshift must be an integer");
       if ((runtime !== undefined || (dayshift ?? "") !== "") && t.p.root !== "dali") throw new BadParam("runtime and dayshift are for Dali products");
       if (marked && (format !== "svg" || t.p.root !== "dali")) throw new BadParam("qid marking is available for Dali SVG only");
+      // Probe renders (editor suggestions B): Dali substitutions <qid>.<member>=<JSON>, a temporary variant that is never saved.
+      const subst = substitutions(one(query, "subst"));
+      if (subst.length > 0 && t.p.root !== "dali") throw new BadParam("subst is for Dali products");
 
       let u: Upstream;
       if (t.p.root === "wms") {
@@ -428,6 +431,7 @@ export function registerPreviewApi(
         if (marked) params.set("qidattributes", "1");
         if (runtime !== undefined) params.set("runtime", runtimeOf(runtime));
         if (dayshift !== undefined && dayshift !== "") params.set("dayshift", String(Number(dayshift)));
+        for (const [k, v] of subst) params.set(k, v);
         u = await fetchUpstream(t.base, "/dali", params);
       }
       return isImage(u, [mime]) ? sendImage(reply, u) : serverError(reply, u);
@@ -626,6 +630,29 @@ function runtimeOf(d: Date): string {
 }
 
 /** Dali's time parameter: YYYYMMDDHHMI in UTC. */
+const SUBST_KEY = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$/;
+const MAX_SUBST = 64 * 1024;
+
+/**
+ * The `subst` parameter: a JSON object {"<qid>.<member>": value} of Dali substitutions, as [name, JSON text]. Keys
+ * name a member of a qid (never a plain request parameter); no value may be an include (json:, ref:).
+ */
+export function substitutions(text: string | undefined): [string, string][] {
+  if (text === undefined || text === "") return [];
+  if (text.length > MAX_SUBST) throw new BadParam("subst is too large");
+  let v: unknown;
+  try { v = JSON.parse(text); } catch { throw new BadParam("subst must be a JSON object"); }
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new BadParam("subst must be a JSON object");
+  const out: [string, string][] = [];
+  for (const [k, x] of Object.entries(v)) {
+    if (!SUBST_KEY.test(k)) throw new BadParam(`Bad subst key ${k}`);
+    const json = JSON.stringify(x);
+    if (/"(json|ref):/.test(json)) throw new BadParam("subst values cannot include files");
+    out.push([k, json]);
+  }
+  return out;
+}
+
 function daliTime(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}`;

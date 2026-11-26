@@ -134,6 +134,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const go = (r: ProductRoute) => { window.location.hash = formatRoute(r); };
 
   const resolved = layer?.resolved;
+  const resolvedRoot = useMemo(() => { if (resolved?.text === undefined) return undefined; try { return parseJsonDoc(resolved.text).value ?? undefined; } catch { return undefined; } }, [resolved?.text]);
   const mode: ProductMode = resolved || wanted === "variants" || wanted === "styles" || wanted === "press" || wanted === "customise" ? wanted : "raw"; // nothing to resolve (e.g. unparseable): show the raw text
   useHelpTopic(mode === "styles" ? "product-styles" : mode === "variants" ? "product-variants" : "product-text", mode !== "press" && mode !== "customise");
   useEffect(() => { setScrollTo(undefined); }, [mode, layerIndex]); // positions differ per text
@@ -299,7 +300,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
       ) : mode === "press" ? (
         dto.text === undefined || !dto.hash || p.root !== "dali"
           ? <p className="note">{p.root !== "dali" ? "The press canvas is for Dali products." : "The product file cannot be read."}</p>
-          : <PressView file={file} hash={dto.hash} root={root} refresh={refresh.seq} notify={setNotice} onSaved={reload} />
+          : <PressView file={file} hash={dto.hash} root={root} {...(resolvedRoot !== undefined ? { resolved: resolvedRoot } : {})} refresh={refresh.seq} notify={setNotice} onSaved={reload} />
       ) : <div className="pbody">
         {layer && <aside className="outline-pane"><Outline nodes={layer.outline} onPick={pick} productFile={file} variant={dto.hasVariants ? layer?.name : undefined} actions={actions} extra={layerButtons} /></aside>}
         <div className="code-pane">{pane()}</div>

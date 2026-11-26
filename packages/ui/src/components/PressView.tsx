@@ -13,6 +13,7 @@ import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
 import { hitOfMarks, nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
 import { analyseLayout, pageFamilies } from "../press/layout";
+import { classAreas, contourTargets, coverageBands, coverageFindings, extremesFindings, sizeFindings, substitutionsFor } from "../press/probes";
 import { loadServerFonts } from "../press/serverFonts";
 import { useEditorSuggestions, useQuiet } from "./EditorSuggestions";
 import { ExposeContext, panelSettings, pressBlockSettings, PressProperties } from "./PressProperties";
@@ -27,6 +28,8 @@ export interface PressViewProps {
   /** the product file's hash (its parsed text is root) */
   hash: string;
   root: JsonValue | undefined;
+  /** the product resolved (includes expanded): the contours probe renders send */
+  resolved?: JsonValue;
   /** bumped when the files may have changed: the page is rendered again */
   refresh: number;
   /** reloads the product after a save; resolves once applied */
@@ -37,6 +40,9 @@ export interface PressViewProps {
 interface Drag { x: number; y: number; dx: number; dy: number; moved: boolean; els: { el: Element; base: string | null }[] }
 
 const MARK = "[data-qid]";
+const isObjValue = (v: JsonValue | undefined): v is { [k: string]: JsonValue } => typeof v === "object" && v !== null && !Array.isArray(v);
+const valueAtPath = (root: JsonValue, path: (string | number)[]): JsonValue | undefined =>
+  path.reduce<JsonValue | undefined>((c, k) => (Array.isArray(c) ? c[k as number] : isObjValue(c) ? c[k as string] : undefined), root);
 const customerOf = (file: string): string | undefined => /^dali\/customers\/([^/]+)\//.exec(file)?.[1];
 
 /** The `<qid>/<i>` mark of the station group around el inside the pointgrid layer qid, if any. */
@@ -59,7 +65,7 @@ function toUserVector(el: SVGGraphicsElement, dx: number, dy: number): [number, 
   return [inv.a * dx + inv.c * dy, inv.b * dx + inv.d * dy];
 }
 
-export function PressView({ file, hash, root, refresh, onSaved, notify }: PressViewProps) {
+export function PressView({ file, hash, root, resolved, refresh, onSaved, notify }: PressViewProps) {
   useHelpTopic("press-canvas");
   const tree = useMemo(() => pressTree(root ?? null), [root]);
   const index = useMemo(() => qidIndex(tree), [tree]);
@@ -368,6 +374,61 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     });
   }, [svgText, root, index, report, quietLayout, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => report?.("layout", []), [report]);
+
+  // Suggestions B: probe renders from the panel (a temporary variant through the preview, never saved).
+  const setTools = suggestions?.setTools;
+  const [probing, setProbing] = useState<string>();
+  const targets = useMemo(() => contourTargets(root ?? null, resolved), [root, resolved]);
+  const probe = useCallback(async (which: "coverage" | "extremes" | "size") => {
+    if (!report || !resolved) return;
+    const sel = selected.map((q) => targets.find((t) => t.qid === q || t.group === q)).find((t) => t !== undefined);
+    const t = sel ?? targets[0];
+    if (!t) return;
+    setProbing(which);
+    try {
+      const iso = (x: string) => x.replace(/T(\d{2}:\d{2})Z$/, "T$1:00Z");
+      const params: Record<string, string> = { product: file, format: "svg", qid: "1" };
+      if (time !== "") params.time = iso(time);
+      if (runtimeF.value !== "") params.runtime = iso(runtimeF.value);
+      if (dayshiftF.value !== "") params.dayshift = dayshiftF.value;
+      let subst: { [k: string]: JsonValue } | undefined;
+      let cov: ReturnType<typeof coverageBands>;
+      if (which === "coverage") {
+        cov = coverageBands(t);
+        if (!cov) { report(`probe:${which}`, [{ id: `coverage:${t.group}:limits`, kind: "coverage", group: t.group, path: t.path, basis: "computed", title: "The scale has too few limits to test" }]); return; }
+        subst = substitutionsFor(t, resolved, t.kind === "weathermap" ? { isobands: cov.bands, css: null, isolines: null, labels: null } : { isobands: cov.bands, css: null });
+      } else if (which === "extremes") {
+        subst = substitutionsFor(t, resolved, t.kind === "weathermap" ? { smoothing: (() => { const sm = t.resolved.smoothing; return isObjValue(sm) && isObjValue(sm.filter) ? { filter: sm.filter } : null; })() } : { smoother: null });
+      } else {
+        if (t.kind !== "weathermap") { report(`probe:${which}`, []); return; }
+        const block = (valueAtPath(resolved, t.path.slice(0, -2)) ?? {}) as { [k: string]: JsonValue };
+        const w = typeof block.width === "number" ? block.width : undefined, h = typeof block.height === "number" ? block.height : undefined;
+        if (w === undefined || h === undefined) return;
+        subst = { [`${t.qid}.width`]: w * 2, [`${t.qid}.height`]: h * 2 };
+      }
+      const r = await getText("/api/preview/map", { ...params, subst: JSON.stringify(subst) });
+      if (!r.ok) {
+        const b = r.body as { text?: string; error?: string } | undefined;
+        report(`probe:${which}`, [{ id: `${which}:${t.group}:failed`, kind: which, group: t.group, path: t.path, basis: "computed", title: "The probe could not be drawn", detail: b?.text ?? b?.error ?? `status ${r.status}` }]);
+        return;
+      }
+      if (which === "coverage") report(`probe:${which}`, coverageFindings(t, classAreas(r.value, t.mark), cov!));
+      else if (which === "extremes") report(`probe:${which}`, extremesFindings(t, classAreas(svgText ?? "", t.mark), classAreas(r.value, t.mark)));
+      else report(`probe:${which}`, sizeFindings(t, r.value, 2));
+    } finally { setProbing(undefined); }
+  }, [report, resolved, targets, selected, file, time, runtimeF.value, dayshiftF.value, svgText]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!setTools) return;
+    if (!resolved || targets.length === 0) { setTools("probes", []); return; }
+    const what = selected.map((q) => targets.find((t) => t.qid === q || t.group === q)).find((t) => t !== undefined)?.group ?? targets[0]!.group;
+    const smoothed = targets.some((t) => (t.kind === "weathermap" ? t.resolved.smoothing !== undefined && t.resolved.smoothing !== "none" : t.resolved.smoother !== undefined));
+    setTools("probes", [
+      { id: "coverage", label: "Check data coverage…", title: `Draws ${what} with 40 narrow test bands: where the data falls against the scale`, busy: probing === "coverage", run: () => probe("coverage") },
+      ...(smoothed ? [{ id: "extremes", label: "Check for lost extremes…", title: `Draws ${what} without its grid smoother and compares the bands`, busy: probing === "extremes", run: () => probe("extremes") }] : []),
+      ...(targets.some((t) => t.kind === "weathermap") ? [{ id: "size", label: "Check at double size…", title: `Draws the map of ${what} twice as large and checks the contours`, busy: probing === "size", run: () => probe("size") }] : []),
+    ]);
+  }, [setTools, targets, resolved, probing, probe, selected]);
+  useEffect(() => () => { setTools?.("probes", []); for (const w of ["coverage", "extremes", "size"]) report?.(`probe:${w}`, []); }, [setTools, report]);
 
   const addBlock = async (c: BlockChoice) => {
     setAddingBlock(false);
