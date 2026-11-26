@@ -649,9 +649,21 @@
         },
         "polar": {
           "default": "\"-\"",
-          "doc": "Text when the sun does not rise or set on that local date.",
+          "doc": "Text when the sun does not rise or set on that local date (the fallback of `polar_day` and `polar_night`).",
           "name": "polar",
           "type": "string"
+        },
+        "polar_day": {
+          "default": "none (then `polar`)",
+          "doc": "The text when the sun stays above (`polar_day`, midnight sun) or below (`polar_night`) the horizon: a string, or `{ \"fi\": \"...\", \"sv\": \"...\", \"default\": \"...\" }` per language (the layer language with the tag fallback of 9.4, the plugin default language, then `default`; no match gives `polar`). Which one applies is decided by the sun at the solar noon of the date by Fmi::Astronomy (the elevation against the sunrise horizon, -0.833 degrees), so it is right in both hemispheres: Longyearbyen is `polar_night` in November and `polar_day` in June, McMurdo (78 S) the other way round. A sun event that exists but falls on another local date (Oulu at midsummer: sunset 00.20 the next day) has no time on this date and gets the text of the sun at noon, here `polar_day`.",
+          "name": "polar_day",
+          "type": "string or object"
+        },
+        "polar_night": {
+          "default": "none (then `polar`)",
+          "doc": "The text when the sun stays above (`polar_day`, midnight sun) or below (`polar_night`) the horizon: a string, or `{ \"fi\": \"...\", \"sv\": \"...\", \"default\": \"...\" }` per language (the layer language with the tag fallback of 9.4, the plugin default language, then `default`; no match gives `polar`). Which one applies is decided by the sun at the solar noon of the date by Fmi::Astronomy (the elevation against the sunrise horizon, -0.833 degrees), so it is right in both hemispheres: Longyearbyen is `polar_night` in November and `polar_day` in June, McMurdo (78 S) the other way round. A sun event that exists but falls on another local date (Oulu at midsummer: sunset 00.20 the next day) has no time on this date and gets the text of the sun at noon, here `polar_day`.",
+          "name": "polar_night",
+          "type": "string or object"
         },
         "second": {
           "default": "none",
