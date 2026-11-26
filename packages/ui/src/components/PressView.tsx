@@ -6,7 +6,7 @@ import { addBlockEdits, addLayerEdits, duplicateEdits, makeShapeEdits, exposeEdi
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
-import { FontRow, TableForm } from "./PressTable";
+import { DataRow, FontRow, TableForm } from "./PressTable";
 import { ChartForm } from "./PressChart";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
@@ -535,7 +535,8 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       : type === "chart" ? <ChartForm obj={obj} path={n.path} root={root ?? undefined} onEdit={edit} /> : undefined;
     // A text block or a time text: its font above all its settings.
     if (!form && obj && (type === "textblock" || type === "timetext" || type === "extreme"))
-      return <><section className="press-block-form" aria-label="Text"><FontRow obj={obj} path={n.path} onEdit={edit} {...(type === "textblock" ? { defaultSize: "10px" } : {})} /></section>{all}</>;
+      return <><section className="press-block-form" aria-label="Text"><FontRow obj={obj} path={n.path} onEdit={edit} {...(type === "textblock" ? { defaultSize: "10px" } : {})} />
+        {type === "extreme" && <DataRow obj={obj} path={n.path} onEdit={edit} label="Extreme data" />}</section>{all}</>;
     if (!form) return all;
     return <>{form}{typeof blocks === "string" && <p className="note">{blocks}</p>}<details className="press-block-all"><summary>All settings</summary>{all}</details></>;
   };

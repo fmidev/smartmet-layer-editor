@@ -25,6 +25,19 @@ function subEdits(obj: Obj, path: JsonPath, sub: string, key: string, v: JsonVal
 const FONT_FAMILIES = ["Roboto", "Roboto Condensed", "DejaVu Sans", "DejaVu Sans Condensed", "Liberation Sans", "Liberation Serif"];
 
 /** The font of a layer that draws text: family, size, bold and italic (the layer `attributes`). */
+/** The data (producer) of a layer that reads data of its own, e.g. an extreme value; empty: the product's data. */
+export function DataRow({ obj, path, onEdit, label }: { obj: Obj; path: JsonPath; onEdit: Edit; label: string }) {
+  return (
+    <div className="press-block-row" role="group" aria-label="Data">
+      <label>Data <Field label={label} size={14} value={shown(obj.producer)} onApply={(t) => {
+        const v = t.trim();
+        onEdit(v ? [{ op: "set", path: [...path, "producer"], value: v }] : obj.producer !== undefined ? [{ op: "remove", path: [...path, "producer"] }] : [], v ? `Data ${v}` : "Data: the product's");
+      }} /></label>
+      {obj.producer === undefined && <span className="note">the product's data</span>}
+    </div>
+  );
+}
+
 export function FontRow({ obj, path, onEdit, defaultSize }: { obj: Obj; path: JsonPath; onEdit: Edit; defaultSize?: string }) {
   const a = isObj(obj.attributes) ? obj.attributes : {};
   const set = (k: (typeof FONT_KEYS)[number] | "fill", v: JsonValue | undefined, label: string) => {

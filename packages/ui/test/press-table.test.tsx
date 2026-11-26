@@ -8,7 +8,7 @@ const getTextMock = vi.fn();
 const apiMock = vi.fn();
 vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()),
   post: (...a: unknown[]) => postMock(...a), getText: (...a: unknown[]) => getTextMock(...a), api: (...a: unknown[]) => apiMock(...a) }));
-const { FontRow, TableForm } = await import("../src/components/PressTable");
+const { DataRow, FontRow, TableForm } = await import("../src/components/PressTable");
 const { PressView } = await import("../src/components/PressView");
 
 const BLOCKS: PressBlocksDto = {
@@ -144,6 +144,17 @@ describe("font control", () => {
     render(<FontRow obj={{ qid: "x", attributes: { "font-size": "10px" } }} path={P} onEdit={onEdit} />);
     fireEvent.change(screen.getByLabelText("Text colour"), { target: { value: "#e4002b" } });
     expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "attributes", "fill"], value: "#e4002b" }], "Text colour #e4002b");
+  });
+
+  it("the data of an extreme value: a producer of its own; empty removes it", () => {
+    const onEdit = vi.fn();
+    const { rerender } = render(<DataRow obj={{ qid: "x" }} path={P} onEdit={onEdit} label="Extreme data" />);
+    expect(screen.getByText("the product's data")).toBeTruthy();
+    type("Extreme data", "press_suomi_obs");
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "producer"], value: "press_suomi_obs" }], "Data press_suomi_obs");
+    rerender(<DataRow obj={{ qid: "x", producer: "press_suomi_obs" }} path={P} onEdit={onEdit} label="Extreme data" />);
+    type("Extreme data", "");
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "remove", path: [...P, "producer"] }], "Data: the product's");
   });
 
   it("a cell factor: number, symbol and text cells; never 0", () => {
