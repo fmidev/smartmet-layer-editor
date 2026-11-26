@@ -534,7 +534,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
         onCreate={(f, text, edits, label) => { void save({ ok: true, edits }, label, { file: f, text }); }} />
       : type === "chart" ? <ChartForm obj={obj} path={n.path} root={root ?? undefined} onEdit={edit} /> : undefined;
     // A text block or a time text: its font above all its settings.
-    if (!form && obj && (type === "textblock" || type === "timetext"))
+    if (!form && obj && (type === "textblock" || type === "timetext" || type === "extreme"))
       return <><section className="press-block-form" aria-label="Text"><FontRow obj={obj} path={n.path} onEdit={edit} {...(type === "textblock" ? { defaultSize: "10px" } : {})} /></section>{all}</>;
     if (!form) return all;
     return <>{form}{typeof blocks === "string" && <p className="note">{blocks}</p>}<details className="press-block-all"><summary>All settings</summary>{all}</details></>;

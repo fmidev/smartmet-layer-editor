@@ -139,6 +139,13 @@ describe("table form", () => {
 });
 
 describe("font control", () => {
+  it("the text colour is the fill of the layer attributes", () => {
+    const onEdit = vi.fn();
+    render(<FontRow obj={{ qid: "x", attributes: { "font-size": "10px" } }} path={P} onEdit={onEdit} />);
+    fireEvent.change(screen.getByLabelText("Text colour"), { target: { value: "#e4002b" } });
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "attributes", "fill"], value: "#e4002b" }], "Text colour #e4002b");
+  });
+
   it("a cell factor: number, symbol and text cells; never 0", () => {
     const onEdit = vi.fn();
     render(<TableForm obj={{ ...table, cells: [{ type: "number", parameter: "WindSpeedMS", dx: 18, dy: 10 }, { type: "name", dx: 2, dy: 10 }] }} path={P} blocks={BLOCKS} onEdit={onEdit} />);

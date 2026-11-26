@@ -129,7 +129,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: "press-table", title: "Press table", category: "Press", level: 3,
     intro: "A table of forecasts: a row per town and a column per day (or the other way round with Times as rows). Every cell definition is drawn in every table cell, at its own dx, dy from the cell's top-left corner.",
     rows: [
-      ["Font, Size, Bold, Italic", "The font of all texts of the table; rules of its stylesheet may override it for some classes"],
+      ["Font, Size, Bold, Italic, Colour", "The font and colour of all texts of the table; rules of its stylesheet may override them for some classes"],
       ["Days", "Day offsets from the product day, one column each: 0, 1, 2 (negative for the past)"],
       ["Hour, or An hour per column", "One hour for every column, or a list of hours as long as the days (e.g. days 0, 0, 1 with hours 12, 18, 6)"],
       ["Data", "The producer the table reads (e.g. press_suomi_obs for observations); empty: the product's"],

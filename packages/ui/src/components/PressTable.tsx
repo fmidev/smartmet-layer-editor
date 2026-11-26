@@ -27,7 +27,7 @@ const FONT_FAMILIES = ["Roboto", "Roboto Condensed", "DejaVu Sans", "DejaVu Sans
 /** The font of a layer that draws text: family, size, bold and italic (the layer `attributes`). */
 export function FontRow({ obj, path, onEdit, defaultSize }: { obj: Obj; path: JsonPath; onEdit: Edit; defaultSize?: string }) {
   const a = isObj(obj.attributes) ? obj.attributes : {};
-  const set = (k: (typeof FONT_KEYS)[number], v: JsonValue | undefined, label: string) => {
+  const set = (k: (typeof FONT_KEYS)[number] | "fill", v: JsonValue | undefined, label: string) => {
     const edits = subEdits(obj, path, "attributes", k, v, true);
     if (edits.length) onEdit(edits, label);
   };
@@ -49,6 +49,8 @@ export function FontRow({ obj, path, onEdit, defaultSize }: { obj: Obj; path: Js
         onChange={(e) => set("font-weight", e.target.checked ? "bold" : undefined, e.target.checked ? "Bold" : "Not bold")} /> Bold</label>
       <label><input type="checkbox" aria-label="Italic" checked={a["font-style"] === "italic"}
         onChange={(e) => set("font-style", e.target.checked ? "italic" : undefined, e.target.checked ? "Italic" : "Not italic")} /> Italic</label>
+      <label>Colour <input type="color" aria-label="Text colour" value={typeof a.fill === "string" && /^#[0-9a-f]{6}$/i.test(a.fill) ? a.fill : "#000000"}
+        onChange={(e) => set("fill", e.target.value === "#000000" ? undefined : e.target.value, `Text colour ${e.target.value}`)} /></label>
       {typeof obj.css === "string" && <span className="note" title={obj.css}>(rules of its stylesheet may set the font of some texts)</span>}
     </div>
   );

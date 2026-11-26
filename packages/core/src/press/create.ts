@@ -74,10 +74,10 @@ export function newPressProduct(o: NewPressProductOptions): Obj {
 export const newPressProductText = (o: NewPressProductOptions): string => `${JSON.stringify(newPressProduct(o), null, 1)}\n`;
 
 /** The kinds of layer "Add layer" offers, in menu order. */
-export const NEW_LAYER_KINDS = ["textblock", "timetext", "image", "table", "chart", "group"] as const;
+export const NEW_LAYER_KINDS = ["textblock", "timetext", "image", "table", "chart", "extreme", "group"] as const;
 export type NewLayerKind = (typeof NEW_LAYER_KINDS)[number];
 export const NEW_LAYER_LABELS: Record<NewLayerKind, string> = {
-  textblock: "Text block", timetext: "Time text", image: "Image (symbol)", table: "Table", chart: "Chart", group: "Group",
+  textblock: "Text block", timetext: "Time text", image: "Image (symbol)", table: "Table", chart: "Chart", extreme: "Extreme value", group: "Group",
 };
 
 // the starting values of press-layers.md 17.2
@@ -118,6 +118,10 @@ export function newLayer(kind: NewLayerKind, qid: string, x: number, y: number, 
         title: { text: "Temperature" },
         attributes: { "font-family": "sans-serif", "font-size": 9 },
       };
+    case "extreme":
+      // the warmest place of the product data at noon, as a value with a sign and a unit
+      return { qid, layer_type: "extreme", x, y: Math.round((y + FONT_SIZE) * 10) / 10, parameter: "Temperature", function: "max",
+        format: { precision: 1, plus: "always", suffix: "°C" }, attributes: { ...FONT } };
     case "group":
       return { qid, layer_type: "group", x, y, layers: [] };
   }
