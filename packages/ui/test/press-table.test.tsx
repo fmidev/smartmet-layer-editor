@@ -137,6 +137,16 @@ describe("table form", () => {
 });
 
 describe("font control", () => {
+  it("a cell factor: number, symbol and text cells; never 0", () => {
+    const onEdit = vi.fn();
+    render(<TableForm obj={{ ...table, cells: [{ type: "number", parameter: "WindSpeedMS", dx: 18, dy: 10 }, { type: "name", dx: 2, dy: 10 }] }} path={P} blocks={BLOCKS} onEdit={onEdit} />);
+    expect(screen.queryByLabelText("Factor of cell 2")).toBeNull();
+    type("Factor of cell 1", "1.944");
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "cells", 0, "factor"], value: 1.944 }], "Cell 1: factor 1.944");
+    type("Factor of cell 1", "0");
+    expect(screen.getByRole("alert").textContent).toMatch(/other than 0/);
+  });
+
   it("family, size, bold and italic are the layer attributes", () => {
     const onEdit = vi.fn();
     const tb = { qid: "tx", layer_type: "textblock", attributes: { "font-family": "Roboto", "font-size": "10px" } };

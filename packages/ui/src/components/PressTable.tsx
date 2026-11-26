@@ -250,6 +250,12 @@ function CellList({ cells, path, geometry, sets, onEdit }: { cells: JsonValue[] 
               if (!Number.isInteger(p) || p < 0 || p > 6) return "0-6";
               onEdit(fmt ? [{ op: "set", path: [...cp, i, "format", "precision"], value: p }] : [{ op: "set", path: [...cp, i, "format"], value: { precision: p } }], `Cell ${n}: ${p} decimals`);
             }} /></label>}
+            {(t === "number" || t === "symbol" || t === "text" || t === "multisymbol") && <label title="Multiplies the value before the format and the symbol choice, e.g. 1.944 for m/s to knots">× <Field label={`Factor of cell ${n}`} numeric size={4} value={shown(o.factor)} onApply={(x) => {
+              if (x.trim() === "") { at(i, "factor", undefined, o.factor !== undefined, `Cell ${n}: no factor`); return; }
+              const f = Number(x);
+              if (!Number.isFinite(f) || f === 0) return "A number other than 0";
+              at(i, "factor", f === 1 ? undefined : f, o.factor !== undefined || f !== 1, `Cell ${n}: factor ${f}`);
+            }} /></label>}
             {(t === "symbol" || t === "multisymbol") && num(i, "scale", "Size", o, true)}
             {t === "symbol" && Array.isArray(o.symbols) && <span className="note">{o.symbols.length} symbols</span>}
             {num(i, "dx", "dx", o)}{num(i, "dy", "dy", o)}

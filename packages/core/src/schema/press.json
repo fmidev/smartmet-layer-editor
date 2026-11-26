@@ -1929,6 +1929,12 @@
           "name": "dy",
           "type": "number"
         },
+        "factor": {
+          "default": "1",
+          "doc": "Allowed in `number`, `symbol`, `text` and `multisymbol` cells (not in `name`, `time`, `constant`). Replaces qdpress `ValueFactor`: the value is multiplied by it right after it is read (and aggregated), before the number format, `classes[]`, the symbol selection and the text rules. A missing value stays missing. Must be a finite non-zero number, else throws. See below.",
+          "name": "factor",
+          "type": "number"
+        },
         "format": {
           "doc": "Number format of a number cell, see 9.3 (default: the page defaults, precision 0). Not accepted by a symbol cell. In a time cell: Time format tokens (9.4); an invalid format (unknown token, bad flag, bad `%{...}`) throws at init.",
           "name": "format",
