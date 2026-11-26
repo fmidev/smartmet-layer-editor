@@ -77,7 +77,7 @@ export function SuggestionsProvider({ file, hash, root, children }: { file: stri
 
   const report = useCallback((source: string, list: EditorSuggestion[]) => setSources((s) => {
     const prev = s[source];
-    if (prev && prev.length === list.length && prev.every((x, i) => x.id === list[i]!.id && x.title === list[i]!.title)) return s;
+    if (prev && JSON.stringify(prev) === JSON.stringify(list)) return s;
     return { ...s, [source]: list };
   }), []);
   const setTools = useCallback((source: string, tools: SuggestionTool[]) => setToolSources((s) => ({ ...s, [source]: tools })), []);

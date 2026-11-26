@@ -12,6 +12,9 @@ import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
 import { hitOfMarks, nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
+import { analyseLayout, pageFamilies } from "../press/layout";
+import { loadServerFonts } from "../press/serverFonts";
+import { useEditorSuggestions, useQuiet } from "./EditorSuggestions";
 import { ExposeContext, panelSettings, pressBlockSettings, PressProperties } from "./PressProperties";
 import { PressTemplate } from "./PressTemplate";
 import { PressPalette } from "./PressPalette";
@@ -346,6 +349,26 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   // Blocks (press blocks design 2026-11-26): what the customer's blocks can name, for the dialog and the forms.
   const [addingBlock, setAddingBlock] = useState(false);
   const blocks = usePressBlocks(customerOf(file), refresh);
+
+  // Suggestions A: the page as drawn, quietly after each render, with the server's fonts when they can be loaded.
+  const suggestions = useEditorSuggestions();
+  const report = suggestions?.report;
+  const quietLayout = useQuiet(800);
+  useEffect(() => {
+    if (!report) return;
+    if (svgText === undefined) { report("layout", []); return; }
+    quietLayout(() => {
+      const s = svgRoot();
+      if (!s) return;
+      void loadServerFonts(pageFamilies(s)).then((missing) => {
+        const now = svgRoot();
+        const areas = typeof blocks === "object" ? blocks.areas : undefined;
+        if (now) report("layout", analyseLayout({ svg: now, root: root ?? null, index, approximateText: missing.length > 0, ...(areas ? { areas } : {}) }));
+      });
+    });
+  }, [svgText, root, index, report, quietLayout, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => report?.("layout", []), [report]);
+
   const addBlock = async (c: BlockChoice) => {
     setAddingBlock(false);
     const { where, at } = placeNew();

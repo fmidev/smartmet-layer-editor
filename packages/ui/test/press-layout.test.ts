@@ -1,0 +1,86 @@
+import { pressTree, type JsonValue } from "@smartmet-layer-editor/core";
+import { describe, expect, it, vi } from "vitest";
+import { analyseLayout, pageFamilies } from "../src/press/layout";
+import { qidIndex } from "../src/press/select";
+
+const NS = "http://www.w3.org/2000/svg";
+type Rect = [number, number, number, number];
+
+/** A page from markup; boxes by element id: [x, y, w, h] in page units (the screen is the page here). */
+function page(markup: string, rects: Record<string, Rect>, bboxes: Record<string, Rect> = {}): SVGSVGElement {
+  const host = document.createElement("div");
+  host.innerHTML = `<svg xmlns="${NS}" viewBox="0 0 400 400" width="400" height="400">${markup}</svg>`;
+  document.body.replaceChildren(host);
+  const svg = host.querySelector("svg") as SVGSVGElement;
+  const box = ([x, y, w, h]: Rect) => ({ left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, x, y, toJSON: () => ({}) }) as DOMRect;
+  svg.getBoundingClientRect = () => box([0, 0, 400, 400]);
+  Object.defineProperty(svg, "viewBox", { value: { baseVal: { x: 0, y: 0, width: 400, height: 400 } } });
+  for (const el of svg.querySelectorAll("*")) {
+    const r = rects[el.id];
+    el.getBoundingClientRect = () => box(r ?? [0, 0, 0, 0]);
+    const b = bboxes[el.id];
+    (el as unknown as { getBBox: () => DOMRect }).getBBox = () => box(b ?? r ?? [0, 0, 0, 0]);
+  }
+  return svg;
+}
+const run = (svg: SVGSVGElement, root: JsonValue, approximateText = false, areas?: { name: string; gridProducer?: string }[]) =>
+  analyseLayout({ svg, root, index: qidIndex(pressTree(root)), approximateText, ...(areas ? { areas } : {}) });
+
+describe("layout analysis", () => {
+  it("overlapping items of different towns, named; the items of one town may overlap", () => {
+    const root: JsonValue = { views: [{ layers: [{ qid: "map", layer_type: "weathermap", towns: [{ name: "Helsinki", longitude: 25, latitude: 60 }, { name: "Espoo", longitude: 24.7, latitude: 60.2 }, { name: "Oulu", longitude: 25, latitude: 65 }] }] }] };
+    const svg = page(`<g data-qid="map"><g data-qid="map.towns">
+      <g data-qid="map.towns/0"><use id="u0"/><text id="t0">-1</text></g>
+      <g data-qid="map.towns/1"><use id="u1"/><text id="t1">-2</text></g>
+      <g data-qid="map.towns/2"><use id="u2"/></g></g></g>`,
+    { u0: [100, 100, 20, 20], t0: [100, 112, 12, 10], u1: [105, 104, 20, 20], t1: [105, 118, 12, 10], u2: [300, 300, 20, 20] });
+    const s = run(svg, root, true);
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ kind: "overlap", group: "map", basis: "computed", approximate: true, path: ["views", 0, "layers", 0] });
+    expect(s[0]!.detail).toMatch(/Helsinki and Espoo/);
+    expect(s[0]!.edits).toBeUndefined();
+  });
+
+  it("a table: texts outside their columns and names wider than the name column", () => {
+    const root: JsonValue = { views: [{ layers: [{ qid: "t", layer_type: "table", x: 20, y: 0, times: { days: [0, 1] }, locations: [{ name: "Helsinki" }],
+      geometry: { column_width: 14, header_column_width: 30 }, cells: [{ type: "number", dx: 18 }] }] }] };
+    const svg = page(`<g data-qid="t"><text id="n">Helsinki</text><text id="a">-1</text><text id="b">-2</text></g>`, {},
+      { n: [20, 10, 44, 10], a: [68, 10, 12, 10], b: [82, 10, 12, 10] });
+    const s = run(svg, root);
+    expect(s.map((x) => [x.title, x.edits])).toEqual([
+      ["Texts reach outside their columns", [{ op: "set", path: ["views", 0, "layers", 0, "geometry", "column_width"], value: 31 }]],
+      ["Names are wider than the name column", [{ op: "set", path: ["views", 0, "layers", 0, "geometry", "header_column_width"], value: 46 }]],
+    ]);
+  });
+
+  it("a text block: lines wider than the box get a smaller font; long words hyphenation", () => {
+    const root: JsonValue = { language: "fi", views: [{ layers: [{ qid: "tx", layer_type: "textblock", x: 10, y: 10, width: 100, attributes: { "font-size": "12px" } }] }] };
+    const svg = page(`<g data-qid="tx"><text id="l1">Sääennuste</text><text id="l2">lyhyt rivi</text></g>`, {}, { l1: [10, 10, 125, 12], l2: [10, 24, 60, 12] });
+    const s = run(svg, root);
+    expect(s[0]).toMatchObject({ title: "Lines are wider than the text box", edits: [{ op: "set", path: ["views", 0, "layers", 0, "attributes", "font-size"], value: "9.5px" }] });
+    expect(s[1]).toMatchObject({ title: "Hyphenate long words", basis: "convention", edits: [{ op: "set", path: ["views", 0, "layers", 0, "hyphenate"], value: "qdpress" }] });
+    // inside the box: nothing
+    expect(run(page(`<g data-qid="tx"><text id="l1">Sää</text></g>`, {}, { l1: [10, 10, 50, 12] }), root)).toEqual([]);
+  });
+
+  it("jagged contours and speckles of a weathermap contour; the pal grid keeps its speckles", () => {
+    const zig = "M0 0 " + Array.from({ length: 60 }, (_, i) => `L${i * 2} ${i % 2 ? 3 : 0}`).join(" ");
+    const specks = Array.from({ length: 40 }, (_, i) => `M${i * 10} 200 h2 v2 h-2 z`).join(" ");
+    const root = (area: string): JsonValue => ({ views: [{ layers: [{ qid: "map", layer_type: "weathermap", area, contours: [{ parameter: "Temperature" }] }] }] });
+    const svg = page(`<defs><path id="p" d="${zig} ${specks}"/></defs><g data-qid="map"><g data-qid="map.contour1"><g data-qid="map.contour1.isobands"><use href="#p"/></g></g></g>`, {});
+    const europe = run(svg, root("europe"), false, [{ name: "europe", gridProducer: "ecmwf_eurooppa_pinta_xh" }]);
+    expect(europe.map((x) => x.kind)).toEqual(["jagged", "speckles"]);
+    expect(europe[0]).toMatchObject({ group: "map.contour1", path: ["views", 0, "layers", 0, "contours", 0],
+      edits: [{ op: "set", path: ["views", 0, "layers", 0, "contours", 0, "smoothing"], value: { filter: { bezier: { accuracy: 2, maxdepth: 8 } } } }] });
+    expect(europe[1]!.title).toBe("40 specks smaller than 20 px²");
+    const pal = run(svg, root("finland"), false, [{ name: "finland", gridProducer: "pal_skandinavia" }]);
+    expect(pal.map((x) => x.kind)).toEqual(["jagged"]);
+  });
+
+  it("the page's font families, generic ones left out", () => {
+    const svg = page(`<text id="a" style="font-family: Roboto, sans-serif">x</text><text id="b" style="font-family: serif">y</text>`, {});
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el) => ({ fontFamily: (el as HTMLElement).style.fontFamily }) as CSSStyleDeclaration);
+    expect(pageFamilies(svg)).toEqual(["Roboto"]);
+    vi.restoreAllMocks();
+  });
+});

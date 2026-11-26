@@ -520,3 +520,13 @@ export interface PressSymbolsDto {
   /** "<set>/<name>" of the symbols an image layer can show (a viewBox on the root element), sorted */
   framed: string[];
 }
+
+/**
+ * GET /api/fonts?families=["Roboto",...]: the font files fontconfig picks on the editor's machine for each family in
+ * the four weight/style combinations (the SmartMet Server's text measuring uses fontconfig too). `substitute`: the
+ * family fontconfig fell back to. GET /api/fonts/file?id= serves a face's file.
+ */
+export interface FontFacesDto {
+  faces: { family: string; weight: "normal" | "bold"; style: "normal" | "italic"; id: string; file: string; substitute?: string }[];
+  unresolved: string[];
+}

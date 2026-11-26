@@ -160,3 +160,4 @@ export { CHART_AGGREGATES, CHART_PERIODS, CHART_SERIES_PRESETS, CHART_SERIES_TYP
 export { FONT_KEYS, fontSizeText, hoursFor, intListText, isBold, newCell, parseFontSize, parseIntList, symbolsOfMapping, TABLE_CELL_TYPES, type SymbolMapping, type TableCellType } from "./press/table.js";
 export { classConventions, gridCellOf, KNOWN_GRID_CELLS_M, metresPerPixel, parameterClass, printedStylePresets, pseudoGaussianVariance, rule98, ruleSuggestions, SUGGESTION_THRESHOLDS, type EditorSuggestion, type ParameterClass, type PrintedStylePreset, type RuleContext, type SuggestionBasis } from "./suggest/rules.js";
 export { ciede2000, labOf, scaleReadability, simulateDeficiency, type Deficiency, type Lab, type ReadabilityFinding } from "./colour/readability.js";
+export { jaggedness, LAYOUT_THRESHOLDS, pathRings, ringArea, speckles, type Jaggedness, type Ring } from "./suggest/geometry.js";

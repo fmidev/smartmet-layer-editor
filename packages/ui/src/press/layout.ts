@@ -1,0 +1,295 @@
+// Editor suggestions, part A: analyses of the rendered page in the browser (the press canvas, with `data-qid`
+// marks). Overlapping symbols and numbers (screen boxes in a grid index), text wider than its table column or
+// outside its text block or shape, jagged contours and speckles (the path data, thresholds calibrated on the
+// converted partials). Nothing is requested from the server.
+
+import {
+  jaggedness, LAYOUT_THRESHOLDS, parameterClass, pathRings, printedStylePresets, shapeOf, speckles, SUGGESTION_THRESHOLDS,
+  type EditorSuggestion, type JsonEdit, type JsonValue, type PressNode,
+} from "@smartmet-layer-editor/core";
+import { nodeOfMark } from "./select";
+
+type Obj = { [k: string]: JsonValue };
+const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const valueAt = (root: JsonValue, path: (string | number)[]): JsonValue | undefined =>
+  path.reduce<JsonValue | undefined>((c, k) => (Array.isArray(c) ? c[k as number] : isObj(c) ? c[k as string] : undefined), root);
+const num = (v: JsonValue | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+
+export interface LayoutInput {
+  svg: SVGSVGElement;
+  root: JsonValue;
+  index: Map<string, PressNode>;
+  /** the browser draws text with other fonts than the server: text results are approximate */
+  approximateText: boolean;
+  /** the customer's area presets: the grid producer of a weathermap's area */
+  areas?: { name: string; gridProducer?: string }[];
+}
+
+interface Box { x: number; y: number; w: number; h: number }
+const DEFINITIONS = "defs, clipPath, mask, symbol, marker, pattern";
+
+/** The page box of an element: its screen box in the units of the page (the viewBox). */
+function pageBox(svg: SVGSVGElement, el: Element): Box | undefined {
+  const s = svg.getBoundingClientRect();
+  const vb = svg.viewBox?.baseVal;
+  const k = vb && vb.width > 0 && s.width > 0 ? vb.width / s.width : 1;
+  const r = el.getBoundingClientRect();
+  if (!(r.width > 0 && r.height > 0)) return undefined;
+  return { x: (r.left - s.left) * k, y: (r.top - s.top) * k, w: r.width * k, h: r.height * k };
+}
+
+const markOf = (el: Element): Element | null => el.closest("[data-qid]");
+
+/** A readable name of a mark: a station's town name, else the text, else the mark. */
+function nameOf(root: JsonValue, node: PressNode | undefined, mark: string, el: Element): string {
+  const m = /\/(\d+)$/.exec(mark);
+  const v = node ? valueAt(root, node.path) : undefined;
+  if (m && isObj(v)) {
+    const list = Array.isArray(v.towns) ? v.towns : Array.isArray(v.locations) ? v.locations : undefined;
+    const t = list?.[Number(m[1])];
+    if (isObj(t)) { const n = typeof t.display === "string" ? t.display : t.name; if (typeof n === "string") return n; }
+  }
+  if (el.tagName.toLowerCase() === "text" && el.textContent?.trim()) return `"${el.textContent.trim()}"`;
+  return mark;
+}
+
+function overlaps(inp: LayoutInput, out: EditorSuggestion[]): void {
+  const { svg, root, index } = inp;
+  const vb = svg.viewBox?.baseVal;
+  const pageArea = vb && vb.width > 0 ? vb.width * vb.height : Infinity;
+  type Item = { el: Element; mark: string; markEl: Element; box: Box; node?: PressNode; text: boolean };
+  const items: Item[] = [];
+  for (const el of svg.querySelectorAll("use, image, text")) {
+    if (el.closest(DEFINITIONS)) continue;
+    const markEl = markOf(el);
+    const mark = markEl?.getAttribute("data-qid");
+    if (!markEl || !mark) continue;
+    const node = nodeOfMark(index, mark);
+    if (node && ["textblock", "table", "chart", "image"].includes(node.kind)) continue;
+    const box = pageBox(svg, el);
+    if (!box || box.w * box.h < 0.5 || box.w * box.h > pageArea * 0.02) continue;
+    items.push({ el, mark, markEl, box, ...(node ? { node } : {}), text: el.tagName.toLowerCase() === "text" });
+  }
+  const CELL = 32;
+  const grid = new Map<string, number[]>();
+  items.forEach((it, i) => {
+    for (let gx = Math.floor(it.box.x / CELL); gx <= Math.floor((it.box.x + it.box.w) / CELL); gx++)
+      for (let gy = Math.floor(it.box.y / CELL); gy <= Math.floor((it.box.y + it.box.h) / CELL); gy++) {
+        const k = `${gx},${gy}`;
+        grid.set(k, [...(grid.get(k) ?? []), i]);
+      }
+  });
+  const seen = new Set<string>();
+  const groups = new Map<string, { node?: PressNode; pairs: string[]; text: boolean }>();
+  for (const list of grid.values())
+    for (let a = 0; a < list.length; a++)
+      for (let b = a + 1; b < list.length; b++) {
+        const i = list[a]!, j = list[b]!;
+        const key = i < j ? `${i},${j}` : `${j},${i}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const p = items[i]!, q = items[j]!;
+        if (p.mark === q.mark || p.markEl.contains(q.markEl) || q.markEl.contains(p.markEl)) continue;
+        const ix = Math.min(p.box.x + p.box.w, q.box.x + q.box.w) - Math.max(p.box.x, q.box.x);
+        const iy = Math.min(p.box.y + p.box.h, q.box.y + q.box.h) - Math.max(p.box.y, q.box.y);
+        if (ix <= 0 || iy <= 0) continue;
+        if (ix * iy < LAYOUT_THRESHOLDS.overlapShare * Math.min(p.box.w * p.box.h, q.box.w * q.box.h)) continue;
+        const group = p.node?.qid ?? p.mark.replace(/\/\d+$/, "");
+        const g = groups.get(group) ?? { ...(p.node ? { node: p.node } : {}), pairs: [], text: false };
+        const pair = `${nameOf(root, p.node, p.mark, p.el)} and ${nameOf(root, q.node, q.mark, q.el)}`;
+        if (!g.pairs.includes(pair)) g.pairs.push(pair);
+        g.text ||= p.text || q.text;
+        groups.set(group, g);
+      }
+  for (const [group, g] of groups) {
+    const n = g.pairs.length;
+    out.push({ id: `overlap:${group}`, kind: "overlap", group, ...(g.node?.qid ? { qid: g.node.qid } : {}), ...(g.node ? { path: g.node.path } : {}),
+      title: `${n} overlap${n > 1 ? "s" : ""} of symbols or numbers`, basis: "computed", ...(g.text && inp.approximateText ? { approximate: true } : {}),
+      detail: `${g.pairs.slice(0, 3).join("; ")}${n > 3 ? "; …" : ""}. Leave out a town, use a smaller symbol scale, or move one with dx/dy.` });
+  }
+}
+
+const pointIn = (x: number, y: number, poly: [number, number][]) => {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i]!, [xj, yj] = poly[j]!;
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+};
+const fontSizeOf = (o: Obj): number => {
+  const a = isObj(o.attributes) ? o.attributes["font-size"] : undefined;
+  const v = typeof a === "number" ? a : typeof a === "string" ? parseFloat(a) : NaN;
+  return Number.isFinite(v) && v > 0 ? (typeof a === "string" && /pt\s*$/.test(a) ? v * 4 / 3 : v) : 10;
+};
+const sizeEdits = (o: Obj, path: (string | number)[], px: number): JsonEdit[] =>
+  isObj(o.attributes) ? [{ op: "set", path: [...path, "attributes", "font-size"], value: `${px}px` }] : [{ op: "set", path: [...path, "attributes"], value: { "font-size": `${px}px` } }];
+
+function overflow(inp: LayoutInput, out: EditorSuggestion[]): void {
+  const { svg, root, index } = inp;
+  const approx = inp.approximateText ? { approximate: true } : {};
+  for (const node of index.values()) {
+    if (node.kind !== "textblock" && node.kind !== "table") continue;
+    const o = valueAt(root, node.path);
+    const g = node.qid ? [...svg.querySelectorAll("[data-qid]")].find((e) => e.getAttribute("data-qid") === node.qid) ?? null : null;
+    if (!isObj(o) || !g || g.hasAttribute("transform")) continue;
+    const texts = [...g.querySelectorAll("text")].filter((t) => !t.closest(DEFINITIONS));
+    const bbox = (t: SVGTextElement) => { try { const b = t.getBBox(); return b.width > 0 ? b : undefined; } catch { return undefined; } };
+    const group = node.qid!;
+    if (node.kind === "textblock") {
+      const shape = shapeOf(o);
+      const x0 = num(o.x), w = num(o.width);
+      let worst = 0, longWord = false;
+      for (const t of texts) {
+        const b = bbox(t);
+        if (!b) continue;
+        let over = 0;
+        if (shape) {
+          const mid = b.y + b.height / 2;
+          if (!pointIn(b.x + 0.5, mid, shape) || !pointIn(b.x + b.width - 0.5, mid, shape)) over = 1;
+        } else if (x0 !== undefined && w !== undefined) over = b.x + b.width - (x0 + w);
+        if (over > 0.5 || (shape && over > 0)) {
+          worst = Math.max(worst, shape ? 1 : over / (b.width || 1));
+          if (!/\s/.test(t.textContent?.trim() ?? "")) longWord = true;
+        }
+      }
+      if (worst > 0) {
+        const size = fontSizeOf(o);
+        const next = Math.max(4, Math.floor(size * (shape ? 0.9 : 1 - worst) * 2) / 2);
+        out.push({ id: `overflow:${group}:size`, kind: "overflow", group, qid: group, path: node.path, basis: "computed", ...approx,
+          title: shape ? "Lines run outside the shape" : "Lines are wider than the text box",
+          detail: `A smaller font (${next}px instead of ${size}px) keeps them inside${shape ? " the shape" : ""}.`,
+          edits: sizeEdits(o, node.path, next), editLabel: `${group}: font size ${next}px` });
+        const lang = typeof o.language === "string" ? o.language : isObj(root) && typeof root.language === "string" ? root.language : "";
+        if (longWord && /^(fi|sv)/.test(lang) && o.hyphenate === undefined)
+          out.push({ id: `overflow:${group}:hyphenate`, kind: "overflow", group, qid: group, path: node.path, basis: "convention", ...approx,
+            title: "Hyphenate long words", detail: "A word longer than the line: qdpress hyphenation splits Finnish and Swedish words as the printed pages did.",
+            edits: [{ op: "set", path: [...node.path, "hyphenate"], value: "qdpress" }], editLabel: `${group}: hyphenate` });
+      }
+      continue;
+    }
+    // a table: the column of each text by its anchor, the name column left of the columns
+    const geo = isObj(o.geometry) ? o.geometry : {};
+    const cw = num(geo.column_width), hcw = num(geo.header_column_width) ?? 0, x0 = num(o.x) ?? 0;
+    if (cw === undefined || !(cw > 0)) continue;
+    const start = x0 + hcw;
+    const times = isObj(o.times) && Array.isArray(o.times.days) ? o.times.days.length : 0;
+    const towns = Array.isArray(o.locations) ? o.locations.length : 0;
+    const columns = geo.transpose === true ? towns : times;
+    let over = false, widest = 0, needName = 0, anchoredStart = false;
+    for (const t of texts) {
+      const b = bbox(t);
+      if (!b) continue;
+      const cx = b.x + b.width / 2;
+      if (cx < start) { if (hcw > 0 && b.x + b.width > start + 0.5) needName = Math.max(needName, b.x + b.width - x0); continue; }
+      widest = Math.max(widest, b.width);
+      const anchor = t.getAttribute("text-anchor") ?? getComputedStyle(t).textAnchor;
+      if (!anchor || anchor === "start") anchoredStart = true;
+      const col = Math.floor((cx - start) / cw);
+      const lo = start + col * cw, hi = lo + cw;
+      if (b.x < lo - 0.5 || b.x + b.width > hi + 0.5 || col >= columns && columns > 0) over = true;
+    }
+    if (over) {
+      // wide enough for the widest text, and for the texts to stay within the table's columns where the cells put them
+      const maxDx = Math.max(0, ...(Array.isArray(o.cells) ? o.cells : []).map((c) => (isObj(c) ? num(c.dx) ?? 0 : 0)));
+      const v = Math.ceil(Math.max(widest + 2, maxDx + (anchoredStart ? widest : widest / 2) + 1, cw + 1));
+      out.push({ id: `overflow:${group}:column`, kind: "overflow", group, qid: group, path: node.path, basis: "computed", ...approx,
+        title: "Texts reach outside their columns",
+        detail: `The widest is about ${Math.ceil(widest)} points${maxDx > 0 ? ` and the cells are placed up to ${maxDx} points into the column` : ""}; the columns are ${cw}: columns of ${v} hold them (or move the cells with dx).`,
+        edits: [{ op: "set", path: [...node.path, "geometry", "column_width"], value: v }], editLabel: `${group}: column width ${v}` });
+    }
+    if (needName > 0) {
+      const v = Math.ceil(needName + 2);
+      out.push({ id: `overflow:${group}:names`, kind: "overflow", group, qid: group, path: node.path, basis: "computed", ...approx,
+        title: "Names are wider than the name column", detail: `The longest needs about ${Math.ceil(needName)} points; the name column is ${hcw}.`,
+        edits: [{ op: "set", path: [...node.path, "geometry", "header_column_width"], value: v }], editLabel: `${group}: name column ${v}` });
+    }
+  }
+}
+
+/** The contour layer of a mark: an isoband/isoline layer, or a weathermap contour part (`<map>.<contour>.isobands`). */
+function contourOf(root: JsonValue, index: Map<string, PressNode>, mark: string): { node: PressNode; layer: Obj; path: (string | number)[]; weathermap: boolean } | undefined {
+  const node = nodeOfMark(index, mark);
+  if (!node) return undefined;
+  const v = valueAt(root, node.path);
+  if (!isObj(v)) return undefined;
+  if (node.kind === "isoband" || node.kind === "isoline") return { node, layer: v, path: node.path, weathermap: false };
+  const m = /^[^.]+\.([^.]+)\.(isobands|isolines)$/.exec(mark);
+  if (node.kind === "weathermap" && m && Array.isArray(v.contours)) {
+    const i = v.contours.findIndex((c, k) => isObj(c) && (c.qid ?? `contour${k + 1}`) === m[1]);
+    const c = v.contours[i];
+    if (isObj(c)) return { node, layer: c, path: [...node.path, "contours", i], weathermap: true };
+  }
+  return undefined;
+}
+
+function contours(inp: LayoutInput, out: EditorSuggestion[]): void {
+  const { svg, root, index } = inp;
+  const marks = [...svg.querySelectorAll("[data-qid]")].filter((el) => /(\.isobands|\.isolines)$/.test(el.getAttribute("data-qid")!) || ["isoband", "isoline"].includes(nodeOfMark(index, el.getAttribute("data-qid")!)?.kind ?? ""));
+  const done = new Set<string>();
+  for (const m of marks) {
+    const mark = m.getAttribute("data-qid")!;
+    if (done.has(mark)) continue;
+    done.add(mark);
+    const c = contourOf(root, index, mark);
+    if (!c) continue;
+    // paths drawn here, also as <use> of paths in defs (weathermap contours draw their isobands that way)
+    const paths: Element[] = [...m.querySelectorAll("path")];
+    for (const u of m.querySelectorAll("use")) {
+      const href = u.getAttribute("href") ?? u.getAttribute("xlink:href");
+      const p = href?.startsWith("#") ? svg.ownerDocument.getElementById(href.slice(1)) : null;
+      if (p && p.tagName.toLowerCase() === "path") paths.push(p);
+    }
+    if (paths.length === 0) continue;
+    const ctm = (m as SVGGraphicsElement).getCTM?.();
+    const scale = ctm ? Math.sqrt(Math.abs(ctm.a * ctm.d - ctm.b * ctm.c)) || 1 : 1;
+    const rings = paths.flatMap((p) => pathRings(p.getAttribute("d") ?? ""));
+    const j = jaggedness(rings, scale);
+    const sp = speckles(rings, scale, SUGGESTION_THRESHOLDS.speckleArea);
+    const group = mark.replace(/\.(isobands|isolines)$/, "");
+    const param = typeof c.layer.parameter === "string" ? c.layer.parameter : undefined;
+    const pc = parameterClass(param);
+    const smoothed = c.weathermap ? c.layer.smoothing !== undefined && c.layer.smoothing !== "none" : c.layer.smoother !== undefined || c.layer.filter !== undefined;
+    const base = { group, ...(c.node.qid ? { qid: c.node.qid } : {}), path: c.path };
+    if (j.rings > 0 && j.ratio >= LAYOUT_THRESHOLDS.jaggedRatio) {
+      const filter = { bezier: { accuracy: 2, maxdepth: 8 } };
+      const edits: JsonEdit[] = c.weathermap
+        ? [{ op: "set", path: [...c.path, "smoothing"], value: isObj(c.layer.smoothing) ? { ...c.layer.smoothing, filter } : c.layer.smoothing === "shape2ps" ? "shape2ps" : { filter } }]
+        : c.layer.filter === undefined ? [{ op: "set", path: [...c.path, "filter"], value: filter }] : [];
+      out.push({ ...base, id: `jagged:${mark}`, kind: "jagged", basis: "computed", title: "Jagged contours",
+        detail: `The contours are drawn with straight segments (${j.density.toFixed(0)} vertices per 100 px, ${((j.ratio - 1) * 100).toFixed(0)} % longer than when averaged; above ${((LAYOUT_THRESHOLDS.jaggedRatio - 1) * 100).toFixed(0)} % calibrated as unsmoothed). The Bezier filter of the printed style draws them as curves.`,
+        ...(edits.length ? { edits, editLabel: `${group}: Bezier contours` } : {}) });
+    }
+    // speckles: only where the printed style smooths the grid (the pal-grid and precipitation maps keep theirs)
+    const block = c.weathermap ? valueAt(root, c.node.path) : undefined;
+    const areaName = isObj(block) && typeof block.area === "string" ? block.area : undefined;
+    const producer = typeof c.layer.producer === "string" ? c.layer.producer
+      : isObj(block) && typeof block.producer === "string" ? block.producer : inp.areas?.find((a) => a.name === areaName)?.gridProducer;
+    const printed = pc ? printedStylePresets(param, producer) : undefined;
+    const gridSmoothed = !pc || (printed?.presets.some((p) => p.setting === "smoother" && p.value !== null) ?? false) || printed?.missing !== undefined && pc !== "precipitation_sum";
+    if (sp.count >= LAYOUT_THRESHOLDS.speckleCount && gridSmoothed && !(c.weathermap ? smoothed : c.layer.smoother !== undefined))
+      out.push({ ...base, id: `speckles:${mark}`, kind: "speckles", basis: pc ? "computed" : "heuristic",
+        title: `${sp.count} specks smaller than ${SUGGESTION_THRESHOLDS.speckleArea} px²`,
+        detail: c.weathermap ? "A grid smoother removes them: smoothing \"shape2ps\" (with the area's grid cell) or a median smoother." : "A grid smoother removes them: the printed-style box of the Smoothing panel, or a median smoother.",
+        ...(c.weathermap ? {} : { edits: [{ op: "set", path: [...c.path, "smoother"], value: { method: "median", radius: 1, passes: 1 } }], editLabel: `${group}: median smoother` }) });
+  }
+}
+
+/** The A suggestions of the page as drawn now. */
+export function analyseLayout(inp: LayoutInput): EditorSuggestion[] {
+  const out: EditorSuggestion[] = [];
+  for (const f of [overlaps, overflow, contours]) {
+    try { f(inp, out); } catch { /* an analysis that cannot run on this page is skipped */ }
+  }
+  return out;
+}
+
+/** The first font family of each text of the page, as the browser resolves its style. */
+export function pageFamilies(svg: SVGSVGElement): string[] {
+  const out = new Set<string>();
+  for (const t of svg.querySelectorAll("text")) {
+    const f = getComputedStyle(t).fontFamily.split(",")[0]?.trim().replace(/^["']|["']$/g, "");
+    if (f && !/^(serif|sans-serif|monospace|cursive|fantasy|system-ui)$/i.test(f)) out.add(f);
+  }
+  return [...out].slice(0, 16);
+}
