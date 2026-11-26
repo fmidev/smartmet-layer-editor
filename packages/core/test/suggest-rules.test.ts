@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../src/index.js";
-import { classConventions, metresPerPixel, parameterClass, printedStylePresets, pseudoGaussianVariance, rule98, ruleSuggestions } from "../src/index.js";
+import { classConventions, gridCellOf, metresPerPixel, parameterClass, printedStylePresets, pseudoGaussianVariance, rule98, ruleSuggestions } from "../src/index.js";
 
 describe("rule 9.8", () => {
   it("the PseudoGaussian variance of shape2ps", () => {
@@ -24,6 +24,14 @@ describe("rule 9.8", () => {
   });
 });
 
+describe("producer grid cells", () => {
+  it("from the knowledge base, lat-lon ones approximate", () => {
+    expect(gridCellOf("pal_skandinavia")).toEqual({ cellM: 7494, approximate: false });
+    expect(gridCellOf("ecmwf_maailma_wave")).toEqual({ cellM: 27800, approximate: true });
+    expect(gridCellOf("nope")).toBeUndefined();
+  });
+});
+
 describe("parameter classes", () => {
   it("knows the classes of the knowledge base", () => {
     expect(parameterClass("Temperature")).toBe("temperature");
@@ -36,12 +44,12 @@ describe("parameter classes", () => {
   });
 });
 
-const wms = (layer: Record<string, JsonValue>, producer = "ecmwf_eurooppa_pinta", projection?: Record<string, JsonValue>): JsonValue =>
+const wms = (layer: Record<string, JsonValue>, producer = "ecmwf_eurooppa_pinta_xh", projection?: Record<string, JsonValue>): JsonValue =>
   ({ producer, ...(projection ? { projection } : {}), views: [{ layers: [{ qid: "l", ...layer }] }] });
 
 describe("C suggestions", () => {
   it("printed-style smoothing for a temperature isoband on a model grid, sized by rule 9.8", () => {
-    const s = ruleSuggestions(wms({ layer_type: "isoband", parameter: "Temperature" }, "ecmwf_eurooppa_pinta",
+    const s = ruleSuggestions(wms({ layer_type: "isoband", parameter: "Temperature" }, "ecmwf_eurooppa_pinta_xh",
       { crs: "EPSG:3035", x1: 0, x2: 12760 * 100 / 0.8, y1: 0, y2: 1, xsize: 100 }));
     expect(s).toHaveLength(1);
     expect(s[0]).toMatchObject({ kind: "smoothing", group: "l", basis: "printed style", path: ["views", 0, "layers", 0] });

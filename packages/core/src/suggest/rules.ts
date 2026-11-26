@@ -96,8 +96,17 @@ export function rule98(cellPx: number, factor = RULE.default_pseudogaussian.fact
   return best && { radius: best.radius, passes: best.passes };
 }
 
-/** Grid cell sizes of producers named in press-layers.md 9.8, metres. */
-export const KNOWN_GRID_CELLS_M: Record<string, number> = { pal_skandinavia: 7490, ecmwf_eurooppa_pinta_xh: 12760, ecmwf_eurooppa_pinta: 12760 };
+const CELLS = (knowledge as unknown as { producer_cells?: Record<string, { cell_m?: number; grid?: string } | string> }).producer_cells ?? {};
+
+/** Grid cell sizes of the producers (knowledge base producer_cells, from qdinfo dx), metres. */
+export const KNOWN_GRID_CELLS_M: Record<string, number> = Object.fromEntries(Object.entries(CELLS)
+  .flatMap(([k, v]) => (typeof v === "object" && typeof v.cell_m === "number" ? [[k, v.cell_m]] : [])));
+
+/** The grid cell of a producer; approximate for a lat-lon grid (the cell size varies with latitude). */
+export function gridCellOf(producer: string | undefined): { cellM: number; approximate: boolean } | undefined {
+  const v = producer === undefined ? undefined : CELLS[producer];
+  return typeof v === "object" && typeof v.cell_m === "number" ? { cellM: v.cell_m, approximate: v.grid === "latlon" } : undefined;
+}
 
 const GEOGRAPHIC = /^(EPSG:4326|WGS84|CRS:84|EPSG:4258)$|\+proj=(longlat|latlong)/i;
 
@@ -206,17 +215,18 @@ export function ruleSuggestions(root: JsonValue | undefined, ctx: RuleContext = 
     const edits: JsonEdit[] = [];
     let detail = "Reproduces the look of the qdpress/shape2ps maps; it is not a claim of accuracy.";
     if (isObj(v.smoother)) {
-      const cellM = producer !== undefined ? KNOWN_GRID_CELLS_M[producer] : undefined;
+      const cell = gridCellOf(producer);
+      const cellM = cell?.cellM;
       const mpp = metresPerPixel(projection);
       const box = cellM && mpp ? rule98(cellM / mpp) : undefined;
       if (box) {
         edits.push({ op: "set", path: [...path, "smoother"], value: { method: "box", radius: box.radius, passes: box.passes } });
-        detail += ` Box smoother of rule 9.8 for ${cellM} m cells at ${mpp!.toFixed(0)} m per pixel.`;
+        detail += ` Box smoother of rule 9.8 for ${cellM} m cells at ${mpp!.toFixed(0)} m per pixel${cell?.approximate ? " (a lat-lon grid: the cell size is approximate)" : ""}.`;
       } else detail += " The box grid smoother of rule 9.8 needs the grid cell and the map scale: set it in the Smoothing panel.";
     }
     if (isObj(v.filter)) edits.push({ op: "set", path: [...path, "filter"], value: v.filter });
     add({ ...base, kind: "smoothing", title: `Printed-style smoothing for ${o.parameter}`, detail, basis: "printed style",
-      ...(a.evidence ? { evidence: a.evidence } : {}), edits, editLabel: `${group}: printed-style smoothing` });
+      ...(a.evidence ? { evidence: a.evidence } : {}), ...(gridCellOf(producer)?.approximate ? { approximate: true } : {}), edits, editLabel: `${group}: printed-style smoothing` });
   };
 
   const intervalRule = (o: Obj, path: JsonPath, c: ParameterClass, base: Pick<EditorSuggestion, "group" | "path" | "qid">, key: string[]) => {
@@ -306,11 +316,12 @@ export function printedStylePresets(parameter: string | undefined, producer: str
   const ev = a.evidence !== undefined ? { evidence: a.evidence } : {};
   let missing: string | undefined;
   if (isObj(a.value.smoother)) {
-    const cellM = opts.cellM ?? (producer !== undefined ? KNOWN_GRID_CELLS_M[producer] : undefined);
+    const known = gridCellOf(producer);
+    const cellM = opts.cellM ?? known?.cellM;
     const mpp = opts.metresPerPixel;
     const box = cellM && mpp ? rule98(cellM / mpp) : undefined;
     if (box) presets.push({ setting: "smoother", name: `Printed style: box R${box.radius} P${box.passes}`, basis, ...ev,
-      doc: `Rule 9.8 for ${cellM} m cells at ${mpp!.toFixed(0)} m per pixel (${(cellM! / mpp!).toFixed(2)} px per cell): the shape2ps look.`, value: { method: "box", radius: box.radius, passes: box.passes } });
+      doc: `Rule 9.8 for ${cellM} m cells at ${mpp!.toFixed(0)} m per pixel (${(cellM! / mpp!).toFixed(2)} px per cell): the shape2ps look.${known?.approximate && opts.cellM === known.cellM ? " The producer's grid is lat-lon: the cell size is approximate." : ""}`, value: { method: "box", radius: box.radius, passes: box.passes } });
     else if (cellM && mpp) missing = `The cells are ${(cellM / mpp).toFixed(1)} px: shape2ps smoothing is below half a cell there, so no grid smoother.`;
     else missing = cellM ? "The metres per pixel of the map" : "The grid cell size of the producer";
   } else if (c === "precipitation_sum") {

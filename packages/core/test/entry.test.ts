@@ -237,6 +237,7 @@ describe("package entries", () => {
         "seriesStyle",
         "unusedClass",
         "classConventions",
+        "gridCellOf",
         "KNOWN_GRID_CELLS_M",
         "metresPerPixel",
         "parameterClass",
