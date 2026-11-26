@@ -163,6 +163,27 @@ describe("press view slow renders", () => {
     } finally { vi.useRealTimers(); getTextMock.mockResolvedValue({ ok: true, value: SVG }); }
   });
 
+  it("an error is cleared by a newer page even while changes keep coming", async () => {
+    vi.useFakeTimers();
+    try {
+      const r = show();
+      await act(async () => {});
+      const pending: ((v: unknown) => void)[] = [];
+      getTextMock.mockImplementation(() => new Promise((res) => pending.push(res)));
+      r.rerender(<PressView file={F} hash="h1" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+      await act(async () => { vi.advanceTimersByTime(12_000); });
+      await act(async () => { pending[0]!({ ok: false, status: 400, body: { text: "Weathermap 'm': a symbol item needs 'symbols'" } }); });
+      expect(screen.getByText(/a symbol item needs/)).toBeTruthy();
+      r.rerender(<PressView file={F} hash="h2" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+      await act(async () => { vi.advanceTimersByTime(12_000); });
+      // a newer change before this page arrives: it is not the latest, yet newer than the error
+      r.rerender(<PressView file={F} hash="h3" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+      await act(async () => { pending[1]!({ ok: true, value: SVG.replace("Hei", "Moi") }); });
+      expect(el("t").textContent).toBe("Moi");
+      expect(screen.queryByText(/a symbol item needs/)).toBeNull();
+    } finally { vi.useRealTimers(); getTextMock.mockResolvedValue({ ok: true, value: SVG }); }
+  });
+
   it("a page of another time is not shown once the time has changed", async () => {
     try { localStorage.clear(); } catch { /* none */ }
     show();

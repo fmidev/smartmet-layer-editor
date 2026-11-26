@@ -133,7 +133,8 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       applied.current = n;
       const latest = n === seq.current;
       if (latest) { setLoading(false); setUpdating(false); }
-      if (r.ok) { setSvgText(r.value); if (latest) setProblem(undefined); return; }
+      // a page newer than the last error clears it (an error also counts as applied, so an older page cannot)
+      if (r.ok) { setSvgText(r.value); setProblem(undefined); return; }
       if (!latest) return;
       const b = r.body as { error?: string; text?: string } | undefined;
       const msg = b?.error === "no-server" ? "No SmartMet Server: start one from the preview to see the page." : b?.text ?? b?.error ?? `The page could not be rendered (${r.status})`;
