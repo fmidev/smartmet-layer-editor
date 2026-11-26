@@ -494,7 +494,9 @@ export interface SuperblockParameterDto {
 export interface PressBlocksDto {
   customer: string;
   /** area presets: the value of a block's `area` */
-  areas: { name: string; file: RelPath; problem?: string; /** grid.cell_m and grid.producer of the preset (rule 9.8) */ cellM?: number; gridProducer?: string; /** the bounds are geographic (shape2ps smoothing refused) */ geographic?: boolean }[];
+  areas: { name: string; file: RelPath; problem?: string; /** grid.cell_m and grid.producer of the preset (rule 9.8) */ cellM?: number; gridProducer?: string; /** the bounds are geographic (shape2ps smoothing refused) */ geographic?: boolean;
+    /** west, south, east, north in degrees, and height / width in the map projection (press catalogue: towns of a regional map, block size) */
+    bounds?: [number, number, number, number]; aspect?: number }[];
   /** symbol sets with a weather-code mapping: the value of a weathermap's `symbols` */
   symbolSets: { set: string; file: RelPath; parameter?: string; /** value to symbol name (relative to the set), for a table symbol cell */ values?: Record<string, string>; /** the default scale of the set */ scale?: number; problem?: string }[];
   /** isoband colour scales of the customer and the shared resources: the value of a weathermap contour's `isobands` */

@@ -1,5 +1,6 @@
 // Press maintenance endpoints: the locations of a customer's press products (Dali products with a `press` block).
 
+import { areaShape } from "./areaBounds.js";
 import type { FastifyInstance } from "fastify";
 import { groupLocations, listCustomers, listProducts, parseJsonDoc, symbolRefs, templateInfo, type Checkout, type JsonValue } from "@smartmet-layer-editor/core";
 import type { PressBlocksDto, PressLocationsDto, PressSymbolsDto, PressTemplatesDto, SuperblockParameterDto } from "./dto.js";
@@ -163,7 +164,9 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
     const crs = typeof proj?.bboxcrs === "string" ? proj.bboxcrs : typeof proj?.crs === "string" ? proj.crs : undefined;
     const geographic = crs !== undefined && /^(EPSG:4326|WGS84|CRS:84|EPSG:4258)$|\+proj=(longlat|latlong)/i.test(crs);
     const gridProducer = typeof grid?.producer === "string" && grid.producer !== "" ? grid.producer : undefined;
-    return { name, file, ...(problem ? { problem } : {}), ...(cellM !== undefined ? { cellM } : {}), ...(gridProducer !== undefined ? { gridProducer } : {}), ...(geographic ? { geographic: true } : {}) };
+    const shape = proj && !problem ? areaShape(proj) : undefined;
+    return { name, file, ...(problem ? { problem } : {}), ...(cellM !== undefined ? { cellM } : {}), ...(gridProducer !== undefined ? { gridProducer } : {}), ...(geographic ? { geographic: true } : {}),
+      ...(shape ? { bounds: shape.bounds, aspect: shape.aspect } : {}) };
   });
   const symbolSets: PressBlocksDto["symbolSets"] = [];
   const symAbs = toAbs(co, `${base}/${PRESS_BLOCK_DIRS.symbols}`);
