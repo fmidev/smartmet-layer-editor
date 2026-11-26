@@ -106,14 +106,17 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   // The page: rendered again after every save (the file hash changes) and on refresh.
   // After a change of the file the server sees it only after a while (Dali files, ~12 s): the page is rendered
   // then; meanwhile the canvas keeps showing the change itself (moved elements stay where they were put).
+  // While changes keep coming the page is still rendered every ~12 s (from the first change not yet shown), and once
+  // more ~12 s after the last.
   const shownHash = useRef(hash);
+  const pendingSince = useRef<number | undefined>(undefined);
   useEffect(() => {
     const n = ++seq.current;
     const changed = shownHash.current !== hash;
     shownHash.current = hash;
     setLoading(true);
     setUpdating(changed);
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timers: ReturnType<typeof setTimeout>[] = [];
     const iso = (t: string) => t.replace(/T(\d{2}:\d{2})Z$/, "T$1:00Z");
     const params: Record<string, string> = { product: file, format: "svg", qid: "1" };
     if (time !== "") params.time = iso(time);
@@ -128,8 +131,16 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       const msg = b?.error === "no-server" ? "No SmartMet Server: start one from the preview to see the page." : b?.text ?? b?.error ?? `The page could not be rendered (${r.status})`;
       setProblem(/time has not been set/i.test(msg) && time === "" ? `${msg}: enter a time inside the data period above.` : msg);
     }, (e: unknown) => { if (n === seq.current) { setLoading(false); setUpdating(false); setProblem(e instanceof Error ? e.message : String(e)); } });
-    if (changed) timer = setTimeout(() => { void fetchPage(); }, SLOW_MS); else void fetchPage();
-    return () => clearTimeout(timer);
+    if (changed) {
+      const now = Date.now();
+      const since = (pendingSince.current ??= now);
+      if (since !== now) timers.push(setTimeout(() => { pendingSince.current = undefined; void fetchPage(); }, Math.max(0, since + SLOW_MS - now)));
+      timers.push(setTimeout(() => { pendingSince.current = undefined; void fetchPage(); }, SLOW_MS));
+    } else {
+      pendingSince.current = undefined;
+      void fetchPage();
+    }
+    return () => timers.forEach(clearTimeout);
   }, [file, hash, refresh, time, runtimeF.value, dayshiftF.value, again]);
 
   // Selection that no longer exists (after an undo, ungroup, edit elsewhere) is dropped.

@@ -118,6 +118,29 @@ describe("press view", () => {
   });
 });
 
+describe("press view redraws", () => {
+  it("changes keep coming: the page is still rendered ~12 s after the first one not shown, and ~12 s after the last", async () => {
+    vi.useFakeTimers();
+    try {
+      const r = show();
+      await act(async () => {});
+      expect(getTextMock).toHaveBeenCalledTimes(1);
+      // a change every 5 s: a debounce alone would never render
+      for (const [i, h] of ["h1", "h2", "h3"].entries()) {
+        r.rerender(<PressView file={F} hash={h} root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+        await act(async () => { vi.advanceTimersByTime(i < 2 ? 5000 : 3000); });
+      }
+      // 13 s after h1
+      expect(getTextMock).toHaveBeenCalledTimes(2);
+      await act(async () => { vi.advanceTimersByTime(8900); });
+      expect(getTextMock).toHaveBeenCalledTimes(2);
+      await act(async () => { vi.advanceTimersByTime(200); });
+      // 12 s after h3
+      expect(getTextMock).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe("press view time", () => {
   it("a time entered is sent with the render", async () => {
     try { localStorage.clear(); } catch { /* none */ }
