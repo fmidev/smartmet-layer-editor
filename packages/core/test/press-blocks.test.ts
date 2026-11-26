@@ -15,6 +15,8 @@ describe("new blocks", () => {
     const both = newMap("b", 0, 0, { area: "finland", contours: [{ parameter: "Temperature" }], towns: true });
     expect(Object.keys(both)).toEqual(["qid", "layer_type", "x", "y", "width", "height", "area", "contours", "towns", "show", "attributes"]);
     expect(both.attributes).toEqual({ "font-family": "Roboto", "font-size": "9px", "text-anchor": "middle" });
+    // no symbol set: no symbol item (Dali would refuse the block)
+    expect(both.show).toEqual(["temperature"]);
     expect(MAP_BLOCK_TYPE).not.toBe("map"); // the Dali GIS map layer
   });
   it("a superblock with its defaults", () => {
