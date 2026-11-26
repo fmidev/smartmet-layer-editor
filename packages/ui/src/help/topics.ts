@@ -206,7 +206,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Suggestions (n)", "Opens or closes the list, grouped by layer or block"],
       ["printed style, convention, computed, heuristic", "The basis of a suggestion: the look of the qdpress/shape2ps maps, what the products use, measured, or a rule of thumb"],
       ["approximate", "Text measured with the browser's fonts, which may differ from the server's (the press canvas loads the server's fonts when the editor runs on the same machine)"],
-      ["Overlaps", "Symbols and numbers of different towns or layers drawn over each other on the press page"],
+      ["Overlaps", "Symbols and numbers of different towns or layers drawn over each other on the press page; a pointgrid can thin by distance (the earlier locations stay)"],
       ["Texts reach outside their columns, Names are wider…", "Table texts beyond their cells: a wider column or name column"],
       ["Lines are wider than the text box, run outside the shape", "A smaller font; for Finnish and Swedish long words, qdpress hyphenation"],
       ["Jagged contours", "Contours of straight segments that look unsmoothed (calibrated on the converted maps): the Bezier filter"],

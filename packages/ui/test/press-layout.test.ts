@@ -41,6 +41,14 @@ describe("layout analysis", () => {
     expect(s[0]!.edits).toBeUndefined();
   });
 
+  it("overlaps in a pointgrid: thinning by distance, sized by the larger boxes", () => {
+    const root: JsonValue = { views: [{ layers: [{ qid: "pg", layer_type: "pointgrid", locations: [{ name: "Helsinki" }, { name: "Espoo" }] }] }] };
+    const svg = page(`<g data-qid="pg"><g data-qid="pg/0"><use id="a"/></g><g data-qid="pg/1"><use id="b"/></g></g>`, { a: [100, 100, 20, 18], b: [105, 104, 21.5, 18] });
+    const s = run(svg, root);
+    expect(s[0]).toMatchObject({ kind: "overlap", edits: [{ op: "set", path: ["views", 0, "layers", 0, "thin"], value: { by: "any", dx: 22, dy: 18 } }], editLabel: "pg: thin by distance" });
+    expect(s[0]!.detail).toMatch(/Helsinki and Espoo.*more important towns first/);
+  });
+
   it("a table: texts outside their columns and names wider than the name column", () => {
     const root: JsonValue = { views: [{ layers: [{ qid: "t", layer_type: "table", x: 20, y: 0, times: { days: [0, 1] }, locations: [{ name: "Helsinki" }],
       geometry: { column_width: 14, header_column_width: 30 }, cells: [{ type: "number", dx: 18 }] }] }] };

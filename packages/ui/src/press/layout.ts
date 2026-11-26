@@ -80,7 +80,7 @@ function overlaps(inp: LayoutInput, out: EditorSuggestion[]): void {
       }
   });
   const seen = new Set<string>();
-  const groups = new Map<string, { node?: PressNode; pairs: string[]; text: boolean }>();
+  const groups = new Map<string, { node?: PressNode; pairs: string[]; text: boolean; w: number; h: number }>();
   for (const list of grid.values())
     for (let a = 0; a < list.length; a++)
       for (let b = a + 1; b < list.length; b++) {
@@ -95,7 +95,9 @@ function overlaps(inp: LayoutInput, out: EditorSuggestion[]): void {
         if (ix <= 0 || iy <= 0) continue;
         if (ix * iy < LAYOUT_THRESHOLDS.overlapShare * Math.min(p.box.w * p.box.h, q.box.w * q.box.h)) continue;
         const group = p.node?.qid ?? p.mark.replace(/\/\d+$/, "");
-        const g = groups.get(group) ?? { ...(p.node ? { node: p.node } : {}), pairs: [], text: false };
+        const g = groups.get(group) ?? { ...(p.node ? { node: p.node } : {}), pairs: [], text: false, w: 0, h: 0 };
+        g.w = Math.max(g.w, p.box.w, q.box.w);
+        g.h = Math.max(g.h, p.box.h, q.box.h);
         const pair = `${nameOf(root, p.node, p.mark, p.el)} and ${nameOf(root, q.node, q.mark, q.el)}`;
         if (!g.pairs.includes(pair)) g.pairs.push(pair);
         g.text ||= p.text || q.text;
@@ -103,9 +105,15 @@ function overlaps(inp: LayoutInput, out: EditorSuggestion[]): void {
       }
   for (const [group, g] of groups) {
     const n = g.pairs.length;
+    const pairs = `${g.pairs.slice(0, 3).join("; ")}${n > 3 ? "; …" : ""}`;
+    // a pointgrid thins by distance (12.7, by "any"): a point within the box of an already drawn one is left out
+    const thin = g.node?.kind === "pointgrid" ? { by: "any", dx: Math.ceil(g.w), dy: Math.ceil(g.h) } : undefined;
     out.push({ id: `overlap:${group}`, kind: "overlap", group, ...(g.node?.qid ? { qid: g.node.qid } : {}), ...(g.node ? { path: g.node.path } : {}),
       title: `${n} overlap${n > 1 ? "s" : ""} of symbols or numbers`, basis: "computed", ...(g.text && inp.approximateText ? { approximate: true } : {}),
-      detail: `${g.pairs.slice(0, 3).join("; ")}${n > 3 ? "; …" : ""}. Leave out a town, use a smaller symbol scale, or move one with dx/dy.` });
+      detail: thin
+        ? `${pairs}. Thinning by distance leaves out a point within ${thin.dx} × ${thin.dy} of one drawn before it, in the order of the locations: put the more important towns first. Or use a smaller symbol scale, or move one with dx/dy.`
+        : `${pairs}. Leave out a town, use a smaller symbol scale, or move one with dx/dy.`,
+      ...(thin && g.node ? { edits: [{ op: "set", path: [...g.node.path, "thin"], value: thin }], editLabel: `${group}: thin by distance` } : {}) });
   }
 }
 

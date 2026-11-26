@@ -197,6 +197,13 @@ export function buildPressSchema(markdown: string): PressSchemaFile {
       const s = entry.settings;
       for (const key of Object.keys(s)) {
         const dot = key.indexOf("."), parent = dot > 0 ? s[key.slice(0, dot)] : undefined;
+        // a table of the structure itself may name its keys `a.b` (12.7 `thin.dx`): the key b
+        if (!parent && dot > 0 && kind === "type" && name.endsWith(` ${key.slice(0, dot)}`)) {
+          const b = key.slice(dot + 1);
+          s[b] = { ...s[key]!, name: b };
+          delete s[key];
+          continue;
+        }
         if (!parent) continue;
         const a = key.slice(0, dot), b = key.slice(dot + 1);
         let struct = (parent.type ?? "").split(/\s+or\s+/).map((t) => t.replace(/^\[|\]$/g, "")).find((t) => /^Press /.test(t));
