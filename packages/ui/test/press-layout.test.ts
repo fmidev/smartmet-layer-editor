@@ -41,6 +41,12 @@ describe("layout analysis", () => {
     expect(s[0]!.edits).toBeUndefined();
   });
 
+  it("the layers of a station drawn over each other are not overlaps", () => {
+    const root: JsonValue = { views: [{ layers: [{ qid: "arrows", layer_type: "arrow" }, { qid: "pg", layer_type: "pointgrid", locations: [{ name: "A" }] }] }] };
+    const svg = page(`<g data-qid="arrows"><use id="a"/></g><g data-qid="pg"><g data-qid="pg/0"><text id="t">5</text></g></g>`, { a: [100, 100, 20, 20], t: [104, 104, 10, 10] });
+    expect(run(svg, root)).toEqual([]);
+  });
+
   it("overlaps in a pointgrid: thinning by distance, sized by the larger boxes", () => {
     const root: JsonValue = { views: [{ layers: [{ qid: "pg", layer_type: "pointgrid", locations: [{ name: "Helsinki" }, { name: "Espoo" }] }] }] };
     const svg = page(`<g data-qid="pg"><g data-qid="pg/0"><use id="a"/></g><g data-qid="pg/1"><use id="b"/></g></g>`, { a: [100, 100, 20, 18], b: [105, 104, 21.5, 18] });

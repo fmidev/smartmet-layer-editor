@@ -90,6 +90,8 @@ function overlaps(inp: LayoutInput, out: EditorSuggestion[]): void {
         seen.add(key);
         const p = items[i]!, q = items[j]!;
         if (p.mark === q.mark || p.markEl.contains(q.markEl) || q.markEl.contains(p.markEl)) continue;
+        // different points of one layer: the layers of a station (an arrow, its number, a symbol) are drawn over each other on purpose
+        if (p.mark.replace(/\/\d+$/, "") !== q.mark.replace(/\/\d+$/, "")) continue;
         const ix = Math.min(p.box.x + p.box.w, q.box.x + q.box.w) - Math.max(p.box.x, q.box.x);
         const iy = Math.min(p.box.y + p.box.h, q.box.y + q.box.h) - Math.max(p.box.y, q.box.y);
         if (ix <= 0 || iy <= 0) continue;
