@@ -348,7 +348,7 @@
         },
         "cells": {
           "default": "[]",
-          "doc": "Cell definitions exactly as in the table (4.8, including `texts[]`, `classes[]`, `missing`, `aggregate` and `name` cells), evaluated for every location. `dx`,`dy` are offsets from the location's place. `active_rows` lists location indexes (0-based), `active_columns` throws. Not an array throws.",
+          "doc": "Cell definitions exactly as in the table (4.8, including `texts[]`, `classes[]`, `missing`, `aggregate` and `name` cells), evaluated for every location. `dx`,`dy` are offsets from the location's place. `active_rows` lists location indexes (0-based), `active_columns` throws. A number, symbol or text cell may have `isoline_label` (12.8). Not an array throws.",
           "name": "cells",
           "type": "[Press table cells]"
         },
@@ -1649,6 +1649,35 @@
           "doc": "`\"utc\"`, `\"product\"`, `\"station\"` or `\"legacy\"`, else throws. See 9.1.",
           "name": "localtime",
           "type": "string"
+        }
+      }
+    },
+    "Press pointgrid isoline_label": {
+      "name": "Press pointgrid isoline_label",
+      "settings": {
+        "mode": {
+          "default": "\"adjust\"",
+          "doc": "`\"adjust\"`: the label moves to the nearest crossing within `radius`, else nothing is drawn. `\"snap\"`: no move; drawn only when ` — rounded - v — < tolerance`. Other values throw.",
+          "name": "mode",
+          "type": "string"
+        },
+        "radius": {
+          "default": "required for adjust",
+          "doc": "Search distance in layer pixels.",
+          "name": "radius",
+          "type": "number > 0"
+        },
+        "step": {
+          "default": "required",
+          "doc": "Isoline interval. The value is rounded to the nearest multiple: `trunc((v + step/2) / step) * step` (qdpress casts to `long`, so -step/2 .. step/2 (excl.) all give 0 and the rounding is not symmetric for negatives).",
+          "name": "step",
+          "type": "number > 0"
+        },
+        "tolerance": {
+          "default": "required for snap",
+          "doc": "Largest distance of the value from the multiple.",
+          "name": "tolerance",
+          "type": "number > 0"
         }
       }
     },
