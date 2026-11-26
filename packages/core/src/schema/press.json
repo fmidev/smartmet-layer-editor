@@ -357,6 +357,12 @@
           "doc": "Non-empty array, else throws. See 12.2.",
           "name": "locations",
           "type": "[Press pointgrid locations]"
+        },
+        "thin": {
+          "default": "none",
+          "doc": "Thinning of repeated values close to each other, see 12.7.",
+          "name": "thin",
+          "type": "Press pointgrid thin"
         }
       }
     },
@@ -1724,6 +1730,41 @@
           "default": "none",
           "doc": "Requires `x`.",
           "name": "y",
+          "type": "number"
+        }
+      }
+    },
+    "Press pointgrid thin": {
+      "name": "Press pointgrid thin",
+      "settings": {
+        "thin.by": {
+          "default": "\"value\"",
+          "doc": "`\"value\"`: drop only when the accepted point has the same key value (qdpress); `\"any\"`: drop any point within the box (plain distance thinning). Other values throw.",
+          "name": "thin.by",
+          "type": "string"
+        },
+        "thin.cell": {
+          "default": "0",
+          "doc": "Index in `cells` of the key cell (>= 0, must be a cell of the layer, else throws). Its value is read at the location and time as the cell is drawn: after `aggregate` and `factor`.",
+          "name": "thin.cell",
+          "type": "int"
+        },
+        "thin.dx": {
+          "default": "required",
+          "doc": "Box half-sizes in layer pixels, positive. A point is compared with the accepted points within ` — Δx — < dx` and ` — Δy — < dy` of its drawn position.",
+          "name": "thin.dx",
+          "type": "number"
+        },
+        "thin.dy": {
+          "default": "required",
+          "doc": "Box half-sizes in layer pixels, positive. A point is compared with the accepted points within ` — Δx — < dx` and ` — Δy — < dy` of its drawn position.",
+          "name": "thin.dy",
+          "type": "number"
+        },
+        "thin.round": {
+          "default": "1",
+          "doc": "The key value is rounded (half away from zero) to a multiple of this before comparing (qdpress: the integer `round`). Positive.",
+          "name": "thin.round",
           "type": "number"
         }
       }
