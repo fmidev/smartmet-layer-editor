@@ -82,6 +82,19 @@ describe("press view", () => {
     expect(json.at(-1).value.layers.map((l: { qid: string }) => l.qid)).toEqual(["panel", "logo"]);
   });
 
+  it("edits in quick succession are saved one after another on the file as the one before left it", async () => {
+    show();
+    await act(async () => {});
+    fireEvent.pointerDown(el("t"), { button: 0 });
+    fireEvent.pointerUp(el("t"));
+    fireEvent.keyDown(page(), { key: "ArrowRight" });
+    fireEvent.keyDown(page(), { key: "ArrowRight" });
+    await act(async () => {});
+    expect(postMock).toHaveBeenCalledTimes(2);
+    expect(postMock.mock.calls[0]![1].edits[0].baseHash).toBe("h0");
+    expect(postMock.mock.calls[1]![1].edits[0].baseHash).toBe("h1");
+  });
+
   it("locked layers are not selected; a refused move is reported", async () => {
     show();
     await act(async () => {});

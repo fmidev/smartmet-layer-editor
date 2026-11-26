@@ -208,13 +208,31 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   const isoNode = isolation === undefined ? undefined : index.get(isolation);
 
   /** Saves the edits of the product; `create` is a new stylesheet written in the same save. */
-  const save = async (r: PressEditResult, what: string, create?: { file: string; text: string }): Promise<boolean> => {
+  // Saves run one after another, each on the file as the one before left it: edits typed in quick succession
+  // (a width, then a height) do not conflict with each other.
+  const hashRef = useRef(hash);
+  useEffect(() => { hashRef.current = hash; }, [hash]);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const save = (r: PressEditResult, what: string, create?: { file: string; text: string }): Promise<boolean> => {
+    if (!r.ok) { notify({ kind: "error", text: r.reason }); return Promise.resolve(false); }
+    if (r.edits.length === 0) return Promise.resolve(false);
+    const run = () => saveNow(r, what, create);
+    const p = queue.current.then(run, run);
+    queue.current = p.catch(() => undefined);
+    return p;
+  };
+  const saveNow = async (r: PressEditResult, what: string, create?: { file: string; text: string }): Promise<boolean> => {
     if (!r.ok) { notify({ kind: "error", text: r.reason }); return false; }
     if (r.edits.length === 0) return false;
     setBusy(true);
     try {
-      const out = await saveBatch({ edits: [...(create ? [{ file: create.file, baseHash: "", create: create.text, css: [] }] : []), { file, baseHash: hash, json: r.edits as JsonEdit[] }], label: what });
-      if (out.kind === "saved") { await onSaved(); return true; }
+      const out = await saveBatch({ edits: [...(create ? [{ file: create.file, baseHash: "", create: create.text, css: [] }] : []), { file, baseHash: hashRef.current, json: r.edits as JsonEdit[] }], label: what });
+      if (out.kind === "saved") {
+        const h = out.response.files.find((f) => f.file === file)?.hash;
+        if (h) hashRef.current = h;
+        await onSaved();
+        return true;
+      }
       setAgain((a) => a + 1);
       notify({ kind: "error", text: out.kind === "conflict" ? "The file changed meanwhile; it was read again, try once more." : out.kind === "refused" ? out.reason : out.message });
       if (out.kind === "conflict") await onSaved();
