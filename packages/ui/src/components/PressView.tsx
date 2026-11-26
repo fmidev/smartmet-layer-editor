@@ -110,6 +110,8 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   // more ~12 s after the last.
   const shownHash = useRef(hash);
   const pendingSince = useRef<number | undefined>(undefined);
+  const applied = useRef(0);
+  const shownKey = useRef("");
   useEffect(() => {
     const n = ++seq.current;
     const changed = shownHash.current !== hash;
@@ -122,11 +124,17 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     if (time !== "") params.time = iso(time);
     if (runtimeF.value !== "") params.runtime = iso(runtimeF.value);
     if (dayshiftF.value !== "") params.dayshift = dayshiftF.value;
+    // the same page at the same times: only the file has changed since
+    const key = JSON.stringify(params);
+    shownKey.current = key;
     const fetchPage = () => getText("/api/preview/map", params).then((r) => {
-      if (n !== seq.current) return;
-      setLoading(false);
-      setUpdating(false);
-      if (r.ok) { setSvgText(r.value); setProblem(undefined); return; }
+      // a page older than the one shown is dropped; one rendered before a newer change is still shown meanwhile
+      if (n < applied.current || key !== shownKey.current) return;
+      applied.current = n;
+      const latest = n === seq.current;
+      if (latest) { setLoading(false); setUpdating(false); }
+      if (r.ok) { setSvgText(r.value); if (latest) setProblem(undefined); return; }
+      if (!latest) return;
       const b = r.body as { error?: string; text?: string } | undefined;
       const msg = b?.error === "no-server" ? "No SmartMet Server: start one from the preview to see the page." : b?.text ?? b?.error ?? `The page could not be rendered (${r.status})`;
       setProblem(/time has not been set/i.test(msg) && time === "" ? `${msg}: enter a time inside the data period above.` : msg);

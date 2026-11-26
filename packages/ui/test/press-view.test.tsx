@@ -141,6 +141,49 @@ describe("press view redraws", () => {
   });
 });
 
+describe("press view slow renders", () => {
+  it("a page rendered before a newer change is still shown; an older one never replaces a newer one", async () => {
+    vi.useFakeTimers();
+    try {
+      const r = show();
+      await act(async () => {});
+      const pending: ((v: unknown) => void)[] = [];
+      getTextMock.mockImplementation(() => new Promise((res) => pending.push(res)));
+      const page2 = SVG.replace("Hei", "Moi"), page3 = SVG.replace("Hei", "Hej");
+      r.rerender(<PressView file={F} hash="h1" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+      await act(async () => { vi.advanceTimersByTime(12_000); });
+      expect(pending).toHaveLength(1);
+      // a change while that page is rendered; its render starts 12 s later
+      r.rerender(<PressView file={F} hash="h2" root={product} refresh={0} notify={notify} onSaved={onSaved} />);
+      await act(async () => { pending[0]!({ ok: true, value: page2 }); });
+      expect(el("t").textContent).toBe("Moi");
+      await act(async () => { vi.advanceTimersByTime(12_000); });
+      await act(async () => { pending[1]!({ ok: true, value: page3 }); });
+      expect(el("t").textContent).toBe("Hej");
+    } finally { vi.useRealTimers(); getTextMock.mockResolvedValue({ ok: true, value: SVG }); }
+  });
+
+  it("a page of another time is not shown once the time has changed", async () => {
+    try { localStorage.clear(); } catch { /* none */ }
+    show();
+    await act(async () => {});
+    const pending: ((v: unknown) => void)[] = [];
+    getTextMock.mockImplementation(() => new Promise((res) => pending.push(res)));
+    const input = screen.getByLabelText("Time (UTC)");
+    for (const t of ["2026-11-21T06:00Z", "2026-11-22T06:00Z"]) {
+      fireEvent.change(input, { target: { value: t } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      await act(async () => {});
+    }
+    expect(pending).toHaveLength(2);
+    await act(async () => { pending[0]!({ ok: true, value: SVG.replace("Hei", "Moi") }); });
+    expect(el("t").textContent).toBe("Hei");
+    await act(async () => { pending[1]!({ ok: true, value: SVG.replace("Hei", "Hej") }); });
+    expect(el("t").textContent).toBe("Hej");
+    getTextMock.mockResolvedValue({ ok: true, value: SVG });
+  });
+});
+
 describe("press view time", () => {
   it("a time entered is sent with the render", async () => {
     try { localStorage.clear(); } catch { /* none */ }
