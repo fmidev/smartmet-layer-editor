@@ -2,6 +2,8 @@
 // jaggedness (vertices per 100 px, the length against the length after a 5-point moving average) and the small
 // rings (speckles). Lengths in the path's units times `scale` (pixels of the page).
 
+import knowledge from "./knowledge.json" with { type: "json" };
+
 export interface Ring { points: [number, number][]; closed: boolean; curved: boolean }
 
 const ARGS: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
@@ -107,10 +109,13 @@ export function speckles(rings: Ring[], scale = 1, maxArea = 20): { count: numbe
 }
 
 /**
- * Calibrated on the converted partials (2026-11-26; EuroLammotEcm, PressureEurope, SkandiPaineetEcm, SuomiLammot1-2,
- * finland_3_days_precipitation_forecast rendered as written, without the contour filter, and without any smoothing):
- * straight-segment contours have a length ratio of 1.036-1.06 after grid smoothing and 1.08-1.20 unsmoothed; the
- * printed-style settings draw only curves. Unsmoothed Europe temperature has 133 rings under 20 px², none after its
- * grid smoother; the printed pal-grid and precipitation maps keep 86-159 (shape2ps had them too).
+ * The thresholds of the layout analysis, from the knowledge base (calibrated by Slayer on the converted partials,
+ * 2026-11-26; the evidence is in knowledge.json): straight-segment contours longer than `jaggedRatio` times their
+ * 5-point average are jagged; `speckleCount` rings under the speckle area are speckles; boxes overlapping by
+ * `overlapShare` of the smaller one overlap.
  */
-export const LAYOUT_THRESHOLDS = { jaggedRatio: 1.07, speckleCount: 30, overlapShare: 0.25 };
+export const LAYOUT_THRESHOLDS = {
+  jaggedRatio: knowledge.thresholds.jagged_ratio,
+  speckleCount: knowledge.thresholds.speckle_count,
+  overlapShare: knowledge.thresholds.overlap_share,
+};
