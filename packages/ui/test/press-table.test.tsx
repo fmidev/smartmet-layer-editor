@@ -76,9 +76,9 @@ describe("table form", () => {
     type("Time format", "%a %-d.%-m.");
     expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "column_header", "format"], value: "%a %-d.%-m." }], "Times as %a %-d.%-m.");
     type("Stripe every", "2");
-    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "stripes"], value: { every: 2, class: "stripe" } }], "Stripe every 2 rows");
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "stripes"], value: { every: 2 } }], "Stripe every 2 rows");
     fireEvent.click(screen.getByLabelText("Lines between rows"));
-    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "grid"], value: { horizontal: true, class: "gridline" } }], "Lines between rows");
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "grid"], value: { horizontal: true } }], "Lines between rows");
   });
 
   it("stripes and lines: the stylesheet that colours them is created or used", () => {

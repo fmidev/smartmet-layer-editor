@@ -2115,7 +2115,7 @@
       "settings": {
         "class": {
           "default": "\"\"",
-          "doc": "CSS class of the lines.",
+          "doc": "CSS class of the lines. Without a class the lines get `stroke=\"#808080\" stroke-width=\"0.5\" fill=\"none\"` (SVG would otherwise draw nothing).",
           "name": "class",
           "type": "string"
         },
@@ -2283,7 +2283,7 @@
       "settings": {
         "class": {
           "default": "\"\"",
-          "doc": "CSS class of the `<rect>`s (full table width, row height, header row excluded). Fill and colour come from CSS. Moved by the location `dx`,`dy` of the row when not transposed.",
+          "doc": "CSS class of the `<rect>`s (full table width, row height, header row excluded). Fill and colour come from CSS. Without a class the stripes get `fill=\"#e6eef5\"` (SVG would otherwise fill them black). Moved by the location `dx`,`dy` of the row when not transposed.",
           "name": "class",
           "type": "string"
         },

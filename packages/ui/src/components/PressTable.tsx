@@ -76,16 +76,10 @@ export function TableForm({ obj, path, blocks, onEdit, onCreate }: { obj: Obj; p
   const stripes = isObj(obj.stripes) ? obj.stripes : {};
   const grid = isObj(obj.grid) ? obj.grid : {};
   const set = (sub: string, key: string, v: JsonValue | undefined, label: string) => { const e = subEdits(obj, path, sub, key, v); if (e.length) onEdit(e, label); };
-  // stripes and grid lines are drawn only by the rules of a class: turning them on gives them the class the table
-  // stylesheet colours
-  const withClass = (sub: "grid" | "stripes", key: string, v: JsonValue, cls: string): JsonEdit[] => {
-    const o = obj[sub];
-    if (!isObj(o)) return [{ op: "set", path: [...path, sub], value: { [key]: v, class: cls } }];
-    return [{ op: "set", path: [...path, sub, key], value: v }, ...(typeof o.class === "string" && o.class !== "" ? [] : [{ op: "set", path: [...path, sub, "class"], value: cls } as JsonEdit])];
-  };
   const looks = grid.vertical === true || grid.horizontal === true || (typeof stripes.every === "number" && stripes.every > 0);
   const sheet = blocks?.tableStylesheet;
-  // with the stylesheet: the stripes and lines that are on and have no class yet get theirs
+  // without a class the server draws grey lines and light blue stripes (docs 4.6, 4.7); a stylesheet restyles them:
+  // with it the stripes and lines that are on and have no class yet get the classes it colours
   const noClass = (o: Obj) => typeof o.class !== "string" || o.class === "";
   const sheetEdits = (): JsonEdit[] => [{ op: "set", path: [...path, "css"], value: sheet!.value },
     ...((grid.vertical === true || grid.horizontal === true) && noClass(grid) ? [{ op: "set", path: [...path, "grid", "class"], value: "gridline" } as JsonEdit] : []),
@@ -175,19 +169,19 @@ export function TableForm({ obj, path, blocks, onEdit, onCreate }: { obj: Obj; p
             const n = t.trim() === "" ? 0 : Number(t);
             if (!Number.isInteger(n) || n < 0) return "A whole number (0: no stripes)";
             if (n === 0) { if (obj.stripes !== undefined) onEdit([{ op: "remove", path: [...path, "stripes"] }], "No stripes"); return; }
-            onEdit(withClass("stripes", "every", n, "stripe"), `Stripe every ${n} rows`);
+            set("stripes", "every", n, `Stripe every ${n} rows`);
           }} /> rows</label>
           <span>Lines <label><input type="checkbox" aria-label="Lines between columns" checked={grid.vertical === true}
-            onChange={(e) => (e.target.checked ? onEdit(withClass("grid", "vertical", true, "gridline"), "Lines between columns") : set("grid", "vertical", undefined, "No lines between columns"))} /> between columns</label>
+            onChange={(e) => (e.target.checked ? set("grid", "vertical", true, "Lines between columns") : set("grid", "vertical", undefined, "No lines between columns"))} /> between columns</label>
           <label><input type="checkbox" aria-label="Lines between rows" checked={grid.horizontal === true}
-            onChange={(e) => (e.target.checked ? onEdit(withClass("grid", "horizontal", true, "gridline"), "Lines between rows") : set("grid", "horizontal", undefined, "No lines between rows"))} /> between rows</label></span>
+            onChange={(e) => (e.target.checked ? set("grid", "horizontal", true, "Lines between rows") : set("grid", "horizontal", undefined, "No lines between rows"))} /> between rows</label></span>
         </div>
         {looks && obj.css === undefined && <div className="press-block-row">
-          <span className="note">Stripes and lines get their colour from a stylesheet.</span>
+          <span className="note">Grey lines and light blue stripes by default; other colours come from a stylesheet.</span>
           {sheet?.exists ? <button onClick={() => onEdit(sheetEdits(), `Use ${sheet.value}`)}>Use {sheet.value}</button>
-            : sheet?.canCreate && onCreate ? <button title={`Creates ${sheet.file} with grey lines and light blue stripes`}
+            : sheet?.canCreate && onCreate ? <button title={`Creates ${sheet.file} (grey lines and light blue stripes, as the defaults) to edit the colours in`}
               onClick={() => onCreate(sheet.file, TABLE_CSS_TEXT, sheetEdits(), `Create ${sheet.value}`)}>Create {sheet.value}</button>
-            : <span className="note">Set css in All settings.</span>}
+            : <span className="note">Set css and the classes in All settings.</span>}
         </div>}
       </fieldset>
 
