@@ -156,3 +156,4 @@ export { findLocations, groupLocations, locationEdits, spreadNames, type FoundLo
 export { swapSetEdits, symbolRefs, symbolSet } from "./press/symbols.js";
 export { addBlockEdits, addLayerEdits, fromTemplateEdits, insertLayerEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, newLayer, newPressProduct, newPressProductText, PAGE_SIZES, pageProblem, productNameProblem, unusedQid, type AddWhere, type NewBlockKind, type NewLayerKind, type NewPressProductOptions } from "./press/create.js";
 export { conditionOf, intersectOf, itemsOfShow, MAP_BLOCK_SIZE, MAP_BLOCK_TYPE, MAP_SHOW, MAP_TOWNS, newMap, newSuperblock, parameterProblem, parseParameter, superblockProblems, type MapContour, type MapOptions, type MaskCondition, type SuperblockParameter } from "./press/blocks.js";
+export { FONT_KEYS, fontSizeText, hoursFor, intListText, isBold, newCell, parseFontSize, parseIntList, symbolsOfMapping, TABLE_CELL_TYPES, type SymbolMapping, type TableCellType } from "./press/table.js";

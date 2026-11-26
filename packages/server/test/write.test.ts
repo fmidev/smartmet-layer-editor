@@ -155,9 +155,18 @@ describe("write api", () => {
     expect(fs.existsSync(abs(NEW))).toBe(false);
   });
 
-  it("create is refused with a hash or without JSON edits", async () => {
+  it("create is refused with a hash, and for a file that exists", async () => {
     expect((await post("/api/edit", { edits: [{ file: T, baseHash: sha(ISOBANDS), create: "{}", json: [] }] })).status).toBe(400);
-    expect((await post("/api/edit", { edits: [{ file: TEMP_CSS, baseHash: "", create: "", css: [] }] })).status).toBe(400);
+    expect((await post("/api/edit", { edits: [{ file: TEMP_CSS, baseHash: "", create: "", css: [] }] })).status).toBe(409);
+  });
+
+  it("create writes a new stylesheet too", async () => {
+    const NEW = TEMP_CSS.replace(/[^/]+\.css$/, "created.css");
+    const r = await post("/api/edit", { edits: [{ file: NEW, baseHash: "", create: ".gridline { stroke: #808080; }\n", css: [] }], label: "Create a stylesheet" });
+    expect(r.status).toBe(200);
+    expect(read(NEW)).toBe(".gridline { stroke: #808080; }\n");
+    expect((await post("/api/undo")).status).toBe(200);
+    expect(fs.existsSync(abs(NEW))).toBe(false);
   });
 
   it("edit css", async () => {

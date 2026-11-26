@@ -17,7 +17,7 @@ beforeAll(() => {
   fx.write("dali/customers/fmi/products/sym.json", JSON.stringify({ views: [{ layers: [{ layer_type: "image", symbol: "a/laitos/selkea" }] }] }) + "\n");
   fx.write("dali/customers/news/areas/finland.json", JSON.stringify({ projection: { crs: "EPSG:3067" }, grid: { producer: "pal", cell_m: 7490 } }));
   fx.write("dali/customers/news/areas/bad.json", "[1]");
-  fx.write("dali/customers/news/symbols/fmi/laitos/mapping.json", JSON.stringify({ parameter: "WeatherSymbol3", values: { 1: "selkea" } }));
+  fx.write("dali/customers/news/symbols/fmi/laitos/mapping.json", JSON.stringify({ parameter: "WeatherSymbol3", values: { 1: "selkea" }, scale: 0.15 }));
   fx.write("dali/customers/news/symbols/fmi/laitos/selkea", "<symbol id=\"fmi_laitos_selkea\"/>");
   fx.write("dali/customers/news/symbols/plain/x", "<symbol id=\"plain_x\"/>");
   fx.write("dali/customers/news/layers/isobands/temperature.json", "[]");
@@ -95,12 +95,13 @@ describe("press blocks", () => {
     const d = pressBlocks(co, "news")!;
     expect(d.areas).toEqual([{ name: "bad", file: "dali/customers/news/areas/bad.json", problem: "not a JSON object" },
       { name: "finland", file: "dali/customers/news/areas/finland.json" }]);
-    expect(d.symbolSets).toEqual([{ set: "fmi/laitos", file: "dali/customers/news/symbols/fmi/laitos/mapping.json", parameter: "WeatherSymbol3" }]);
+    expect(d.symbolSets).toEqual([{ set: "fmi/laitos", file: "dali/customers/news/symbols/fmi/laitos/mapping.json", parameter: "WeatherSymbol3", values: { 1: "selkea" }, scale: 0.15 }]);
     expect(d.isobands).toEqual([
       { name: "temperature", value: "json:isobands/temperature.json", file: "dali/customers/news/layers/isobands/temperature.json", css: "isobands/temperature.css" },
       { name: "wind", value: "json:isobands/wind.json", file: "dali/resources/layers/isobands/wind.json" }]);
     expect(d.shapes).toEqual([{ name: "finland", value: "json:shapes/finland.json", file: "dali/resources/layers/shapes/finland.json" }]);
     expect(d.superblocks.map((x) => x.name)).toEqual(["broken", "mappanel", "converted/paper/block1"]);
+    expect(d.tableStylesheet).toEqual({ value: "table.css", file: "dali/customers/news/layers/table.css", exists: false, canCreate: true });
     expect(d.superblocks[2]).toMatchObject({ file: "dali/customers/news/superblocks/converted/paper/block1.json", title: "Block 1" });
     const [broken, panel] = d.superblocks;
     expect(broken).toMatchObject({ name: "broken", problem: expect.stringMatching(/parameter x: type must be.*; has no layers/) });

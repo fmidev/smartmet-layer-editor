@@ -6,6 +6,7 @@ import { addBlockEdits, addLayerEdits, makeShapeEdits, exposeEdits, MAP_BLOCK_TY
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
+import { FontRow, TableForm } from "./PressTable";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
@@ -196,12 +197,13 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
   const lockedNodes = useMemo(() => new Set([...locked].map((q) => index.get(q)).filter((n): n is PressNode => n !== undefined)), [locked, index]);
   const isoNode = isolation === undefined ? undefined : index.get(isolation);
 
-  const save = async (r: PressEditResult, what: string): Promise<boolean> => {
+  /** Saves the edits of the product; `create` is a new stylesheet written in the same save. */
+  const save = async (r: PressEditResult, what: string, create?: { file: string; text: string }): Promise<boolean> => {
     if (!r.ok) { notify({ kind: "error", text: r.reason }); return false; }
     if (r.edits.length === 0) return false;
     setBusy(true);
     try {
-      const out = await saveBatch({ edits: [{ file, baseHash: hash, json: r.edits as JsonEdit[] }], label: what });
+      const out = await saveBatch({ edits: [...(create ? [{ file: create.file, baseHash: "", create: create.text, css: [] }] : []), { file, baseHash: hash, json: r.edits as JsonEdit[] }], label: what });
       if (out.kind === "saved") { await onSaved(); return true; }
       setAgain((a) => a + 1);
       notify({ kind: "error", text: out.kind === "conflict" ? "The file changed meanwhile; it was read again, try once more." : out.kind === "refused" ? out.reason : out.message });
@@ -416,7 +418,12 @@ export function PressView({ file, hash, root, refresh, onSaved, notify }: PressV
     // A block: its form first, then all its settings.
     const dto = typeof blocks === "object" ? blocks : undefined;
     const form = !obj ? undefined : type === MAP_BLOCK_TYPE ? <WeathermapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
-      : type === "superblock" ? <SuperblockForm obj={obj} path={n.path} blocks={dto} onEdit={edit} /> : undefined;
+      : type === "superblock" ? <SuperblockForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
+      : type === "table" ? <TableForm obj={obj} path={n.path} blocks={dto} onEdit={edit}
+        onCreate={(f, text, edits, label) => { void save({ ok: true, edits }, label, { file: f, text }); }} /> : undefined;
+    // A text block or a time text: its font above all its settings.
+    if (!form && obj && (type === "textblock" || type === "timetext"))
+      return <><section className="press-block-form" aria-label="Text"><FontRow obj={obj} path={n.path} onEdit={edit} {...(type === "textblock" ? { defaultSize: "10px" } : {})} /></section>{all}</>;
     if (!form) return all;
     return <>{form}{typeof blocks === "string" && <p className="note">{blocks}</p>}<details className="press-block-all"><summary>All settings</summary>{all}</details></>;
   };

@@ -223,6 +223,16 @@ describe("package entries", () => {
         "pageProblem",
         "productNameProblem",
         "unusedQid",
+        "FONT_KEYS",
+        "fontSizeText",
+        "hoursFor",
+        "intListText",
+        "isBold",
+        "newCell",
+        "parseFontSize",
+        "parseIntList",
+        "symbolsOfMapping",
+        "TABLE_CELL_TYPES",
       ].sort(),
     );
   });

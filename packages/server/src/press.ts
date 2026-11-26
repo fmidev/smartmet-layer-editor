@@ -107,6 +107,9 @@ export function pressTemplates(co: Checkout, customer: string): PressTemplatesDt
  * its path; isobands and mask shapes are Dali include strings ("json:isobands/<name>.json", "json:shapes/<name>.json"),
  * resolved in the customer's then the shared layers/.
  */
+/** The customer stylesheet (in layers/) the table form uses for stripes and grid lines. */
+export const PRESS_TABLE_CSS = "table.css";
+
 export const PRESS_BLOCK_DIRS = { areas: "areas", superblocks: "superblocks", symbols: "symbols", mapping: "mapping.json", isobands: "layers/isobands", shapes: "layers/shapes" };
 
 const PARAM_TYPES = new Set(["int", "number", "string", "bool", "object"]);
@@ -166,8 +169,14 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
         const file = `${base}/${PRESS_BLOCK_DIRS.symbols}/${rel}/${e.name}`;
         const r = readObject(co, file);
         if ("problem" in r) symbolSets.push({ set: rel, file, problem: r.problem });
-        else symbolSets.push({ set: rel, file, ...(typeof r.value.parameter === "string" ? { parameter: r.value.parameter } : {}),
-          ...(r.value.values === null || typeof r.value.values !== "object" || Array.isArray(r.value.values) ? { problem: "has no values" } : {}) });
+        else {
+          const vals = r.value.values;
+          const ok = vals !== null && typeof vals === "object" && !Array.isArray(vals);
+          const values = ok ? Object.fromEntries(Object.entries(vals).filter((e): e is [string, string] => typeof e[1] === "string")) : {};
+          symbolSets.push({ set: rel, file, ...(typeof r.value.parameter === "string" ? { parameter: r.value.parameter } : {}),
+            ...(ok ? { values } : { problem: "has no values" }),
+            ...(typeof r.value.scale === "number" && r.value.scale > 0 ? { scale: r.value.scale } : {}) });
+        }
       }
     }
   };
@@ -219,7 +228,12 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
       ...(problems.length ? { problem: problems.join("; ") } : {}),
     };
   });
-  return { customer, areas, symbolSets, isobands, shapes, superblocks };
+  // the stylesheet that gives a table's stripes and grid lines their look (a layer css is relative to layers/)
+  const tableFile = `${base}/layers/${PRESS_TABLE_CSS}`;
+  const tableAbs = toAbs(co, tableFile), layersAbs = toAbs(co, `${base}/layers`);
+  const tableStylesheet = { value: PRESS_TABLE_CSS, file: tableFile, exists: tableAbs !== undefined && co.fs.readBytes?.(tableAbs) !== undefined,
+    canCreate: layersAbs !== undefined && co.fs.isDir(layersAbs) };
+  return { customer, areas, symbolSets, isobands, shapes, superblocks, tableStylesheet };
 }
 
 export function registerPressApi(app: FastifyInstance, co: Checkout): void {

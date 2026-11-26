@@ -13,6 +13,7 @@ const { PressView } = await import("../src/components/PressView");
 
 const BLOCKS: PressBlocksDto = {
   customer: "press",
+  tableStylesheet: { value: "table.css", file: "dali/customers/press/layers/table.css", exists: false, canCreate: true },
   areas: [{ name: "finland", file: "dali/customers/press/areas/finland.json" }, { name: "bad", file: "x", problem: "has no projection" }],
   symbolSets: [{ set: "fmi_classic", file: "f", parameter: "WeatherSymbol3" }],
   shapes: [{ name: "finland", value: "json:shapes/finland.json", file: "f" }],

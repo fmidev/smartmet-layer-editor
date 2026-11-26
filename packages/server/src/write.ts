@@ -126,8 +126,8 @@ export function parseBatch(body: unknown): BatchEditRequest {
     if (!isObj(e) || !onlyKeys(e, ["file", "baseHash", "json", "css", "create"]) || !isStr(e.file) || !(isHash(e.baseHash) || (e.baseHash === "" && e.create !== undefined)))
       return bad("Bad edit request");
     const { file, baseHash, json, css, create } = e;
-    if (create !== undefined && (!isStr(create) || create.length > MAX_CREATE || baseHash !== "" || json === undefined))
-      return bad("create needs a text, an empty baseHash and JSON edits", file);
+    if (create !== undefined && (!isStr(create) || create.length > MAX_CREATE || baseHash !== ""))
+      return bad("create needs a text and an empty baseHash", file);
     if ((json === undefined) === (css === undefined)) return bad("An edit has exactly one of json and css", file);
     if (seen.has(file)) return bad("A file appears twice in the batch", file);
     seen.add(file);
@@ -140,7 +140,7 @@ export function parseBatch(body: unknown): BatchEditRequest {
     if (!Array.isArray(css) || !css.every(isCssEdit)) return bad("Bad CSS edit", file);
     if (ext(file) !== "css") return bad("CSS edits need a .css file", file);
     count += css.length;
-    return { file, baseHash, css };
+    return { file, baseHash, css, ...(create !== undefined ? { create } : {}) };
   });
   if (count > MAX_EDITS) return bad("Too many edits in one batch");
   const targets = new Set<string>();

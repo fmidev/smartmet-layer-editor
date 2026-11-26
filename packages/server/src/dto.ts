@@ -70,7 +70,7 @@ export interface SmartmetStatusDto {
 // Editing (POST, JSON bodies). Every request names files checkout-relative; baseHash is the SHA-256
 // hex of the raw bytes the edits were made against (FileDto.hash / ProductDto.hash).
 /** Exactly one of json/css, matching the file's extension. */
-/** create: the file must be absent (baseHash ""); it is written as this text with the JSON edits applied. */
+/** create: the file must be absent (baseHash ""); it is written as this text with the JSON or CSS edits applied. */
 export interface EditRequest { file: RelPath; baseHash: string; json?: JsonEdit[]; css?: CssEdit[]; create?: string }
 /** Creates `to` (which must not exist; its directory must) with `from`'s bytes and mode. */
 export interface CopyRequest { from: RelPath; to: RelPath }
@@ -484,11 +484,13 @@ export interface PressBlocksDto {
   /** area presets: the value of a block's `area` */
   areas: { name: string; file: RelPath; problem?: string }[];
   /** symbol sets with a weather-code mapping: the value of a weathermap's `symbols` */
-  symbolSets: { set: string; file: RelPath; parameter?: string; problem?: string }[];
+  symbolSets: { set: string; file: RelPath; parameter?: string; /** value to symbol name (relative to the set), for a table symbol cell */ values?: Record<string, string>; /** the default scale of the set */ scale?: number; problem?: string }[];
   /** isoband colour scales of the customer and the shared resources: the value of a weathermap contour's `isobands` */
   isobands: { name: string; value: string; file: RelPath; /** the stylesheet beside the scale, the value of the contour's `css` */ css?: string }[];
   /** mask shapes (Dali Maps) of the customer and the shared resources: the value of `inside` / `outside` */
   shapes: { name: string; value: string; file: RelPath }[];
+  /** the customer stylesheet of table stripes and grid lines: the value of a table's `css`, whether it exists and whether it can be created */
+  tableStylesheet: { value: string; file: RelPath; exists: boolean; canCreate: boolean };
   /** superblock definitions: the value of an instance's `definition`, with what its form needs */
   superblocks: { name: string; file: RelPath; hash: string; title?: string; description?: string; width?: number; height?: number;
     parameters: Record<string, SuperblockParameterDto>; problem?: string }[];

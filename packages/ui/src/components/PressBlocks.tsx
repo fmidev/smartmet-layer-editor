@@ -119,7 +119,7 @@ export function PressAddBlock({ customer, blocks, onAdd, onCancel }: {
 }
 
 /** A value field applied on Enter or leaving it; Esc puts the shown value back. */
-function Field({ label, value, onApply, numeric, size, list }: {
+export function Field({ label, value, onApply, numeric, size, list }: {
   label: string; value: string; onApply: (text: string) => string | undefined | void; numeric?: boolean; size?: number; list?: string;
 }) {
   const [text, setText] = useState(value);
@@ -136,10 +136,10 @@ function Field({ label, value, onApply, numeric, size, list }: {
   );
 }
 
-const shown = (v: JsonValue | undefined) => (v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v));
+export const shown = (v: JsonValue | undefined) => (v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v));
 
 /** x, y, width and height of a block, in page points. */
-function Placement({ obj, path, keys, onEdit }: { obj: Obj; path: JsonPath; keys: string[]; onEdit: Edit }) {
+export function Placement({ obj, path, keys, onEdit }: { obj: Obj; path: JsonPath; keys: string[]; onEdit: Edit }) {
   return (
     <div className="press-block-row">
       {keys.map((k) => (
@@ -155,7 +155,7 @@ function Placement({ obj, path, keys, onEdit }: { obj: Obj; path: JsonPath; keys
 }
 
 /** A choice among names (with the current value kept even when unknown); empty removes the key. */
-function NameSelect({ label, value, names, none, onPick }: { label: string; value: string | undefined; names: string[]; none?: string; onPick: (v: string | undefined) => void }) {
+export function NameSelect({ label, value, names, none, onPick }: { label: string; value: string | undefined; names: string[]; none?: string; onPick: (v: string | undefined) => void }) {
   const all = [...new Set([...names, ...(value && !names.includes(value) ? [value] : [])])];
   return (
     <label>{label} <select aria-label={label} value={value ?? ""} onChange={(e) => onPick(e.target.value || undefined)}>
@@ -165,7 +165,7 @@ function NameSelect({ label, value, names, none, onPick }: { label: string; valu
   );
 }
 
-const setOrRemove = (path: JsonPath, key: string, v: JsonValue | undefined, has: boolean): JsonEdit[] =>
+export const setOrRemove = (path: JsonPath, key: string, v: JsonValue | undefined, has: boolean): JsonEdit[] =>
   v === undefined ? (has ? [{ op: "remove", path: [...path, key] }] : []) : [{ op: "set", path: [...path, key], value: v }];
 
 /**
@@ -263,26 +263,6 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
   const hasTowns = Array.isArray(obj.towns);
   const towns = hasTowns ? obj.towns as JsonValue[] : [];
   const show = Array.isArray(obj.show) ? obj.show.filter((s): s is string => typeof s === "string") : ["symbol", "temperature"];
-  const [add, setAdd] = useState({ name: "", lon: "", lat: "" });
-  const [addBad, setAddBad] = useState<string>();
-  const town = (i: number, key: string, t: string): string | undefined => {
-    const numeric = key === "longitude" || key === "latitude";
-    const v: JsonValue = numeric ? Number(t) : t.trim();
-    if (numeric && (t.trim() === "" || !Number.isFinite(v as number))) return "Enter a number";
-    if (key === "longitude" && Math.abs(v as number) > 180) return "Between -180 and 180";
-    if (key === "latitude" && Math.abs(v as number) > 90) return "Between -90 and 90";
-    if (!numeric && v === "") return "Enter a name";
-    onEdit([{ op: "set", path: [...path, "towns", i, key], value: v }], `Set the ${key} of a town`);
-    return undefined;
-  };
-  const addTown = () => {
-    const lon = Number(add.lon), lat = Number(add.lat);
-    if (!add.name.trim()) { setAddBad("Enter a name"); return; }
-    if (add.lon.trim() === "" || add.lat.trim() === "" || !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90) { setAddBad("Enter the longitude and latitude"); return; }
-    const value = { name: add.name.trim(), longitude: lon, latitude: lat };
-    onEdit([hasTowns ? { op: "insert", path: [...path, "towns"], index: towns.length, value } : { op: "set", path: [...path, "towns"], value: [value] }], `Add the town ${value.name}`);
-    setAdd({ name: "", lon: "", lat: "" }); setAddBad(undefined);
-  };
   const contourSet = (i: number, key: string, v: JsonValue | undefined, label: string) => {
     const c = isObj(contours[i]) ? contours[i] as Obj : {};
     onEdit(setOrRemove([...path, "contours", i], key, v, c[key] !== undefined), label);
@@ -368,31 +348,7 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
             <button onClick={() => onEdit(["towns", "show", "items", "symbols", "times"].filter((k) => obj[k] !== undefined).map((k) => ({ op: "remove", path: [...path, k] }) as JsonEdit), "Remove the towns")}>Remove towns</button>
           </div>
           {Array.isArray(obj.items) && <ItemList items={obj.items} path={[...path, "items"]} shapes={shapes} onEdit={onEdit} />}
-          <table className="press-towns" aria-label="Towns">
-            <thead><tr><th>Town</th><th>Longitude</th><th>Latitude</th><th /></tr></thead>
-            <tbody>
-              {towns.map((t, i) => {
-                const o = isObj(t) ? t : {};
-                return (
-                  <tr key={i}>
-                    <td><Field label={`Name of town ${i + 1}`} size={12} value={shown(o.name)} onApply={(x) => town(i, "name", x)} /></td>
-                    <td><Field label={`Longitude of town ${i + 1}`} numeric size={6} value={shown(o.longitude)} onApply={(x) => town(i, "longitude", x)} /></td>
-                    <td><Field label={`Latitude of town ${i + 1}`} numeric size={6} value={shown(o.latitude)} onApply={(x) => town(i, "latitude", x)} /></td>
-                    <td>{isObj(o.place) && <span className="note" title="Placed by hand in the block">placed </span>}
-                      <button className="icon" aria-label={`Remove town ${i + 1}`} title="Remove the town" onClick={() => onEdit([{ op: "remove", path: [...path, "towns", i] }], `Remove the town ${shown(o.name)}`)}>×</button></td>
-                  </tr>
-                );
-              })}
-              <tr>
-                <td><input aria-label="New town name" size={12} placeholder="name" value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} /></td>
-                <td><input aria-label="New town longitude" size={6} placeholder="lon" value={add.lon} onChange={(e) => setAdd({ ...add, lon: e.target.value })} /></td>
-                <td><input aria-label="New town latitude" size={6} placeholder="lat" value={add.lat} onChange={(e) => setAdd({ ...add, lat: e.target.value })}
-                  onKeyDown={(e) => { if (e.key === "Enter") addTown(); }} /></td>
-                <td><button onClick={addTown}>Add town</button></td>
-              </tr>
-            </tbody>
-          </table>
-          {addBad && <p className="error" role="alert">{addBad}</p>}
+          <TownTable towns={towns} path={[...path, "towns"]} onEdit={onEdit} />
         </>}
       </fieldset>
     </section>
@@ -499,5 +455,63 @@ function ItemList({ items, path, shapes, onEdit }: { items: JsonValue[]; path: J
         <button disabled={!parameter.trim()} onClick={() => { onEdit([{ op: "insert", path, index: items.length, value: { type, parameter: parameter.trim() } }], `Add a ${type} item`); setParameter(""); }}>Add item</button>
       </div>
     </div>
+  );
+}
+
+/**
+ * The towns of a block or the locations of a table (`[{name, longitude, latitude, ...}]` at `path`): a row per town
+ * whose cells apply on Enter, × removes one, the last row adds one. A missing list is made by the first town.
+ */
+export function TownTable({ towns, path, onEdit, label = "Towns", keepOne }: { towns: JsonValue[] | undefined; path: JsonPath; onEdit: Edit; label?: string; /** the list may not become empty */ keepOne?: boolean }) {
+  const [add, setAdd] = useState({ name: "", lon: "", lat: "" });
+  const [addBad, setAddBad] = useState<string>();
+  const list = towns ?? [];
+  const town = (i: number, key: string, t: string): string | undefined => {
+    const numeric = key === "longitude" || key === "latitude";
+    const v: JsonValue = numeric ? Number(t) : t.trim();
+    if (numeric && (t.trim() === "" || !Number.isFinite(v as number))) return "Enter a number";
+    if (key === "longitude" && Math.abs(v as number) > 180) return "Between -180 and 180";
+    if (key === "latitude" && Math.abs(v as number) > 90) return "Between -90 and 90";
+    if (!numeric && v === "") return "Enter a name";
+    onEdit([{ op: "set", path: [...path, i, key], value: v }], `Set the ${key} of a town`);
+    return undefined;
+  };
+  const addTown = () => {
+    const lon = Number(add.lon), lat = Number(add.lat);
+    if (!add.name.trim()) { setAddBad("Enter a name"); return; }
+    if (add.lon.trim() === "" || add.lat.trim() === "" || !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90) { setAddBad("Enter the longitude and latitude"); return; }
+    const value = { name: add.name.trim(), longitude: lon, latitude: lat };
+    onEdit([towns ? { op: "insert", path, index: list.length, value } : { op: "set", path, value: [value] }], `Add the town ${value.name}`);
+    setAdd({ name: "", lon: "", lat: "" }); setAddBad(undefined);
+  };
+  return (
+    <>
+      <table className="press-towns" aria-label={label}>
+        <thead><tr><th>Town</th><th>Longitude</th><th>Latitude</th><th /></tr></thead>
+        <tbody>
+          {list.map((t, i) => {
+            const o = isObj(t) ? t : {};
+            return (
+              <tr key={i}>
+                <td><Field label={`Name of town ${i + 1}`} size={12} value={shown(o.name)} onApply={(x) => town(i, "name", x)} /></td>
+                <td><Field label={`Longitude of town ${i + 1}`} numeric size={6} value={shown(o.longitude)} onApply={(x) => town(i, "longitude", x)} /></td>
+                <td><Field label={`Latitude of town ${i + 1}`} numeric size={6} value={shown(o.latitude)} onApply={(x) => town(i, "latitude", x)} /></td>
+                <td>{isObj(o.place) && <span className="note" title="Placed by hand in the block">placed </span>}
+                  <button className="icon" aria-label={`Remove town ${i + 1}`} title="Remove the town" disabled={keepOne && list.length === 1}
+                    onClick={() => onEdit([{ op: "remove", path: [...path, i] }], `Remove the town ${shown(o.name)}`)}>×</button></td>
+              </tr>
+            );
+          })}
+          <tr>
+            <td><input aria-label="New town name" size={12} placeholder="name" value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} /></td>
+            <td><input aria-label="New town longitude" size={6} placeholder="lon" value={add.lon} onChange={(e) => setAdd({ ...add, lon: e.target.value })} /></td>
+            <td><input aria-label="New town latitude" size={6} placeholder="lat" value={add.lat} onChange={(e) => setAdd({ ...add, lat: e.target.value })}
+              onKeyDown={(e) => { if (e.key === "Enter") addTown(); }} /></td>
+            <td><button onClick={addTown}>Add town</button></td>
+          </tr>
+        </tbody>
+      </table>
+      {addBad && <p className="error" role="alert">{addBad}</p>}
+    </>
   );
 }
