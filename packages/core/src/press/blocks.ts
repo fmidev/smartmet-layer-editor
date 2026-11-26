@@ -51,6 +51,8 @@ export function newMap(qid: string, x: number, y: number, o: MapOptions = {}): O
     if (o.symbols) out.symbols = o.symbols;
     out.towns = MAP_TOWNS.map(([name, longitude, latitude]) => ({ name, longitude, latitude }));
     out.show = ["symbol", "temperature"];
+    // the font of the numbers and names at the towns, centred under the symbols
+    out.attributes = { "font-family": "Roboto", "font-size": "9px", "text-anchor": "middle" };
   }
   return out;
 }

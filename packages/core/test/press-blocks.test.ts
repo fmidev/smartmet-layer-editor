@@ -13,7 +13,8 @@ describe("new blocks", () => {
       qid: "c", layer_type: MAP_BLOCK_TYPE, x: 1, y: 2, width: 180, height: 295, area: "finland",
       contours: [{ parameter: "Temperature", isobands: "json:isobands/temperature.json" }] });
     const both = newMap("b", 0, 0, { area: "finland", contours: [{ parameter: "Temperature" }], towns: true });
-    expect(Object.keys(both)).toEqual(["qid", "layer_type", "x", "y", "width", "height", "area", "contours", "towns", "show"]);
+    expect(Object.keys(both)).toEqual(["qid", "layer_type", "x", "y", "width", "height", "area", "contours", "towns", "show", "attributes"]);
+    expect(both.attributes).toEqual({ "font-family": "Roboto", "font-size": "9px", "text-anchor": "middle" });
     expect(MAP_BLOCK_TYPE).not.toBe("map"); // the Dali GIS map layer
   });
   it("a superblock with its defaults", () => {

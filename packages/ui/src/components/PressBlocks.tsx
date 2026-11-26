@@ -8,6 +8,7 @@ import type { PressBlocksDto } from "@smartmet-layer-editor/server/dto";
 import { api } from "../api";
 import { formatRoute } from "../route";
 import { useHelpTopic } from "../help/Help";
+import { FontRow } from "./PressTable";
 
 type Obj = { [k: string]: JsonValue };
 const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -306,6 +307,7 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
   return (
     <section className="press-block-form" aria-label="Weather map">
       <Placement obj={obj} path={path} keys={["x", "y", "width", "height"]} onEdit={onEdit} />
+      {Array.isArray(obj.towns) && <FontRow obj={obj} path={path} onEdit={onEdit} />}
       <div className="press-block-row">
         <NameSelect label="Area" value={typeof obj.area === "string" ? obj.area : undefined} names={blocks?.areas.filter((a) => !a.problem).map((a) => a.name) ?? []}
           none="(none)" onPick={(v) => onEdit(setOrRemove(path, "area", v, obj.area !== undefined), v ? `Area ${v}` : "Remove the area")} />
