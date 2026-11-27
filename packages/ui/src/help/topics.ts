@@ -190,6 +190,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     rows: [
       ["Enter or leaving a field", "Saves the value; the page shows it about 10 s later"],
       ["Add location, remove", "Adds or removes a row of a location list, such as the towns of a table, a map or sunrise and sunset (one row always stays)"],
+      ["Column (sunrise and sunset towns)", "The town's distance from the first column; empty: the block's step"],
       ["A field of several layers", "Some fields set the same setting in several layers (the towns and box of a map shown at four times): one change writes them all"],
     ],
   },

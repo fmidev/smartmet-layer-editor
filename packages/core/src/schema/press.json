@@ -881,6 +881,12 @@
           "name": "palette",
           "type": "string"
         },
+        "preview": {
+          "default": "none",
+          "doc": "Only the key `min_stroke_width`, a number above 0 and at most 100; anything else throws — Screen previews, see 3.2. The hash includes it only when set.",
+          "name": "preview",
+          "type": "object"
+        },
         "settings": {
           "default": "none",
           "doc": "Path relative to the customer directory, same path rules as `palette` (checked for every output type) — The customer switches file read by layer and view conditions, see 9.6. A missing file means empty settings.",
@@ -1801,6 +1807,12 @@
           "doc": "Box half-sizes in layer pixels, positive. A point is compared with the accepted points within ` — Δx — < dx` and ` — Δy — < dy` of its drawn position.",
           "name": "dy",
           "type": "number"
+        },
+        "group": {
+          "default": "none",
+          "doc": "Opt-in. Pointgrid layers of one product rendering with the same `group` share one list of accepted points, in draw order (the qdpress list of one `#Segment`, kept over all its time steps and never cleared). Compared in page coordinates, see below. Without `group` every layer has its own list (unchanged; the hash includes `group` only when set). Not a non-empty string throws.",
+          "name": "group",
+          "type": "string"
         },
         "round": {
           "default": "1",

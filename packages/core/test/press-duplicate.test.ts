@@ -29,4 +29,16 @@ describe("duplicate a press layer", () => {
   it("an unknown qid is refused", () => {
     expect(duplicateEdits(product, "nope")).toMatchObject({ ok: false });
   });
+
+  it("a time step of a segment keeps its pointgrid thinning group (the steps share one point list)", () => {
+    const seg = { views: [{ qid: "page", layers: [
+      { qid: "seg_1", layer_type: "pointgrid", x: 0, width: 50, thin: { distance: 10, group: "seg" } },
+    ] }] };
+    const r = duplicateEdits(seg, "seg_1");
+    if (!r.ok) throw new Error(r.reason);
+    const e = r.edits[0]!;
+    const ins = (e.op === "insert" ? e.value : {}) as { [k: string]: JsonValue };
+    expect(ins.qid).toBe("seg_2");
+    expect(ins.thin).toEqual({ distance: 10, group: "seg" });
+  });
 });

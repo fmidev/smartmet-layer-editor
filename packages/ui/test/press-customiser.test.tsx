@@ -133,4 +133,22 @@ describe("page render after a save", () => {
       { op: "set", path: ["views", 0, "layers", 1, "towns", 0, "name"], value: "Kaskö" },
     ]);
   });
+
+  it("sunrise and sunset towns with column positions: the column is shown and edited, empty removes it", async () => {
+    const sun: JsonValue = { template: { fields: [{ label: "Sun towns", qid: "sun", key: "settings.towns" }] }, views: [{ qid: "page", layers: [
+      { qid: "sun", layer_type: "superblock", definition: "sun_times", settings: { towns: [{ name: "Vasa", longitude: 21.6, latitude: 63.1, x: 0 }, { name: "Oulu", longitude: 25.5, latitude: 65, x: 66 }] } },
+    ] }] };
+    render(<PressCustomiser file={F} hash="h0" root={sun} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    const col = screen.getByLabelText("Column of location 2");
+    expect(col).toHaveProperty("value", "66");
+    fireEvent.change(col, { target: { value: "70" } });
+    fireEvent.keyDown(col, { key: "Enter" });
+    await act(async () => {});
+    expect(lastEdit().edits[0].json).toEqual([{ op: "set", path: ["views", 0, "layers", 0, "settings", "towns", 1, "x"], value: 70 }]);
+    fireEvent.change(col, { target: { value: "" } });
+    fireEvent.keyDown(col, { key: "Enter" });
+    await act(async () => {});
+    expect(lastEdit().edits[0].json).toEqual([{ op: "remove", path: ["views", 0, "layers", 0, "settings", "towns", 1, "x"] }]);
+  });
 });

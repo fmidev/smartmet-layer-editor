@@ -77,21 +77,25 @@ function CustomField({ field, disabled, onEdit: edit }: { field: TemplateField; 
 function LocationList({ path, value, exists, disabled, onEdit }: { path: JsonPath; value: JsonValue[]; exists: boolean; disabled: boolean; onEdit: (e: JsonEdit[], label: string) => void }) {
   const rows = value.map((v) => (isObj(v) ? v : {}));
   const setCell = (i: number, key: string, v: JsonValue) => onEdit([{ op: "set", path: [...path, i, key], value: v }], `Set location ${i + 1} ${key}`);
+  // a column position (sunrise and sunset towns: x from the first column, else the step): shown when a row has one
+  const hasX = rows.some((r) => typeof r.x === "number");
+  const setX = (i: number, t: string) => onEdit(t.trim() === "" ? [{ op: "remove", path: [...path, i, "x"] }] : [{ op: "set", path: [...path, i, "x"], value: Number(t) }], `Set location ${i + 1} column`);
   return (
     <table className="press-locations">
-      <thead><tr><th>Name</th><th>Longitude</th><th>Latitude</th><th /></tr></thead>
+      <thead><tr><th>Name</th><th>Longitude</th><th>Latitude</th>{hasX && <th title="The column's distance from the first column; empty: the step">Column</th>}<th /></tr></thead>
       <tbody>
         {rows.map((r, i) => (
           <tr key={i}>
             <td><Cell label={`Name of location ${i + 1}`} value={typeof r.name === "string" ? r.name : ""} disabled={disabled} onApply={(t) => setCell(i, "name", t)} /></td>
             <td><Cell label={`Longitude of location ${i + 1}`} numeric value={typeof r.longitude === "number" ? String(r.longitude) : ""} disabled={disabled} onApply={(t) => setCell(i, "longitude", Number(t))} /></td>
             <td><Cell label={`Latitude of location ${i + 1}`} numeric value={typeof r.latitude === "number" ? String(r.latitude) : ""} disabled={disabled} onApply={(t) => setCell(i, "latitude", Number(t))} /></td>
+            {hasX && <td><Cell label={`Column of location ${i + 1}`} numeric optional value={typeof r.x === "number" ? String(r.x) : ""} disabled={disabled} onApply={(t) => setX(i, t)} /></td>}
             <td><button className="link" disabled={disabled || rows.length <= 1} aria-label={`Remove location ${i + 1}`} title={rows.length <= 1 ? "A layer needs at least one location" : undefined}
               onClick={() => onEdit([{ op: "remove", path: [...path, i] }], `Remove location ${typeof r.name === "string" ? r.name : i + 1}`)}>remove</button></td>
           </tr>
         ))}
       </tbody>
-      <tfoot><tr><td colSpan={4}>
+      <tfoot><tr><td colSpan={hasX ? 5 : 4}>
         <button disabled={disabled} onClick={() => {
           const place: JsonValue = { name: "New place", longitude: 0, latitude: 0 };
           onEdit(exists ? [{ op: "insert", path, index: rows.length, value: place }] : [{ op: "set", path, value: [place] }], "Add location");
@@ -101,13 +105,13 @@ function LocationList({ path, value, exists, disabled, onEdit }: { path: JsonPat
   );
 }
 
-function Cell({ label, value, numeric, disabled, onApply }: { label: string; value: string; numeric?: boolean; disabled: boolean; onApply: (t: string) => void }) {
+function Cell({ label, value, numeric, optional, disabled, onApply }: { label: string; value: string; numeric?: boolean; optional?: boolean; disabled: boolean; onApply: (t: string) => void }) {
   const [text, setText] = useState(value);
   const [bad, setBad] = useState(false);
   useEffect(() => { setText(value); setBad(false); }, [value]);
   const apply = () => {
     if (text === value) return;
-    if (numeric && (text.trim() === "" || !Number.isFinite(Number(text)))) { setBad(true); return; }
+    if (numeric && !(optional && text.trim() === "") && (text.trim() === "" || !Number.isFinite(Number(text)))) { setBad(true); return; }
     onApply(text);
   };
   return <input aria-label={label} aria-invalid={bad} className={bad ? "bad" : undefined} disabled={disabled} value={text} inputMode={numeric ? "decimal" : undefined}
