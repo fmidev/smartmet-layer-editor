@@ -7,6 +7,8 @@ const ctx: CatalogContext = {
     { name: "savo", bounds: [25.4, 61.3, 30.8, 63.9], aspect: 1.07 },
     { name: "europe", bounds: [-30, 25, 60, 75], aspect: 0.73, gridProducer: "ecmwf_eurooppa_pinta" },
     { name: "broken", problem: "has no projection" },
+    { name: "skandinavia", bounds: [2.04, 50.03, 41.94, 71.47], aspect: 0.85, gridProducer: "ecmwf_eurooppa_pinta_xh",
+      projection: { crs: "+proj=stere +lat_0=90 +lat_ts=60 +lon_0=23 +R=6371220 +units=m +no_defs", bboxcrs: "EPSG:4326", x1: 2.04, y1: 50.03, x2: 41.94, y2: 71.47 } },
   ],
   symbolSets: [
     { set: "fmi/table", parameter: "WeatherSymbol3", values: { "1": "symbol_1", "2": "symbol_2", "21": "symbol_21" }, scale: 0.9 },
@@ -21,7 +23,7 @@ type Obj = { [k: string]: JsonValue };
 describe("press catalogue", () => {
   it("lists tables, maps of the customer's areas (one regional map per regional area) and texts", () => {
     const items = catalogue(ctx);
-    expect(items.map((i) => i.id)).toEqual(["table-domestic", "table-europe", "table-holiday", "map-finland", "map-finland-4days", "map-region-savo", "map-europe", "text-forecast", "block-sun", "text-made"]);
+    expect(items.map((i) => i.id)).toEqual(["table-domestic", "table-europe", "table-holiday", "map-finland", "map-finland-4days", "map-region-savo", "map-europe", "map-pressure", "text-forecast", "block-sun", "text-made"]);
     expect(items.filter((i) => i.problem)).toEqual([]);
   });
 
@@ -93,5 +95,25 @@ describe("press catalogue", () => {
     const p = newPressProduct({ title: "x", language: "fi", width: 158, height: 150, unit: "mm" });
     const r = insertLayerEdits(p, catalogue(ctx)[0]!.make("table_domestic", 20, 20), {});
     expect(r).toMatchObject({ ok: true, qid: "table_domestic" });
+  });
+
+  it("a pressure map: isobars every 5 hPa and the centres by persistence with the same interval, in the area's frame", () => {
+    const g = catalogue(ctx).find((i) => i.id === "map-pressure")!.make("p", 10, 20);
+    expect(g).toMatchObject({ qid: "p", layer_type: "group", x: 10, y: 20 });
+    const [map, centres] = g.layers as Obj[];
+    expect(map).toMatchObject({ qid: "p_map", layer_type: "weathermap", area: "skandinavia", x: 0, y: 0, width: 200, height: 170 });
+    const contour = (map!.contours as Obj[])[0]!;
+    expect(contour).toMatchObject({ parameter: "Pressure", producer: "ecmwf_eurooppa_pinta_xh" });
+    const values = (contour.isolines as Obj[]).map((l) => l.value as number);
+    expect(values[1]! - values[0]!).toBe(5);
+    expect(values).toContain(1000);
+    expect(centres).toMatchObject({
+      qid: "p_centres", layer_type: "centres", parameter: "Pressure", producer: "ecmwf_eurooppa_pinta_xh", method: "persistence", interval: 5,
+      projection: { crs: "+proj=stere +lat_0=90 +lat_ts=60 +lon_0=23 +R=6371220 +units=m +no_defs", x1: 2.04, xsize: 200, ysize: 170 },
+      high: { text: "K" }, low: { text: "M" }, at: map!.at,
+    });
+    // without a projected area preset there is nothing to draw it in
+    const none = catalogue({ ...ctx, areas: ctx.areas.filter((a) => a.name !== "skandinavia" && a.name !== "europe") }).find((i) => i.id === "map-pressure")!;
+    expect(none.problem).toMatch(/skandinavia/);
   });
 });

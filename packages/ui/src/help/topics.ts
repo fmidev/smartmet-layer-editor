@@ -61,6 +61,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Filter", "Shows the components whose name or description contains the text"],
       ["Tables", "Kotimaa (ten towns, five days), Eurooppa (ten capitals) and Lomakohteet (ten destinations, three days): a title, the weekdays, a symbol and the day's highest temperature per day, every other row striped. Foreign tables read press_pointforecast; change it in the table's Data"],
       ["Maps", "Suomi (one map), Suomi 4 päivää (2 × 2 small maps with weekdays), a regional map of every area preset inside Finland (the towns inside the area, apart from each other) and Eurooppa: the temperature colours clipped to Finland with its border, symbols and temperatures"],
+      ["Painekartta (pressure map)", "Isobars every 5 hPa over the land and borders of the skandinavia (else europe) area preset, and the highs (K) and lows (M) found by method persistence: a centre needs a closed drawn isobar, so its interval is the isobar interval; the letters stay steady from one map of the forecast to the next. Change both intervals together"],
       ["Texts and blocks", "The national forecast text (source suomineito), sunrise and sunset (the sun_times superblock) and the time the forecast was made"],
       ["A greyed card", "The customer lacks what it needs; the card says what (an area preset, a symbol set with a mapping, a superblock)"],
       ["Esc, or a click outside", "Closes the catalogue"],

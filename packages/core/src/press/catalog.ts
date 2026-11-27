@@ -11,7 +11,8 @@ type Obj = { [k: string]: JsonValue };
 
 /** What the catalogue can use of a customer (the press blocks of the server, PressBlocksDto). */
 export interface CatalogContext {
-  areas: { name: string; problem?: string; bounds?: [number, number, number, number]; aspect?: number; /** the grid data of the area (contours) */ gridProducer?: string }[];
+  areas: { name: string; problem?: string; bounds?: [number, number, number, number]; aspect?: number; /** the grid data of the area (contours) */ gridProducer?: string;
+    /** the preset's projection object: a layer drawn in the area's frame (the pressure centres) */ projection?: { [k: string]: JsonValue } }[];
   symbolSets: { set: string; parameter?: string; values?: Record<string, string>; scale?: number; problem?: string }[];
   isobands: { name: string; value: string; css?: string }[];
   shapes: { name: string; value: string }[];
@@ -102,6 +103,8 @@ export function townsIn(bounds: [number, number, number, number], n: number, lis
 
 const FONT = "Roboto";
 /** The countries of the world (Natural Earth, in the SmartMet GIS database). */
+/** The isobar interval of the pressure map, hPa: also the interval of its centres (method persistence). */
+const ISOBAR = 5;
 const COUNTRIES: Obj = { schema: "natural_earth", table: "admin_0_countries", minarea: 100, mindistance: 1 };
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -229,6 +232,37 @@ export function catalogue(ctx: CatalogContext): CatalogItem[] {
     id: "map-europe", group: "maps", title: "Eurooppa (Europe map)", detail: "Temperature colours and the weather in eight capitals", base: "europe_map",
     size: [200, r1(200 * (eu?.aspect ?? 0.73))], sketch: "map", ...(eu ? {} : { problem: noArea("europe") }),
     make: (qid, x, y) => ({ ...mapBlock(ctx, qid, "europe", x, y, 200, eu?.aspect ?? 0.73, EUROPEAN_CITIES.filter(([n]) => !["Tallinna", "Kööpenhamina"].includes(n)), 1, 8), producer: "press_pointforecast" }),
+  });
+
+  // a pressure map: isobars every ISOBAR hPa, the highs and lows by method persistence with the same interval (a
+  // centre needs a closed drawn isobar), in the frame of the area's projection sized as the map
+  const pa = ["skandinavia", "europe"].map((n) => area(ctx, n)).find((a) => a?.projection !== undefined);
+  const pAspect = pa?.aspect ?? 0.85;
+  items.push({
+    id: "map-pressure", group: "maps", title: "Painekartta (pressure map)", base: "pressure_map",
+    detail: `Isobars every ${ISOBAR} hPa with the highs (K) and lows (M) of the whole forecast, steady from map to map${pa ? ` (${pa.name})` : ""}`,
+    size: [200, r1(200 * pAspect)], sketch: "map", ...(pa ? {} : { problem: "The customer has no area preset 'skandinavia' or 'europe' with a projection" }),
+    make(qid, x, y) {
+      const a = pa!, width = 200, height = r1(width * pAspect);
+      const at: Obj = { day: 1, hour: 12, localtime: "utc" };
+      const producer: Obj = a.gridProducer ? { producer: a.gridProducer } : {};
+      const isolines: Obj[] = [];
+      for (let v = 940; v <= 1060; v += ISOBAR) isolines.push({ value: v });
+      const map: Obj = {
+        qid: `${qid}_map`, layer_type: MAP_BLOCK_TYPE, x: 0, y: 0, width, height, area: a.name, at,
+        background: { map: COUNTRIES, attributes: { fill: "#eeeeea", stroke: "#999999", "stroke-width": 0.4 } },
+        contours: [{ parameter: "Pressure", ...producer, isolines, isoline_attributes: { fill: "none", stroke: "#000000", "stroke-width": 0.6 } }],
+      };
+      const centres: Obj = {
+        qid: `${qid}_centres`, layer_type: "centres", parameter: "Pressure", ...producer, at,
+        method: "persistence", interval: ISOBAR,
+        projection: { ...a.projection!, xsize: width, ysize: height },
+        high: { text: "K" }, low: { text: "M" },
+        value: { format: { precision: 0 }, dy: 12 },
+        attributes: { "font-family": FONT, "font-size": "14px", "font-weight": "bold", "text-anchor": "middle" },
+      };
+      return { qid, layer_type: "group", x, y, layers: [map, centres] };
+    },
   });
 
   items.push({

@@ -99,7 +99,7 @@ describe("press blocks", () => {
     const co = openCheckout(nodeFs, fx.conf);
     const d = pressBlocks(co, "news")!;
     expect(d.areas).toEqual([{ name: "bad", file: "dali/customers/news/areas/bad.json", problem: "not a JSON object" },
-      { name: "finland", file: "dali/customers/news/areas/finland.json", cellM: 7490, gridProducer: "pal" }]);
+      { name: "finland", file: "dali/customers/news/areas/finland.json", cellM: 7490, gridProducer: "pal", projection: { crs: "EPSG:3067" } }]);
     expect(d.symbolSets).toEqual([{ set: "fmi/laitos", file: "dali/customers/news/symbols/fmi/laitos/mapping.json", parameter: "WeatherSymbol3", values: { 1: "selkea" }, scale: 0.15 }]);
     expect(d.isobands).toEqual([
       { name: "temperature", value: "json:isobands/temperature.json", file: "dali/customers/news/layers/isobands/temperature.json", css: "isobands/temperature.css" },
