@@ -88,4 +88,43 @@ describe("press templates", () => {
       { op: "set", path: ["title"], value: "t" },
     ]);
   });
+  describe("a field named by a path array (a set key of a repeat copy has dots)", () => {
+    const loc = (name: string) => ({ name, longitude: 1, latitude: 2 });
+    const rep: any = {
+      template: { fields: [
+        { label: "Areas 2", qid: "seas", path: ["copies", 1, "set", "wind.locations"], also: [{ qid: "seas", path: ["copies", 1, "set", "waves.locations"] }] },
+        { label: "Areas 1", qid: "wind", key: "locations", also: [{ qid: "waves" }] },
+        { label: "Nothing", qid: "seas" },
+        { label: "Bad path", qid: "seas", path: ["copies", { x: 1 }] },
+      ] },
+      views: [{ qid: "v", layers: [{ qid: "seas", layer_type: "repeat", count: 2, grid: { dy: 100 },
+        copies: [{}, { set: { "wind.locations": [loc("B")], "waves.locations": [loc("B")] } }],
+        layers: [{ qid: "wind", layer_type: "table", locations: [loc("A")] }, { qid: "waves", layer_type: "table", locations: [loc("A")] }] }] }],
+    };
+    it("resolves the path, the value and the inner layer's documentation", () => {
+      const [a2, a1, none, bad] = templateFields(rep);
+      expect(a2!.path).toEqual(["views", 0, "layers", 0, "copies", 1, "set", "wind.locations"]);
+      expect(a2!.value).toEqual([loc("B")]);
+      expect(a2!.doc?.type).toBe("[Press table locations]");
+      expect(a2!.key).toBe("copies.1.set.wind.locations");
+      expect(a2!.linked).toEqual([["views", 0, "layers", 0, "copies", 1, "set", "waves.locations"]]);
+      expect(a1!.path).toEqual(["views", 0, "layers", 0, "layers", 0, "locations"]);
+      expect(none!.problem).toBe("The field has no key");
+      expect(bad!.problem).toBe("The field's path must be strings and indices");
+    });
+    it("linked edits write the copy's set of the other table too", () => {
+      const [a2] = templateFields(rep);
+      expect(linkedEdits(a2!, [{ op: "set", path: [...a2!.path!, 0, "name"], value: "C" }])).toEqual([
+        { op: "set", path: ["views", 0, "layers", 0, "copies", 1, "set", "wind.locations", 0, "name"], value: "C" },
+        { op: "set", path: ["views", 0, "layers", 0, "copies", 1, "set", "waves.locations", 0, "name"], value: "C" },
+      ]);
+    });
+    it("exposing a setting whose path has a key with dots writes the path form", () => {
+      const q = structuredClone(rep);
+      q.template.fields = [];
+      const r = exposeEdits(q, ["views", 0, "layers", 0, "copies", 1, "set", "waves.locations"], "Waves 2");
+      expect(r.ok && r.edits).toEqual([{ op: "insert", path: ["template", "fields"], index: 0, value: { label: "Waves 2", qid: "seas", path: ["copies", 1, "set", "waves.locations"] } }]);
+      expect(isExposed(rep, ["views", 0, "layers", 0, "copies", 1, "set", "wind.locations"])).toBe(true);
+    });
+  });
 });

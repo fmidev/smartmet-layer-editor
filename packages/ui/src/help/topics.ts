@@ -226,6 +226,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Add location, remove", "Adds or removes a row of a location list, such as the towns of a table, a map or sunrise and sunset (one row always stays)"],
       ["Column (sunrise and sunset towns)", "The town's distance from the first column; empty: the block's step"],
       ["A field of several layers", "Some fields set the same setting in several layers (the towns and box of a map shown at four times): one change writes them all"],
+      ["A field of one copy of a repeat", "Sets that copy's own value (the sea areas of the second group, the cities of the second table); the other copies keep theirs"],
     ],
   },
   {

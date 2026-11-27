@@ -1,6 +1,7 @@
 // The template block of a press product (editor metadata the renderer ignores): its title and description, and
 // the fields the template customiser shows. A field names a setting by the qid of its layer (absent: the product
-// root) and a dotted key inside it ("press.page.width", "cells.0.parameter").
+// root) and a dotted key inside it ("press.page.width", "cells.0.parameter"), or by a path array instead of the key
+// when a key has dots itself: the set of a repeat copy, ["copies", 2, "set", "north_wind.locations"].
 
 import type { JsonEdit } from "../jsondoc/edit.js";
 import { settingDoc, structSchema, typeForms, type SettingDoc } from "../schema/schema.js";
@@ -13,6 +14,7 @@ const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v
 export interface TemplateField {
   label: string;
   qid?: string;
+  /** the dotted key, or the field's path array joined with dots (for display) */
   key: string;
   /** the setting's path in the product, undefined when it cannot be found */
   path?: JsonPath;
@@ -39,6 +41,15 @@ export function templateInfo(product: JsonValue): { title?: string; description?
 }
 
 const keyPath = (key: string): JsonPath => key.split(".").map((k) => (/^\d+$/.test(k) ? Number(k) : k));
+const isPath = (v: JsonValue | undefined): v is JsonPath =>
+  Array.isArray(v) && v.length > 0 && v.every((k) => (typeof k === "string" && k !== "") || (typeof k === "number" && Number.isInteger(k) && k >= 0));
+
+/** The relative path of a field or an also entry: its path array, else its dotted key (else the fallback key). */
+function relPath(o: Obj, fallback?: JsonPath): JsonPath | "bad" | undefined {
+  if (o.path !== undefined) return isPath(o.path) ? o.path : "bad";
+  if (typeof o.key === "string" && o.key !== "") return keyPath(o.key);
+  return fallback;
+}
 const layerTypeOf = (v: JsonValue | undefined): string | undefined =>
   isObj(v) ? (typeof v.layer_type === "string" ? v.layer_type : v.tag !== undefined || v.tags !== undefined ? "tag" : undefined) : undefined;
 
@@ -64,31 +75,46 @@ function base(tree: PressNode[], qid: string | undefined): PressNode | "root" | 
   return undefined;
 }
 
+/**
+ * The documentation of the setting at rel inside the layer of node b; inside a repeat copy's set
+ * (["copies", i, "set", "<inner qid>.<key path>"]) that of the inner layer's setting the key names.
+ */
+function layerDocAt(product: JsonValue, b: PressNode, rel: JsonPath): SettingDoc | undefined {
+  const layerType = layerTypeOf(valueAt(product, b.path));
+  if (layerType === "repeat" && rel.length === 4 && rel[0] === "copies" && rel[2] === "set" && typeof rel[3] === "string") {
+    const [q, ...k] = rel[3].split(".");
+    const inner = k.length ? [...walk(b.children)].find((n) => n.qid === q) : undefined;
+    return inner ? docAt(layerTypeOf(valueAt(product, inner.path)), keyPath(k.join("."))) : undefined;
+  }
+  return docAt(layerType, rel);
+}
+
 export function templateFields(product: JsonValue): TemplateField[] {
   if (!isObj(product) || !isObj(product.template) || !Array.isArray(product.template.fields)) return [];
   const tree = pressTree(product);
   return product.template.fields.map((f, index): TemplateField => {
     const o = isObj(f) ? f : {};
     const label = typeof o.label === "string" ? o.label : `Field ${index + 1}`;
-    const key = typeof o.key === "string" ? o.key : "";
     const qid = typeof o.qid === "string" ? o.qid : undefined;
+    const rel = relPath(o);
+    const key = Array.isArray(rel) ? rel.join(".") : typeof o.key === "string" ? o.key : "";
     const field: TemplateField = { label, key, index, ...(qid !== undefined ? { qid } : {}) };
-    if (key === "") return { ...field, problem: "The field has no key" };
+    if (rel === "bad") return { ...field, problem: "The field's path must be strings and indices" };
+    if (rel === undefined) return { ...field, problem: "The field has no key" };
     const b = base(tree, qid);
     if (b === undefined) return { ...field, problem: `No layer has the qid ${qid}` };
-    const rel = keyPath(key);
     const path = b === "root" ? rel : [...b.path, ...rel];
-    const layerType = b === "root" ? undefined : layerTypeOf(valueAt(product, b.path));
-    const doc = docAt(layerType, rel);
+    const doc = b === "root" ? docAt(undefined, rel) : layerDocAt(product, b, rel);
     const value = valueAt(product, path);
     const linked: JsonPath[] = [];
     for (const a of Array.isArray(o.also) ? o.also : []) {
       const ao = isObj(a) ? a : {};
       const aqid = typeof ao.qid === "string" ? ao.qid : undefined;
-      const akey = typeof ao.key === "string" && ao.key !== "" ? ao.key : key;
+      const arel = relPath(ao, rel);
+      if (arel === "bad" || arel === undefined) return { ...field, problem: "The field's path must be strings and indices" };
       const ab = base(tree, aqid);
       if (ab === undefined) return { ...field, problem: `No layer has the qid ${aqid} (also)` };
-      linked.push(ab === "root" ? keyPath(akey) : [...ab.path, ...keyPath(akey)]);
+      linked.push(ab === "root" ? arel : [...ab.path, ...arel]);
     }
     return { ...field, path, ...(value !== undefined ? { value } : {}), ...(doc ? { doc } : {}), ...(linked.length ? { linked } : {}) };
   });
@@ -118,7 +144,9 @@ export function exposeEdits(product: JsonValue, path: JsonPath, label: string | 
   let owner: PressNode | undefined;
   for (const n of walk(pressTree(product))) if (n.qid !== undefined && n.path.length < path.length && samePath(n.path, path.slice(0, n.path.length)) && (!owner || n.path.length > owner.path.length)) owner = n;
   const rel = owner ? path.slice(owner.path.length) : path;
-  const field: Obj = { label, ...(owner ? { qid: owner.qid! } : {}), key: rel.join(".") };
+  // a key with dots of its own (a repeat copy's set key) cannot be dotted: the path array names it
+  const dotted = rel.some((k) => typeof k === "string" && (k.includes(".") || /^\d+$/.test(k)));
+  const field: Obj = { label, ...(owner ? { qid: owner.qid! } : {}), ...(dotted ? { path: rel } : { key: rel.join(".") }) };
   const t = isObj(product) ? product.template : undefined;
   if (!isObj(t)) return { ok: true, edits: [{ op: "set", path: ["template"], value: { fields: [field] } }] };
   if (!Array.isArray(t.fields)) return { ok: true, edits: [{ op: "set", path: ["template", "fields"], value: [field] }] };
