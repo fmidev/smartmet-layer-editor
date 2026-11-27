@@ -120,7 +120,7 @@ export function PressBrowse({ tree, customer: preset }: { tree?: TreeDto; custom
 
 /**
  * Clone…: a demo copy of the product in the same customer (sharing its partials, artwork and superblocks): the
- * source text with its own title and no template.from, created by the write path (never overwrites), opened in
+ * source text with its own title (a copy of a template points at its source in template.from), created by the write path (never overwrites), opened in
  * the Press view. The folder defaults to demos/ where the customer has one.
  */
 function CloneDialog({ source, customer, folders, existing, onCancel }: {
@@ -148,7 +148,7 @@ function CloneDialog({ source, customer, folders, existing, onCancel }: {
       if (src.text === undefined) { setError("The product cannot be read as text"); return; }
       const value = parseJsonDoc(src.text).value;
       if (value === undefined) { setError("The product is not valid JSON"); return; }
-      const out = await saveBatch({ edits: [{ file, baseHash: "", create: src.text, json: demoCopyEdits(value, title.trim()) }], label: `Clone ${source.name} as ${rel}` });
+      const out = await saveBatch({ edits: [{ file, baseHash: "", create: src.text, json: demoCopyEdits(value, title.trim(), source.file) }], label: `Clone ${source.name} as ${rel}` });
       if (out.kind !== "saved") { setError(out.kind === "conflict" ? "A file of this name appeared meanwhile" : out.kind === "refused" ? out.reason : out.message); return; }
       window.location.hash = formatRoute({ view: "product", file, mode: "press" });
     } catch (e) {

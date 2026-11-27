@@ -95,11 +95,17 @@ describe("add layer", () => {
     }
   });
 
-  it("a demo copy: its own title, no template.from", () => {
-    expect(demoCopyEdits({ title: "a", template: { from: "x.json", fields: [] } }, "b")).toEqual([
+  it("a demo copy: its own title; a copy of a template or of a template copy points at its source", () => {
+    const src = "dali/customers/p/products/tpl/front.json";
+    expect(demoCopyEdits({ title: "a", template: { from: "x.json", fields: [] } }, "b", src)).toEqual([
       { op: "set", path: ["title"], value: "b" },
-      { op: "remove", path: ["template", "from"] },
+      { op: "set", path: ["template", "from"], value: src },
     ]);
-    expect(demoCopyEdits({ title: "a" }, "b")).toEqual([{ op: "set", path: ["title"], value: "b" }]);
+    // a template's copy keeps its fields but stays out of the template list
+    expect(demoCopyEdits({ title: "a", template: { title: "Front", fields: [] } }, "b", src)).toEqual([
+      { op: "set", path: ["title"], value: "b" },
+      { op: "set", path: ["template", "from"], value: src },
+    ]);
+    expect(demoCopyEdits({ title: "a" }, "b", src)).toEqual([{ op: "set", path: ["title"], value: "b" }]);
   });
 });

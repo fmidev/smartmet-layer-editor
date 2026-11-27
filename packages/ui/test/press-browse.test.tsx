@@ -122,7 +122,7 @@ describe("press product browser", () => {
     const body = postMock.mock.calls[0]![1];
     expect(body).toMatchObject({ label: "Clone converted/local_paper as demos/demo_paper", edits: [{
       file: "dali/customers/press/products/demos/demo_paper.json", baseHash: "", create: SOURCE,
-      json: demoCopyEdits(parseJsonDoc(SOURCE).value!, "Local Paper (demo)") }] });
+      json: demoCopyEdits(parseJsonDoc(SOURCE).value!, "Local Paper (demo)", B) }] });
     expect(window.location.hash).toBe(`#/product/${encodeURIComponent("dali/customers/press/products/demos/demo_paper.json")}?mode=press`);
   });
 

@@ -211,12 +211,13 @@ export function fromTemplateEdits(title: string, templateFile: string): JsonEdit
 }
 
 /**
- * The edits that make a copy of a press product a demo of its own: its own title, and no `template.from` (a demo is
- * a product, not a copy of a template; the template fields, if any, stay).
+ * The edits that make a copy of a press product a demo of its own: its own title; when the source is a template or a
+ * copy of one, `template.from` names the source, which keeps the customiser fields but leaves the demo out of the
+ * template list.
  */
-export function demoCopyEdits(product: JsonValue, title: string): JsonEdit[] {
+export function demoCopyEdits(product: JsonValue, title: string, sourceFile: string): JsonEdit[] {
   const edits: JsonEdit[] = [{ op: "set", path: ["title"], value: title }];
-  if (isObj(product) && isObj(product.template) && product.template.from !== undefined) edits.push({ op: "remove", path: ["template", "from"] });
+  if (isObj(product) && isObj(product.template)) edits.push({ op: "set", path: ["template", "from"], value: sourceFile });
   return edits;
 }
 
