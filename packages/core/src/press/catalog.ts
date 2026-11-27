@@ -101,6 +101,8 @@ export function townsIn(bounds: [number, number, number, number], n: number, lis
 }
 
 const FONT = "Roboto";
+/** The countries of the world (Natural Earth, in the SmartMet GIS database). */
+const COUNTRIES: Obj = { schema: "natural_earth", table: "admin_0_countries", minarea: 100, mindistance: 1 };
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 function pickSet(ctx: CatalogContext, prefer: RegExp, needValues: boolean) {
@@ -161,6 +163,11 @@ function mapBlock(ctx: CatalogContext, qid: string, areaName: string, x: number,
       contours: [{ parameter: "Temperature", ...(grid ? { producer: grid } : {}), isobands: scale.value, ...(scale.css ? { css: scale.css } : {}), isoband_attributes: { stroke: "#ffffff", "stroke-width": 0.5 } }],
       ...(shape && areaName !== "europe" ? { inside: shape.value } : {}),
       ...(shape && areaName !== "europe" ? { overlay: [{ map: shape.value, attributes: { fill: "none", stroke: "#999999", "stroke-width": 0.5 } }] } : {}),
+    } : {}),
+    // Europe: the land under the colours (where the grid has no data) and the borders over them
+    ...(areaName === "europe" ? {
+      background: { map: COUNTRIES, attributes: { fill: "#eeeeea", stroke: "none" } },
+      overlay: [{ map: COUNTRIES, attributes: { fill: "none", stroke: "#999999", "stroke-width": 0.4 } }],
     } : {}),
     towns: towns.map(loc),
     // the symbol at the town, the temperature under it

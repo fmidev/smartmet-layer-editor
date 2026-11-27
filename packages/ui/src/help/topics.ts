@@ -189,7 +189,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     intro: "The fields the product's template exposes, with the page beside it. Fields are chosen with ☆ in the Press view.",
     rows: [
       ["Enter or leaving a field", "Saves the value; the page shows it about 10 s later"],
-      ["Add location, remove", "Adds or removes a row of a location list (one row always stays)"],
+      ["Add location, remove", "Adds or removes a row of a location list, such as the towns of a table, a map or sunrise and sunset (one row always stays)"],
     ],
   },
   {

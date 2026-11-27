@@ -68,6 +68,18 @@ describe("template customiser", () => {
     await act(async () => {});
     expect(lastEdit()).toMatchObject({ label: "Set Date format", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 1, "format"], value: "%a %-d.%-m." }] }] });
   });
+
+  it("a list of places without documentation (the towns of a superblock) is edited as locations", async () => {
+    const sun: JsonValue = { template: { fields: [{ label: "Sun towns", qid: "sun", key: "settings.towns" }] }, views: [{ qid: "page", layers: [
+      { qid: "sun", layer_type: "superblock", definition: "sun_times", settings: { towns: [{ name: "Vasa", longitude: 21.6, latitude: 63.1 }] } },
+    ] }] };
+    render(<PressCustomiser file={F} hash="h0" root={sun} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    expect(screen.getByLabelText("Name of location 1")).toHaveProperty("value", "Vasa");
+    fireEvent.click(screen.getByRole("button", { name: "Add location" }));
+    await act(async () => {});
+    expect(lastEdit().edits[0].json).toEqual([{ op: "insert", path: ["views", 0, "layers", 0, "settings", "towns"], index: 1, value: { name: "New place", longitude: 0, latitude: 0 } }]);
+  });
 });
 
 describe("template fields from the press view", () => {

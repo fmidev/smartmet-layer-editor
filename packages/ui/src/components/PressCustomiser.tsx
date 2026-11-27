@@ -59,8 +59,11 @@ export function PressCustomiser({ file, hash, root, refresh, onSaved, notify }: 
 function CustomField({ field, disabled, onEdit }: { field: TemplateField; disabled: boolean; onEdit: (e: JsonEdit[], label: string) => void }) {
   if (!field.path) return <><dt>{field.label}</dt><dd className="error">{field.problem}</dd></>;
   const path = field.path;
-  if (field.doc && /locations/.test(field.doc.type ?? "") && (field.value === undefined || Array.isArray(field.value)))
-    return <><dt>{field.label}</dt><dd><LocationList path={path} value={field.value ?? []} exists={field.value !== undefined} disabled={disabled} onEdit={onEdit} /></dd></>;
+  // a list of places: by its documented type, or (a superblock setting has no documentation here) by its value
+  const places = Array.isArray(field.value) && field.value.length > 0
+    && field.value.every((v) => isObj(v) && typeof v.name === "string" && typeof v.longitude === "number" && typeof v.latitude === "number");
+  if ((field.doc && /locations/.test(field.doc.type ?? "") && (field.value === undefined || Array.isArray(field.value))) || places)
+    return <><dt>{field.label}</dt><dd><LocationList path={path} value={Array.isArray(field.value) ? field.value : []} exists={field.value !== undefined} disabled={disabled} onEdit={onEdit} /></dd></>;
   const doc = field.doc ?? { name: field.key, doc: "" };
   const set = (v: JsonValue | undefined) =>
     onEdit(v === undefined ? [{ op: "remove", path }] : [{ op: "set", path, value: v }], `Set ${field.label}`);

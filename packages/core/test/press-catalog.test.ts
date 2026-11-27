@@ -57,6 +57,9 @@ describe("press catalogue", () => {
     expect(eu).not.toHaveProperty("inside");
     expect(eu.producer).toBe("press_pointforecast");
     expect((eu.contours as Obj[])[0]!.producer).toBe("ecmwf_eurooppa_pinta");
+    // the land under the colours and the borders over them, from the countries of the GIS database
+    expect(eu.background).toMatchObject({ map: { schema: "natural_earth", table: "admin_0_countries" } });
+    expect((eu.overlay as Obj[])[0]).toMatchObject({ map: { table: "admin_0_countries" }, attributes: { fill: "none" } });
   });
 
   it("a regional map takes the towns inside its area, apart from each other", () => {
