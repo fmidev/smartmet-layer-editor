@@ -27,15 +27,29 @@
           "name": "high",
           "type": "Press centres high"
         },
+        "interval": {
+          "doc": "The settings of method `\"persistence\"`, see 14.3.",
+          "name": "interval"
+        },
         "low": {
           "default": "none",
           "doc": "The mark of the minima. At least one of `high` and `low` is required, else throws; the kind that is not given is not drawn.",
           "name": "low",
           "type": "Press centres high"
         },
+        "method": {
+          "default": "\"window\"",
+          "doc": "`\"window\"` or `\"persistence\"` (14.3), else throws.",
+          "name": "method",
+          "type": "string"
+        },
+        "min_depth": {
+          "doc": "The settings of method `\"persistence\"`, see 14.3.",
+          "name": "min_depth"
+        },
         "min_prominence": {
           "default": "0",
-          "doc": "Minimum range of the window, in the unit of the parameter. Negative throws.",
+          "doc": "Method `\"window\"`: minimum range of the window, in the unit of the parameter. Negative throws.",
           "name": "min_prominence",
           "type": "number"
         },
@@ -47,7 +61,7 @@
         },
         "radius": {
           "default": "8",
-          "doc": "Half width of the window in grid cells, at least 1, else throws.",
+          "doc": "Method `\"window\"`: half width of the window in grid cells, at least 1, else throws.",
           "name": "radius",
           "type": "int"
         },
@@ -1003,6 +1017,101 @@
           "doc": "The letter (or text) drawn at the centre. Exactly one of `text` and `symbol` is required, else throws.",
           "name": "text",
           "type": "string"
+        }
+      }
+    },
+    "Press centres persistence": {
+      "name": "Press centres persistence",
+      "settings": {
+        "cluster": {
+          "default": "300",
+          "doc": "Cluster link distance and plateau search radius in km.",
+          "name": "cluster",
+          "type": "number"
+        },
+        "coarse": {
+          "default": "4",
+          "doc": "The coarse block in grid cells. At least 1.",
+          "name": "coarse",
+          "type": "int"
+        },
+        "hold": {
+          "default": "1",
+          "doc": "Hidden times bridged inside a track. At least 0.",
+          "name": "hold",
+          "type": "int"
+        },
+        "interval": {
+          "default": "5",
+          "doc": "The drawn isobar interval, the unit of the parameter. Greater than 0.",
+          "name": "interval",
+          "type": "number"
+        },
+        "keep_depth": {
+          "default": "0.6 * min_depth",
+          "doc": "Depth a tracked centre keeps being drawn with. 0 to `min_depth`.",
+          "name": "keep_depth",
+          "type": "number"
+        },
+        "merge": {
+          "default": "600",
+          "doc": "One system, one letter: a candidate less than `min_depth` deep whose basin merged with a deeper centre of the same kind within `merge` km (the col between them is shallower than `min_depth`) is a second top of that centre and is never drawn, not even by hysteresis. 0 turns this off.",
+          "name": "merge",
+          "type": "number"
+        },
+        "min_depth": {
+          "default": "3",
+          "doc": "Depth of a new centre. At least 0.",
+          "name": "min_depth",
+          "type": "number"
+        },
+        "min_life": {
+          "default": "12",
+          "doc": "Minimum lifetime in hours (and always 2 times).",
+          "name": "min_life",
+          "type": "number"
+        },
+        "plateau": {
+          "default": "1",
+          "doc": "Plateau depth of the letter position.",
+          "name": "plateau",
+          "type": "number"
+        },
+        "sampling": {
+          "default": "\"sample\"",
+          "doc": "`\"sample\"`: one value per block; `\"minmax\"`: the block minimum / maximum (reads every value once; a closed coarse basin then is also closed at full resolution).",
+          "name": "sampling",
+          "type": "string"
+        },
+        "seed": {
+          "default": "0.5",
+          "doc": "The previous letter position is kept while within this of the extremum.",
+          "name": "seed",
+          "type": "number"
+        },
+        "slack": {
+          "default": "1",
+          "doc": "Closed-isobar slack. 0 = strict (every drawn letter has a closed drawn isobar, more on/off flicker).",
+          "name": "slack",
+          "type": "number"
+        },
+        "smooth": {
+          "default": "0",
+          "doc": "Smoothing window in times; 0 = 5, or 3 when the median time step is 3 h or more.",
+          "name": "smooth",
+          "type": "int"
+        },
+        "speed": {
+          "default": "100",
+          "doc": "Tracking speed limit in km/h. Greater than 0.",
+          "name": "speed",
+          "type": "number"
+        },
+        "terrain": {
+          "default": "{\"max_height\": 1000}",
+          "doc": "Terrain mask: candidates on a grid cell higher than `max_height` metres (mean) are dropped (orographic pressure artefacts). `false`: no mask. Unknown keys throw.",
+          "name": "terrain",
+          "type": "object / `false`"
         }
       }
     },
