@@ -42,6 +42,16 @@ describe("press schema", () => {
     expect(codes({ layer_type: "chart", period: { from: { month_start: true, months: -11 }, to: { day: 0 } } })).toEqual([]);
     expect(codes({ layer_type: "chart", period: { from: "month_start", to: { weeks: 1 } } })).toEqual([["schema-unknown-setting", "period.to.weeks"]]);
   });
+  it("knows the repeat layer: its times entries, grid and copies", () => {
+    expect(Object.keys(layerSchema("repeat")!.settings)).toEqual(expect.arrayContaining(["qid", "layers", "times", "count", "grid", "copies", "x", "y"]));
+    expect(structAt("repeat", ["grid"])?.name).toBe("Press repeat grid");
+    expect(structAt("repeat", ["copies", 1])?.name).toBe("Press repeat copies");
+    expect(structAt("repeat", ["times", 0])?.name).toBe("Press repeat times");
+    expect(structAt("repeat", ["times", 0, "from"])?.name).toBe("Press repeat from");
+    expect(codes({ layer_type: "repeat", qid: "r", layers: [], count: 2, grid: { columns: 2, dx: 1, dy: 2, gap: 1 } })).toEqual([["schema-unknown-setting", "grid.gap"]]);
+    expect(codes({ layer_type: "repeat", qid: "r", layers: [], copies: [{ x: 1, set: { "a.b": 1 } }],
+      times: [{ from: { day: 1, hour: 14, localtime: "utc" }, every: 8, count: 4 }, { days: [2, 3], hour: 12 }, { day: 5, hour_tz: "UTC" }] })).toEqual([]);
+  });
 });
 
 describe("press schema generator", () => {

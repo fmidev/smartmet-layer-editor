@@ -49,6 +49,8 @@ const LINKS: Record<string, Record<string, string>> = {
   "layer:tag": { tags: "[Press tags entry]" },
   "layer:weathermap": { contours: "[Press weathermap contours]", towns: "[Press pointgrid locations]", items: "[Press table cells]", at: "Press pointgrid at" }, // times[]: {at, dx, dy} or an at object itself, not one structure
   "layer:group": { condition: "Press condition" },
+  "layer:repeat": { grid: "Press repeat grid", copies: "[Press repeat copies]", times: "[Press repeat times]", condition: "Press condition" },
+  "type:Press repeat times": { from: "Press repeat from" },
   common: { press: "Press", condition: "Press condition" },
 };
 
@@ -61,11 +63,40 @@ const DERIVED: { name: string; from: string; move: string[] }[] = [
 /** Filled while parsing: the structures the ### headings of a layer section name. */
 const HEADING_LINKS: Record<string, Record<string, string>> = {};
 
+/** The keys of the repeat structures (press-layers.md 8.9). */
+function repeatProse(): { owner: string; doc: SettingDoc }[] {
+  const zone: [string, string, string][] = [
+    ["localtime", "string", "The zone of the hours: `utc` or `product` (default, `press.tz`). At the entry or in `from`, not both; all entries of a repeat use the same zone."],
+    ["hour_tz", "string", "The zone of the hours as a zone name (as in `timetext`), instead of `localtime`."],
+  ];
+  const rows: [string, string, string, string][] = [
+    ["Press repeat grid", "columns", "int", "Copy i is at column i % columns, row i / columns. At least 1; default the number of copies (one row)."],
+    ["Press repeat grid", "dx", "number", "The step between columns (default 0)."],
+    ["Press repeat grid", "dy", "number", "The step between rows (default 0)."],
+    ["Press repeat copies", "x", "number", "The x offset of this copy from the origin of the repeat instead of its grid position."],
+    ["Press repeat copies", "y", "number", "The y offset of this copy from the origin of the repeat instead of its grid position."],
+    ["Press repeat copies", "set", "object", "Overrides of this copy: `\"<inner qid>.<dotted path>\": value`, applied after the time shift; the path must exist in the inner layer."],
+    ["Press repeat times", "from", "object", "The first time of a stepped entry `{from: {day, hour}, every, count}`."],
+    ["Press repeat times", "every", "int", "Hours between the times of a stepped entry (> 0)."],
+    ["Press repeat times", "count", "int", "The number of times of a stepped entry (>= 1)."],
+    ["Press repeat times", "days", "array", "The days of an entry `{days: [...], hour}`, in copy order."],
+    ["Press repeat times", "day", "int", "The day of a single time `{day, hour}`, from the product day (default 0)."],
+    ["Press repeat times", "hour", "int", "The hour 0-23 (default 12)."],
+    ...zone.map(([k, t, d]) => ["Press repeat times", k, t, d] as [string, string, string, string]),
+    ["Press repeat from", "day", "int", "The day of the first time (default 0)."],
+    ["Press repeat from", "hour", "int", "The hour of the first time, 0-23 (default 12)."],
+    ...zone.map(([k, t, d]) => ["Press repeat from", k, t, d] as [string, string, string, string]),
+  ];
+  return rows.map(([struct, name, type, doc]) => ({ owner: `type:${struct}`, doc: { name, type, doc } }));
+}
+
 /** Settings the reference describes in prose only. */
 const PROSE: { owner: string; doc: SettingDoc; also?: string }[] = [
   { owner: "type:Press table cells", doc: { name: "format", type: "object", doc: "Number format of a number cell, see 9.3 (default: the page defaults, precision 0). Not accepted by a symbol cell." }, also: "In a time cell:" },
   { owner: "common", doc: { name: "press", type: "object", doc: "Press print settings; its presence makes the product a press product (press-layers.md §3)." } },
   { owner: "common", doc: { name: "condition", type: "object", doc: "Press condition: the layer or view is generated only when it holds (press-layers.md §9.6)." } },
+  // 8.9 repeat: the grid, copies and times entries are described in prose and an entry table without a Key column
+  ...repeatProse(),
 ];
 
 /** The keys every block and superblock shares (press-layers.md 8.4), added to each of them after parsing. */
@@ -75,6 +106,7 @@ const BLOCKS = ["weathermap", "superblock"];
 /** The tables of section 8 (groups, blocks, superblocks and their customer files), by their ### heading. */
 function section8(h3: string, nth: number): { owner: string } | undefined {
   if (/`group` layer/.test(h3)) return { owner: "layer:group" };
+  if (/`repeat`/.test(h3)) return nth === 0 ? { owner: "layer:repeat" } : undefined;
   if (/Blocks and superblocks: common/.test(h3)) return { owner: BLOCK_COMMON };
   // 8.5: the block's keys, then one contours[] entry; 8.6: the instance, then the definition file
   if (/`weathermap`/.test(h3)) return nth === 0 ? { owner: "layer:weathermap" } : nth === 1 ? { owner: "type:Press weathermap contours" } : undefined;

@@ -380,6 +380,80 @@
         }
       }
     },
+    "repeat": {
+      "layerType": "repeat",
+      "settings": {
+        "attributes": {
+          "doc": "As for `group` (8.3); the copies inherit producer, time and language.",
+          "name": "attributes"
+        },
+        "condition": {
+          "doc": "As for `group` (8.3); the copies inherit producer, time and language.",
+          "name": "condition",
+          "type": "Press condition"
+        },
+        "copies": {
+          "default": "none",
+          "doc": "Per copy settings by index, `{x, y, set}`. Shorter than the number of copies is fine, longer throws. `x`, `y`: the offset of that copy from the origin of the repeat instead of its grid position (each replaces its own axis). `set`: overrides, below. Unknown keys throw.",
+          "name": "copies",
+          "type": "[Press repeat copies]"
+        },
+        "count": {
+          "default": "none",
+          "doc": "Without `times`: the number of position-only copies, 1-1000. `times` and `count` together throw; one of them is required.",
+          "name": "count",
+          "type": "int"
+        },
+        "css": {
+          "doc": "As for `group` (8.3); the copies inherit producer, time and language.",
+          "name": "css"
+        },
+        "grid": {
+          "default": "none",
+          "doc": "`{columns, dx, dy}`: copy *i* is at column `i % columns`, row `i / columns` (integer division), translated by `column * dx`, `row * dy`. `columns` (int >= 1) defaults to the number of copies (one row), `dx`, `dy` (numbers) to 0. Unknown keys throw. Without a grid every copy is at the origin of the repeat.",
+          "name": "grid",
+          "type": "Press repeat grid"
+        },
+        "language": {
+          "doc": "As for `group` (8.3); the copies inherit producer, time and language.",
+          "name": "language"
+        },
+        "layers": {
+          "default": "required",
+          "doc": "The layers of one copy, written for the first copy (its time and position). Any layers except another `repeat` (a repeat inside a repeat throws, also deeper inside groups).",
+          "name": "layers",
+          "type": "array"
+        },
+        "producer": {
+          "doc": "As for `group` (8.3); the copies inherit producer, time and language.",
+          "name": "producer"
+        },
+        "qid": {
+          "default": "required",
+          "doc": "Throws without one: it names the copies.",
+          "name": "qid",
+          "type": "string"
+        },
+        "time": {
+          "doc": "As for `group` (8.3); the copies inherit producer, time and language.",
+          "name": "time"
+        },
+        "times": {
+          "default": "none",
+          "doc": "Time generator entries, below. Expanded in order and concatenated: the order of the list is the order of the copies.",
+          "name": "times",
+          "type": "[Press repeat times]"
+        },
+        "x": {
+          "doc": "As for `group` (8.3); the copies inherit producer, time and language.",
+          "name": "x"
+        },
+        "y": {
+          "doc": "As for `group` (8.3); the copies inherit producer, time and language.",
+          "name": "y"
+        }
+      }
+    },
     "superblock": {
       "layerType": "superblock",
       "settings": {
@@ -1928,6 +2002,116 @@
           "doc": "The key value is rounded (half away from zero) to a multiple of this before comparing (qdpress: the integer `round`). Positive.",
           "name": "round",
           "type": "number"
+        }
+      }
+    },
+    "Press repeat copies": {
+      "name": "Press repeat copies",
+      "settings": {
+        "set": {
+          "doc": "Overrides of this copy: `\"<inner qid>.<dotted path>\": value`, applied after the time shift; the path must exist in the inner layer.",
+          "name": "set",
+          "type": "object"
+        },
+        "x": {
+          "doc": "The x offset of this copy from the origin of the repeat instead of its grid position.",
+          "name": "x",
+          "type": "number"
+        },
+        "y": {
+          "doc": "The y offset of this copy from the origin of the repeat instead of its grid position.",
+          "name": "y",
+          "type": "number"
+        }
+      }
+    },
+    "Press repeat from": {
+      "name": "Press repeat from",
+      "settings": {
+        "day": {
+          "doc": "The day of the first time (default 0).",
+          "name": "day",
+          "type": "int"
+        },
+        "hour": {
+          "doc": "The hour of the first time, 0-23 (default 12).",
+          "name": "hour",
+          "type": "int"
+        },
+        "hour_tz": {
+          "doc": "The zone of the hours as a zone name (as in `timetext`), instead of `localtime`.",
+          "name": "hour_tz",
+          "type": "string"
+        },
+        "localtime": {
+          "doc": "The zone of the hours: `utc` or `product` (default, `press.tz`). At the entry or in `from`, not both; all entries of a repeat use the same zone.",
+          "name": "localtime",
+          "type": "string"
+        }
+      }
+    },
+    "Press repeat grid": {
+      "name": "Press repeat grid",
+      "settings": {
+        "columns": {
+          "doc": "Copy i is at column i % columns, row i / columns. At least 1; default the number of copies (one row).",
+          "name": "columns",
+          "type": "int"
+        },
+        "dx": {
+          "doc": "The step between columns (default 0).",
+          "name": "dx",
+          "type": "number"
+        },
+        "dy": {
+          "doc": "The step between rows (default 0).",
+          "name": "dy",
+          "type": "number"
+        }
+      }
+    },
+    "Press repeat times": {
+      "name": "Press repeat times",
+      "settings": {
+        "count": {
+          "doc": "The number of times of a stepped entry (>= 1).",
+          "name": "count",
+          "type": "int"
+        },
+        "day": {
+          "doc": "The day of a single time `{day, hour}`, from the product day (default 0).",
+          "name": "day",
+          "type": "int"
+        },
+        "days": {
+          "doc": "The days of an entry `{days: [...], hour}`, in copy order.",
+          "name": "days",
+          "type": "array"
+        },
+        "every": {
+          "doc": "Hours between the times of a stepped entry (> 0).",
+          "name": "every",
+          "type": "int"
+        },
+        "from": {
+          "doc": "The first time of a stepped entry `{from: {day, hour}, every, count}`.",
+          "name": "from",
+          "type": "Press repeat from"
+        },
+        "hour": {
+          "doc": "The hour 0-23 (default 12).",
+          "name": "hour",
+          "type": "int"
+        },
+        "hour_tz": {
+          "doc": "The zone of the hours as a zone name (as in `timetext`), instead of `localtime`.",
+          "name": "hour_tz",
+          "type": "string"
+        },
+        "localtime": {
+          "doc": "The zone of the hours: `utc` or `product` (default, `press.tz`). At the entry or in `from`, not both; all entries of a repeat use the same zone.",
+          "name": "localtime",
+          "type": "string"
         }
       }
     },
