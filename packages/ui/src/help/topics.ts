@@ -170,6 +170,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Copies: Set", "Changes a value in one copy only: <inner qid>.<path> such as map.contours.0.isobands, starting from the value written in the inner layers"],
       ["Copies: × next to a set value", "The copy uses the inner layers' value again"],
       ["Select an inner layer", "In the layer list, or with the Direct tool on the page: it is edited once for all copies"],
+      ["Red notes above the form", "What the server would refuse: times and count together, mixed zones, a day beyond ±366, every × count over 366 days, an inner weather map without a qid, another repeat of the same qid"],
     ],
   },
   {

@@ -124,4 +124,8 @@ describe("repeat form", () => {
     render(<RepeatForm obj={{ ...grid, count: 2 }} path={P} onEdit={vi.fn()} />);
     expect(screen.getByRole("alert").textContent).toBe("Times and count together: remove one");
   });
+  it("warns when the product has another repeat of the same qid", () => {
+    render(<RepeatForm obj={grid} path={P} onEdit={vi.fn()} qidTaken />);
+    expect(screen.getByRole("alert").textContent).toBe("Another repeat has the qid fi_repeat: the server refuses the product");
+  });
 });

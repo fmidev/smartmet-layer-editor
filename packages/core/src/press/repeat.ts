@@ -131,6 +131,24 @@ export function repeatCopies(layer: JsonValue | undefined): RepeatCopy[] {
 const hasRepeat = (layers: JsonValue | undefined): boolean =>
   Array.isArray(layers) && layers.some((l) => isObj(l) && (l.layer_type === "repeat" || hasRepeat(l.layers)));
 
+const MAX_DAY = 366;
+
+const mapWithoutQid = (layers: JsonValue | undefined): boolean =>
+  Array.isArray(layers) && layers.some((l) => isObj(l) && ((l.layer_type === "weathermap" && typeof l.qid !== "string") || mapWithoutQid(l.layers)));
+
+/** The qids of repeat layers written more than once in the product (the server refuses them). */
+export function repeatQidClashes(product: JsonValue | undefined): string[] {
+  const seen = new Set<string>(), twice = new Set<string>();
+  const visit = (v: JsonValue | undefined) => {
+    if (Array.isArray(v)) { v.forEach(visit); return; }
+    if (!isObj(v)) return;
+    if (v.layer_type === "repeat" && typeof v.qid === "string") (seen.has(v.qid) ? twice : seen).add(v.qid);
+    visit(v.layers);
+  };
+  if (isObj(product)) visit(product.views);
+  return [...twice];
+}
+
 /** What the server would refuse in a repeat, as sentences. */
 export function repeatProblems(layer: JsonValue | undefined): string[] {
   if (!isObj(layer)) return [];
@@ -148,6 +166,10 @@ export function repeatProblems(layer: JsonValue | undefined): string[] {
       if (hour !== undefined && !(Number.isInteger(hour) && (hour as number) >= 0 && (hour as number) <= 23)) out.push(`Entry ${i + 1}: the hour is 0…23`);
       if (entryForm(e) === "every" && !(Number.isInteger(e.every) && (e.every as number) > 0)) out.push(`Entry ${i + 1}: every is a whole number of hours from 1`);
       if (entryForm(e) === "every" && !(Number.isInteger(e.count) && (e.count as number) >= 1)) out.push(`Entry ${i + 1}: the count is a whole number from 1`);
+      const days = entryForm(e) === "every" ? [from.day] : entryForm(e) === "days" ? (Array.isArray(e.days) ? e.days : []) : [e.day];
+      if (days.some((d) => d !== undefined && !(typeof d === "number" && Math.abs(d) <= MAX_DAY))) out.push(`Entry ${i + 1}: the day is -${MAX_DAY}…${MAX_DAY}`);
+      if (entryForm(e) === "every" && typeof e.every === "number" && typeof e.count === "number" && e.every * e.count > MAX_DAY * 24)
+        out.push(`Entry ${i + 1}: every × count is at most ${MAX_DAY} days (${MAX_DAY * 24} hours)`);
     });
   }
   const n = repeatCount(layer);
@@ -155,6 +177,7 @@ export function repeatProblems(layer: JsonValue | undefined): string[] {
   const copies = Array.isArray(layer.copies) ? layer.copies.length : 0;
   if (copies > n && n <= MAX_REPEAT_COPIES) out.push(`${copies} copy settings for ${n} ${n === 1 ? "copy" : "copies"}`);
   if (hasRepeat(layer.layers)) out.push("A repeat inside a repeat is not allowed");
+  if (mapWithoutQid(layer.layers)) out.push("An inner weather map has no qid");
   return out;
 }
 

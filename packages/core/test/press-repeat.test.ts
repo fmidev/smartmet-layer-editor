@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyJsonEdits, convertEntry, entryForm, firstInnerTime, formatRepeatTime, moveKind, pressTree, repeatCopies, repeatEdits, repeatProblems,
+  applyJsonEdits, convertEntry, entryForm, firstInnerTime, formatRepeatTime, moveKind, pressTree, repeatCopies, repeatEdits, repeatProblems, repeatQidClashes,
   repeatSetPaths, repeatTimes, repeatZone, timesFromCountEdits, ungroupEdits, zoneEdits, type JsonValue,
 } from "../src/index.js";
 import type { JsonEdit } from "../src/index.js";
@@ -76,6 +76,10 @@ describe("repeat copies", () => {
     expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [{ day: 1, hour: 24 }], layers: [] })).toEqual(["Entry 1: the hour is 0…23"]);
     expect(repeatProblems({ layer_type: "repeat", qid: "r", count: 1001, layers: [] })).toEqual(["At most 1000 copies"]);
     expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [strip], layers: [{ layer_type: "repeat", qid: "x" }] })).toEqual(["A repeat inside a repeat is not allowed"]);
+    expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [{ from: { day: 367 }, every: 1, count: 1 }, { days: [1, -400] }, { day: 400 }], layers: [] }))
+      .toEqual(["Entry 1: the day is -366…366", "Entry 2: the day is -366…366", "Entry 3: the day is -366…366"]);
+    expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [{ from: { day: 0 }, every: 24, count: 367 }], layers: [] })).toEqual(["Entry 1: every × count is at most 366 days (8784 hours)"]);
+    expect(repeatProblems({ layer_type: "repeat", qid: "r", count: 2, layers: [{ layer_type: "group", qid: "g", layers: [{ layer_type: "weathermap" }] }] })).toEqual(["An inner weather map has no qid"]);
   });
   it("the paths a copy can set: <inner qid>.<path> of the inner layers' values, nested ones too", () => {
     const r: JsonValue = { layer_type: "repeat", qid: "r", count: 2, layers: [
@@ -83,6 +87,14 @@ describe("repeat copies", () => {
       { qid: "g", layer_type: "group", layers: [{ qid: "day", layer_type: "timetext", format: "%A", attributes: { fill: "red" } }] },
     ] };
     expect(repeatSetPaths(r)).toEqual(["map.contours.0.isobands", "day.format", "day.attributes.fill"]);
+  });
+});
+
+describe("repeat qids of a product", () => {
+  it("names the repeat qids written more than once", () => {
+    const r = (qid: string) => ({ layer_type: "repeat", qid, count: 1, layers: [] });
+    expect(repeatQidClashes({ views: [{ layers: [r("a"), r("b"), { layer_type: "group", layers: [r("a")] }] }, { layers: [r("b"), r("c")] }] })).toEqual(["a", "b"]);
+    expect(repeatQidClashes({ views: [{ layers: [r("a"), { qid: "a", layer_type: "image" }] }] })).toEqual([]);
   });
 });
 

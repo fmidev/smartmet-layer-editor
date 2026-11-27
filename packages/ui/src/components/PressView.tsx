@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
@@ -590,7 +590,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       : type === "table" ? <TableForm obj={obj} path={n.path} blocks={dto} onEdit={edit}
         onCreate={(f, text, edits, label) => { void save({ ok: true, edits }, label, { file: f, text }); }} />
       : type === "chart" ? <ChartForm obj={obj} path={n.path} root={root ?? undefined} onEdit={edit} />
-      : type === "repeat" ? <RepeatForm obj={obj} path={n.path} onEdit={edit} /> : undefined;
+      : type === "repeat" ? <RepeatForm obj={obj} path={n.path} onEdit={edit} qidTaken={n.qid !== undefined && repeatQidClashes(root ?? null).includes(n.qid)} /> : undefined;
     // A layer inside a repeat: drawn once per copy; what it says of times is the first copy's.
     let inRepeat: PressNode | undefined;
     for (let p = n.parent; p && !inRepeat; p = p.parent) if (p.kind === "repeat") inRepeat = p;

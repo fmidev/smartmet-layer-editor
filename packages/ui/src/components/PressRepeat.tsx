@@ -44,12 +44,13 @@ function templateValue(layers: JsonValue | undefined, key: string): JsonValue | 
   return find(layers);
 }
 
-export function RepeatForm({ obj, path, onEdit }: { obj: Obj; path: JsonPath; onEdit: Edit }) {
+/** `qidTaken`: another repeat of the product has the same qid. */
+export function RepeatForm({ obj, path, onEdit, qidTaken }: { obj: Obj; path: JsonPath; onEdit: Edit; qidTaken?: boolean }) {
   useHelpTopic("press-repeat");
   const byTimes = obj.times !== undefined || obj.count === undefined;
   const times = Array.isArray(obj.times) ? obj.times : [];
   const copies = repeatCopies(obj);
-  const problems = repeatProblems(obj);
+  const problems = [...(qidTaken ? [`Another repeat has the qid ${String(obj.qid)}: the server refuses the product`] : []), ...repeatProblems(obj)];
   const grid = isObj(obj.grid) ? obj.grid : undefined;
   const zone = repeatZone(times);
 
