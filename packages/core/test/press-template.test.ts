@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyJsonEdits } from "../src/jsondoc/edit.js";
-import { exposeEdits, isExposed, templateFields, templateInfo } from "../src/press/template.js";
+import { exposeEdits, isExposed, linkedEdits, templateFields, templateInfo } from "../src/press/template.js";
 
 const P: any = {
   title: "x",
@@ -64,5 +64,28 @@ describe("press templates", () => {
     const q: any = { views: [{ layers: [{ layer_type: "timetext", format: "%A" }] }] };
     const r = exposeEdits(q, ["views", 0, "layers", 0, "format"], "F");
     expect(r.ok && r.edits[0]).toMatchObject({ value: { fields: [{ label: "F", key: "views.0.layers.0.format" }] } });
+  });
+  it("a field linked to the same setting of other layers writes them all", () => {
+    const maps: any = {
+      template: { fields: [
+        { label: "Towns", qid: "m1", key: "towns", also: [{ qid: "m2" }, { qid: "m3", key: "points" }] },
+        { label: "Broken", qid: "m1", key: "area", also: [{ qid: "nope" }] },
+      ] },
+      views: [{ qid: "v", layers: [
+        { qid: "m1", layer_type: "weathermap", towns: [{ name: "A", longitude: 1, latitude: 2 }] },
+        { qid: "m2", layer_type: "weathermap", towns: [{ name: "A", longitude: 1, latitude: 2 }] },
+        { qid: "m3", layer_type: "weathermap", points: [] },
+      ] }],
+    };
+    const [towns, broken] = templateFields(maps);
+    expect(towns!.linked).toEqual([["views", 0, "layers", 1, "towns"], ["views", 0, "layers", 2, "points"]]);
+    expect(broken!.problem).toMatch(/nope/);
+    const edits = linkedEdits(towns!, [{ op: "set", path: ["views", 0, "layers", 0, "towns", 0, "name"], value: "B" }, { op: "set", path: ["title"], value: "t" }]);
+    expect(edits).toEqual([
+      { op: "set", path: ["views", 0, "layers", 0, "towns", 0, "name"], value: "B" },
+      { op: "set", path: ["views", 0, "layers", 1, "towns", 0, "name"], value: "B" },
+      { op: "set", path: ["views", 0, "layers", 2, "points", 0, "name"], value: "B" },
+      { op: "set", path: ["title"], value: "t" },
+    ]);
   });
 });

@@ -21,6 +21,11 @@ export interface TemplateField {
   problem?: string;
   /** the index in template.fields */
   index: number;
+  /**
+   * The paths of the same setting in other layers (`also: [{qid, key}]`), written with the same value: one field for
+   * the towns or the area of several maps that must agree.
+   */
+  linked?: JsonPath[];
 }
 
 export function templateInfo(product: JsonValue): { title?: string; description?: string; fieldCount: number } | undefined {
@@ -76,7 +81,16 @@ export function templateFields(product: JsonValue): TemplateField[] {
     const layerType = b === "root" ? undefined : layerTypeOf(valueAt(product, b.path));
     const doc = docAt(layerType, rel);
     const value = valueAt(product, path);
-    return { ...field, path, ...(value !== undefined ? { value } : {}), ...(doc ? { doc } : {}) };
+    const linked: JsonPath[] = [];
+    for (const a of Array.isArray(o.also) ? o.also : []) {
+      const ao = isObj(a) ? a : {};
+      const aqid = typeof ao.qid === "string" ? ao.qid : undefined;
+      const akey = typeof ao.key === "string" && ao.key !== "" ? ao.key : key;
+      const ab = base(tree, aqid);
+      if (ab === undefined) return { ...field, problem: `No layer has the qid ${aqid} (also)` };
+      linked.push(ab === "root" ? keyPath(akey) : [...ab.path, ...keyPath(akey)]);
+    }
+    return { ...field, path, ...(value !== undefined ? { value } : {}), ...(doc ? { doc } : {}), ...(linked.length ? { linked } : {}) };
   });
 }
 
@@ -109,4 +123,12 @@ export function exposeEdits(product: JsonValue, path: JsonPath, label: string | 
   if (!isObj(t)) return { ok: true, edits: [{ op: "set", path: ["template"], value: { fields: [field] } }] };
   if (!Array.isArray(t.fields)) return { ok: true, edits: [{ op: "set", path: ["template", "fields"], value: [field] }] };
   return { ok: true, edits: [{ op: "insert", path: ["template", "fields"], index: t.fields.length, value: field }] };
+}
+
+/** The edits of a field applied to its linked settings too: each edit inside the field's path repeated under every linked path. */
+export function linkedEdits(field: Pick<TemplateField, "path" | "linked">, edits: JsonEdit[]): JsonEdit[] {
+  const path = field.path;
+  if (!path || !field.linked?.length) return edits;
+  const inside = (p: JsonPath) => p.length >= path.length && samePath(p.slice(0, path.length), path);
+  return edits.flatMap((e) => (inside(e.path) ? [e, ...field.linked!.map((l) => ({ ...e, path: [...l, ...e.path.slice(path.length)] }) as JsonEdit)] : [e]));
 }

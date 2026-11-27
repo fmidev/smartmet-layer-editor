@@ -183,6 +183,7 @@ describe("package entries", () => {
         "docAt",
         "exposeEdits",
         "isExposed",
+        "linkedEdits",
         "templateFields",
         "templateInfo",
         "findLocations",

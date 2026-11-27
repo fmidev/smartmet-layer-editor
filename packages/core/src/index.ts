@@ -151,7 +151,7 @@ export { findNode, pressTree, walk as walkPress, type PressNode } from "./press/
 export { BLOCK_LAYERS, groupEdits, makeShapeEdits, moveEdits, moveKind, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, ungroupEdits, XY_LAYERS, type PressEditResult } from "./press/edits.js";
 export { formatTransform, isPureTranslate, parseTranslate, withTranslate } from "./press/transform.js";
 export { enumValues, fieldKind, panelSettings, structSettings, type FieldKind } from "./press/fields.js";
-export { docAt, exposeEdits, isExposed, templateFields, templateInfo, type TemplateField } from "./press/template.js";
+export { docAt, exposeEdits, isExposed, linkedEdits, templateFields, templateInfo, type TemplateField } from "./press/template.js";
 export { findLocations, groupLocations, locationEdits, spreadNames, type FoundLocation, type LocationGroup, type LocationUse } from "./press/locations.js";
 export { swapSetEdits, symbolRefs, symbolSet } from "./press/symbols.js";
 export { addBlockEdits, addLayerEdits, duplicateEdits, fromTemplateEdits, insertLayerEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, newLayer, newPressProduct, newPressProductText, PAGE_SIZES, pageProblem, productNameProblem, unusedQid, type AddWhere, type NewBlockKind, type NewLayerKind, type NewPressProductOptions } from "./press/create.js";

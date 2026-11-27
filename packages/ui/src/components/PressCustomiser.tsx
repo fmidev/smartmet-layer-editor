@@ -2,7 +2,7 @@
 // rendered page beside it. No JSON, paths or CSS are shown; every change is one edit of the product file.
 
 import { useEffect, useRef, useState } from "react";
-import { templateFields, templateInfo, type JsonEdit, type JsonPath, type JsonValue, type TemplateField } from "@smartmet-layer-editor/core";
+import { linkedEdits, templateFields, templateInfo, type JsonEdit, type JsonPath, type JsonValue, type TemplateField } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
@@ -56,8 +56,11 @@ export function PressCustomiser({ file, hash, root, refresh, onSaved, notify }: 
   );
 }
 
-function CustomField({ field, disabled, onEdit }: { field: TemplateField; disabled: boolean; onEdit: (e: JsonEdit[], label: string) => void }) {
+function CustomField({ field, disabled, onEdit: edit }: { field: TemplateField; disabled: boolean; onEdit: (e: JsonEdit[], label: string) => void }) {
   if (!field.path) return <><dt>{field.label}</dt><dd className="error">{field.problem}</dd></>;
+  if (field.problem) return <><dt>{field.label}</dt><dd className="error">{field.problem}</dd></>;
+  // the same change to the settings the field is linked to (the towns of several maps)
+  const onEdit = (e: JsonEdit[], label: string) => edit(linkedEdits(field, e), label);
   const path = field.path;
   // a list of places: by its documented type, or (a superblock setting has no documentation here) by its value
   const places = Array.isArray(field.value) && field.value.length > 0

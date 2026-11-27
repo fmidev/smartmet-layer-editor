@@ -116,4 +116,21 @@ describe("page render after a save", () => {
       expect(getTextMock).toHaveBeenCalledTimes(2);
     } finally { vi.useRealTimers(); }
   });
+
+  it("a linked field changes the same setting of every linked layer", async () => {
+    const maps: JsonValue = { template: { fields: [{ label: "Towns", qid: "m1", key: "towns", also: [{ qid: "m2" }] }] }, views: [{ qid: "page", layers: [
+      { qid: "m1", layer_type: "weathermap", towns: [{ name: "Vasa", longitude: 21.6, latitude: 63.1 }] },
+      { qid: "m2", layer_type: "weathermap", towns: [{ name: "Vasa", longitude: 21.6, latitude: 63.1 }] },
+    ] }] };
+    render(<PressCustomiser file={F} hash="h0" root={maps} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    const name = screen.getByLabelText("Name of location 1");
+    fireEvent.change(name, { target: { value: "Kaskö" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    await act(async () => {});
+    expect(lastEdit().edits[0].json).toEqual([
+      { op: "set", path: ["views", 0, "layers", 0, "towns", 0, "name"], value: "Kaskö" },
+      { op: "set", path: ["views", 0, "layers", 1, "towns", 0, "name"], value: "Kaskö" },
+    ]);
+  });
 });
