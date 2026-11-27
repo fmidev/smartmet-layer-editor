@@ -116,9 +116,9 @@ const temperatureScale = (ctx: CatalogContext) =>
 const finlandShape = (ctx: CatalogContext) => ctx.shapes.find((s) => s.name === "finland");
 const area = (ctx: CatalogContext, name: string) => ctx.areas.find((a) => a.name === name && !a.problem);
 
-/** A text block title at the top of a component. */
+/** A text block title at the top of a component (a text block's y is the baseline of its first line). */
 const title = (qid: string, text: string, width: number, size = 8): Obj => ({
-  qid: `${qid}_title`, layer_type: "textblock", x: 0, y: 0, width, text: { fi: text }, attributes: { "font-family": FONT, "font-size": `${size}px`, "font-weight": "bold" },
+  qid: `${qid}_title`, layer_type: "textblock", x: 0, y: size, width, text: { fi: text }, attributes: { "font-family": FONT, "font-size": `${size}px`, "font-weight": "bold" },
 });
 
 interface TableSpec { id: string; label: string; detail: string; places: Place[]; days: number[]; producer?: string }
@@ -127,13 +127,14 @@ interface TableSpec { id: string; label: string; detail: string; places: Place[]
 function tableItem(ctx: CatalogContext, t: TableSpec): CatalogItem {
   const set = pickSet(ctx, /table/i, true);
   const col = 34, nameCol = 62, row = 11, head = 10;
-  const width = nameCol + t.days.length * col, height = 12 + head + t.places.length * row;
+  // the title (8 pt) above the table: the whole component inside its box, so that components placed apart stay apart
+  const width = nameCol + t.days.length * col, height = 14 + head + t.places.length * row;
   return {
     id: t.id, group: "tables", title: t.label, detail: t.detail, base: t.id.replace(/-/g, "_"), size: [width, height], sketch: "table",
     ...(set ? {} : { problem: "The customer has no weather symbol set with a value mapping (symbols/<set>/mapping.json)" }),
     make(qid, x, y) {
       const table: Obj = {
-        qid: `${qid}_table`, layer_type: "table", x: 0, y: 12, ...(t.producer ? { producer: t.producer } : {}),
+        qid: `${qid}_table`, layer_type: "table", x: 0, y: 14, ...(t.producer ? { producer: t.producer } : {}),
         times: { days: t.days, hour: 15, localtime: "legacy" },
         geometry: { row_height: row, column_width: col, header_column_width: nameCol, header_row_height: head },
         column_header: { format: "%~a", dx: 12, dy: 7.5 },

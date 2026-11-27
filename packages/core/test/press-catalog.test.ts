@@ -29,7 +29,9 @@ describe("press catalogue", () => {
     const t = catalogue(ctx).find((i) => i.id === "table-europe")!.make("eu", 160, 290);
     expect(t).toMatchObject({ qid: "eu", layer_type: "group", x: 160, y: 290 });
     const [title, table] = t.layers as Obj[];
-    expect(title).toMatchObject({ qid: "eu_title", layer_type: "textblock", text: { fi: "EUROOPPA" } });
+    // the title's baseline 8 below the top, the table under it: nothing above the group's y
+    expect(title).toMatchObject({ qid: "eu_title", layer_type: "textblock", y: 8, text: { fi: "EUROOPPA" } });
+    expect(table!.y).toBe(14);
     expect(table).toMatchObject({ qid: "eu_table", layer_type: "table", producer: "press_pointforecast", times: { days: [1, 2, 3] }, stripes: { every: 2 }, column_header: { format: "%~a" } });
     expect((table!.locations as Obj[]).map((l) => l.name)).toContain("Tukholma");
     const cells = table!.cells as Obj[];

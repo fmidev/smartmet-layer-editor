@@ -444,6 +444,6 @@ describe("press catalogue", () => {
     r.rerender(<PressView file={F} hash="h1" root={saved} refresh={0} notify={notify} onSaved={onSaved} />);
     await pick(/Eurooppa \(European cities\)/);
     const second = lastEdit().edits[0].json[0];
-    expect(second).toMatchObject({ op: "insert", index: 3, value: { qid: "table_europe", x: first.x, y: first.y + 12 + 10 + 10 * 11 + 8 } });
+    expect(second).toMatchObject({ op: "insert", index: 3, value: { qid: "table_europe", x: first.x, y: first.y + 14 + 10 + 10 * 11 + 8 } });
   });
 });
