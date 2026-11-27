@@ -168,6 +168,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Grid: columns, dx, dy", "Copy i is at column i mod columns, row i / columns; columns empty: one row"],
       ["Copies: x, y", "A copy's own offset instead of its grid position (each axis on its own); empty returns it to the grid"],
       ["Copies: Set", "Changes a value in one copy only: <inner qid>.<path> such as map.contours.0.isobands, starting from the value written in the inner layers"],
+      ["Copies: Set a time", "The time keys the server writes into every copy can be set even when the inner layer leaves them out: a time text's day and hour, a map's or point grid's at.day and at.hour, a table's times.days.N and times.hours.N, a chart's period.to.day; they start from their defaults (day 0, hour 12)"],
       ["Copies: × next to a set value", "The copy uses the inner layers' value again"],
       ["Select an inner layer", "In the layer list, or with the Direct tool on the page: it is edited once for all copies"],
       ["Red notes above the form", "What the server would refuse: times and count together, mixed zones, a day beyond ±366, every × count over 366 days, an inner weather map without a qid, another repeat of the same qid"],

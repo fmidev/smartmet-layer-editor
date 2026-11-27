@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyJsonEdits, convertEntry, entryForm, firstInnerTime, formatRepeatTime, moveKind, pressTree, repeatCopies, repeatEdits, repeatProblems, repeatQidClashes,
+  applyJsonEdits, convertEntry, entryForm, firstInnerTime, formatRepeatTime, moveKind, pressTree, repeatCopies, repeatEdits, repeatProblems, repeatQidClashes, repeatSetValue, repeatTimeKeys,
   repeatSetPaths, repeatTimes, repeatZone, timesFromCountEdits, ungroupEdits, zoneEdits, type JsonValue,
 } from "../src/index.js";
 import type { JsonEdit } from "../src/index.js";
@@ -86,7 +86,39 @@ describe("repeat copies", () => {
       { qid: "map", layer_type: "weathermap", contours: [{ isobands: "json:a.json" }] },
       { qid: "g", layer_type: "group", layers: [{ qid: "day", layer_type: "timetext", format: "%A", attributes: { fill: "red" } }] },
     ] };
-    expect(repeatSetPaths(r)).toEqual(["map.contours.0.isobands", "day.format", "day.attributes.fill"]);
+    // the time text's day and hour are written into every copy (defaults 0 and 12), so a copy can set them
+    expect(repeatSetPaths(r)).toEqual(["map.contours.0.isobands", "day.format", "day.attributes.fill", "day.day", "day.hour"]);
+    expect(repeatSetValue(r, "day.hour")).toBe(12);
+    expect(repeatSetValue(r, "day.format")).toBe("%A");
+    expect(repeatSetValue(r, "day.nope")).toBeUndefined();
+  });
+  it("the time keys written into every copy, per layer type (press-layers.md 8.9)", () => {
+    const keys = (l: JsonValue) => repeatTimeKeys(l);
+    expect(keys({ qid: "t", layer_type: "timetext", day: 2, second: { day: 3 }, condition: { data: { day: 1, hour: 6 } } }))
+      .toEqual([["t.condition.data.day", 1], ["t.condition.data.hour", 6], ["t.day", 2], ["t.hour", 12], ["t.second.day", 3], ["t.second.hour", 12]]);
+    // condition.data without both day and hour: not written
+    expect(keys({ qid: "t", layer_type: "image", condition: { data: { day: 1 } } })).toEqual([]);
+    expect(keys({ qid: "p", layer_type: "pointgrid" })).toEqual([["p.at.day", 0], ["p.at.hour", 12]]);
+    expect(keys({ qid: "c", layer_type: "centres", at: { hour: 6, localtime: "utc" } })).toEqual([["c.at.day", 0], ["c.at.hour", 6]]);
+    expect(keys({ qid: "c", layer_type: "centres", at: { latest: true } })).toEqual([]);
+    // an absolute time: only the time, nothing of the layer or inside it
+    expect(keys({ qid: "g", layer_type: "group", time: "2026-11-27T12:00:00Z", condition: { data: { day: 1, hour: 6 } },
+      layers: [{ qid: "t", layer_type: "timetext", day: 1 }] })).toEqual([["g.time", "2026-11-27T12:00:00Z"]]);
+    expect(keys({ qid: "m", layer_type: "weathermap", towns: [], times: [{ at: { day: 1, hour: 6 }, dx: 10 }, { day: 2 }, { dx: 20 }], contours: [{ at: { day: 1 } }, {}] }))
+      .toEqual([["m.times.0.at.day", 1], ["m.times.0.at.hour", 6], ["m.times.1.day", 2], ["m.times.1.hour", 12], ["m.contours.0.at.day", 1], ["m.contours.0.at.hour", 12]]);
+    // towns without a time get the block at
+    expect(keys({ qid: "m", layer_type: "weathermap", towns: [], times: [{ dx: 10 }] })).toEqual([["m.at.day", 0], ["m.at.hour", 12]]);
+    expect(keys({ qid: "m", layer_type: "weathermap", at: { day: 1 } })).toEqual([["m.at.day", 1], ["m.at.hour", 12]]);
+    expect(keys({ qid: "tb", layer_type: "table", times: { days: [0, 1], hour: 15 } }))
+      .toEqual([["tb.times.days.0", 0], ["tb.times.days.1", 1], ["tb.times.hours.0", 15], ["tb.times.hours.1", 15]]);
+    expect(keys({ qid: "ch", layer_type: "chart", period: { from: { day: -6 } } })).toEqual([["ch.period.to.day", 0], ["ch.period.from.day", -6]]);
+    expect(keys({ qid: "ch", layer_type: "chart" })).toEqual([["ch.period.to.day", 0]]);
+  });
+  it("warns of a weather map whose towns and contours are on the view time in shifted copies", () => {
+    const map = { qid: "m", layer_type: "weathermap", towns: [], contours: [{ parameter: "T" }] };
+    expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [{ days: [1, 2] }], layers: [map] })).toEqual(["m: give the weather map an 'at' (its towns and contours are on the view time)"]);
+    expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [{ days: [1, 2] }], layers: [{ ...map, at: { day: 1 } }] })).toEqual([]);
+    expect(repeatProblems({ layer_type: "repeat", qid: "r", count: 2, layers: [map] })).toEqual([]);
   });
 });
 

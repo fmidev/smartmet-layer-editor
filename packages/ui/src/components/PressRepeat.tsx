@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import {
-  convertEntry, countFromTimesEdits, entryForm, formatRepeatTime, parseIntList, repeatCopies, repeatProblems, repeatSetPaths, repeatZone,
+  convertEntry, countFromTimesEdits, entryForm, formatRepeatTime, parseIntList, repeatCopies, repeatProblems, repeatSetPaths, repeatSetValue, repeatZone,
   timesFromCountEdits, zoneEdits, type JsonEdit, type JsonPath, type JsonValue, type RepeatEntryForm,
 } from "@smartmet-layer-editor/core";
 import { useHelpTopic } from "../help/Help";
@@ -24,25 +24,6 @@ const intIn = (t: string, lo: number, hi: number): number | string => {
 
 /** The value a set field means: JSON when it parses, else the text. */
 const parseValue = (t: string): JsonValue => { try { return JSON.parse(t) as JsonValue; } catch { return t; } };
-
-/** The value written at `<inner qid>.<path>` in the inner layers (the template a copy's set replaces). */
-function templateValue(layers: JsonValue | undefined, key: string): JsonValue | undefined {
-  const find = (ls: JsonValue | undefined): JsonValue | undefined => {
-    if (!Array.isArray(ls)) return undefined;
-    for (const l of ls) {
-      if (!isObj(l)) continue;
-      if (typeof l.qid === "string" && key.startsWith(`${l.qid}.`)) {
-        let v: JsonValue | undefined = l;
-        for (const k of key.slice(l.qid.length + 1).split(".")) v = Array.isArray(v) ? v[Number(k)] : isObj(v) ? v[k] : undefined;
-        if (v !== undefined) return v;
-      }
-      const inner = find(l.layers);
-      if (inner !== undefined) return inner;
-    }
-    return undefined;
-  };
-  return find(layers);
-}
 
 /** `qidTaken`: another repeat of the product has the same qid. */
 export function RepeatForm({ obj, path, onEdit, qidTaken }: { obj: Obj; path: JsonPath; onEdit: Edit; qidTaken?: boolean }) {
@@ -166,7 +147,7 @@ export function RepeatForm({ obj, path, onEdit, qidTaken }: { obj: Obj; path: Js
                       </div>
                     ))}
                     <AddSet list={listId} n={c.index + 1} taken={Object.keys(set)} onAdd={(k) => {
-                      const v = templateValue(obj.layers, k);
+                      const v = repeatSetValue(obj, k);
                       if (v === undefined) return `No inner layer has ${k}: give <inner qid>.<path> of a value written in it`;
                       putSet(c.index, k, v, `Copy ${c.index + 1}: set ${k}`);
                     }} />

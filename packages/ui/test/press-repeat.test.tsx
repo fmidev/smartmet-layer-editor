@@ -128,4 +128,12 @@ describe("repeat form", () => {
     render(<RepeatForm obj={grid} path={P} onEdit={vi.fn()} qidTaken />);
     expect(screen.getByRole("alert").textContent).toBe("Another repeat has the qid fi_repeat: the server refuses the product");
   });
+  it("set: a time key the server writes into every copy starts from its normalised value", () => {
+    const onEdit = vi.fn();
+    render(<RepeatForm obj={grid} path={P} onEdit={onEdit} />);
+    expect(Array.from(document.querySelectorAll("datalist option")).map((o) => o.getAttribute("value"))).toContain("day.hour");
+    typeIn("Copy 3: setting to change", "day.hour");
+    fireEvent.click(screen.getAllByRole("button", { name: "Set" })[2]!);
+    expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "copies"], value: [{}, { set: { "map.contours.0.isobands": "json:isobands/b.json" } }, { set: { "day.hour": 12 } }] }], "Copy 3: set day.hour");
+  });
 });

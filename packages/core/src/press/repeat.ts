@@ -149,6 +149,98 @@ export function repeatQidClashes(product: JsonValue | undefined): string[] {
   return [...twice];
 }
 
+type Key = [string, JsonValue];
+const dayHour = (prefix: string, o: Obj | undefined, d = 0, h = 12): Key[] =>
+  [[`${prefix}.day`, typeof o?.day === "number" ? o.day : d], [`${prefix}.hour`, typeof o?.hour === "number" ? o.hour : h]];
+const isTimed = (e: JsonValue): boolean => isObj(e) && (isObj(e.at) || e.day !== undefined || e.hour !== undefined);
+
+/**
+ * The time keys the server writes into every copy of a repeat (copy 0 too), with the values they start from: the
+ * time paths a copy's `set` can name even when the inner layer does not write them (press-layers.md 8.9). For one
+ * inner layer and the layers inside it.
+ */
+export function repeatTimeKeys(layer: JsonValue | undefined): Key[] {
+  if (!isObj(layer)) return [];
+  const q = typeof layer.qid === "string" ? layer.qid : undefined;
+  if (typeof layer.time === "string") return q ? [[`${q}.time`, layer.time]] : [];
+  const out: Key[] = [];
+  if (q) {
+    const data = isObj(layer.condition) && isObj(layer.condition.data) ? layer.condition.data : undefined;
+    if (data && data.day !== undefined && data.hour !== undefined) out.push(...dayHour(`${q}.condition.data`, data));
+    const at = isObj(layer.at) ? layer.at : undefined;
+    switch (layer.layer_type) {
+      case "timetext":
+        out.push(...dayHour(q, layer));
+        if (isObj(layer.second)) out.push(...dayHour(`${q}.second`, layer.second));
+        break;
+      case "pointgrid": case "extreme": case "centres":
+        if (at?.latest !== true) out.push(...dayHour(`${q}.at`, at));
+        break;
+      case "weathermap": {
+        const times = Array.isArray(layer.times) ? layer.times : [];
+        if (at) { if (at.latest !== true) out.push(...dayHour(`${q}.at`, at)); }
+        else if (Array.isArray(layer.towns) && !times.some(isTimed)) out.push(...dayHour(`${q}.at`, undefined));
+        times.forEach((e, i) => {
+          if (!isObj(e)) return;
+          if (isObj(e.at)) out.push(...dayHour(`${q}.times.${i}.at`, e.at));
+          else if (e.day !== undefined || e.hour !== undefined) out.push(...dayHour(`${q}.times.${i}`, e));
+        });
+        (Array.isArray(layer.contours) ? layer.contours : []).forEach((c, i) => { if (isObj(c) && isObj(c.at)) out.push(...dayHour(`${q}.contours.${i}.at`, c.at)); });
+        break;
+      }
+      case "table": {
+        const t = isObj(layer.times) ? layer.times : undefined;
+        const days = Array.isArray(t?.days) ? t.days : [];
+        const hours = Array.isArray(t?.hours) ? t.hours : undefined;
+        const hour = typeof t?.hour === "number" ? t.hour : 12;
+        days.forEach((d, i) => out.push([`${q}.times.days.${i}`, d]));
+        days.forEach((_, i) => out.push([`${q}.times.hours.${i}`, hours?.[i] ?? hour]));
+        break;
+      }
+      case "chart": {
+        const period = isObj(layer.period) ? layer.period : undefined;
+        out.push([`${q}.period.to.day`, isObj(period?.to) && typeof period.to.day === "number" ? period.to.day : 0]);
+        if (isObj(period?.from)) out.push([`${q}.period.from.day`, typeof period.from.day === "number" ? period.from.day : 0]);
+        break;
+      }
+    }
+  }
+  if (Array.isArray(layer.layers)) for (const l of layer.layers) out.push(...repeatTimeKeys(l));
+  return out;
+}
+
+/** The value a copy's `set` of `<inner qid>.<path>` starts from: as written in the inner layers, else as normalised. */
+export function repeatSetValue(layer: JsonValue | undefined, key: string): JsonValue | undefined {
+  if (!isObj(layer)) return undefined;
+  const find = (ls: JsonValue | undefined): JsonValue | undefined => {
+    if (!Array.isArray(ls)) return undefined;
+    for (const l of ls) {
+      if (!isObj(l)) continue;
+      if (typeof l.qid === "string" && key.startsWith(`${l.qid}.`)) {
+        let v: JsonValue | undefined = l;
+        for (const k of key.slice(l.qid.length + 1).split(".")) v = Array.isArray(v) ? v[Number(k)] : isObj(v) ? v[k] : undefined;
+        if (v !== undefined) return v;
+      }
+      const inner = find(l.layers);
+      if (inner !== undefined) return inner;
+    }
+    return undefined;
+  };
+  const written = find(layer.layers);
+  if (written !== undefined) return written;
+  for (const l of Array.isArray(layer.layers) ? layer.layers : []) for (const [k, v] of repeatTimeKeys(l)) if (k === key) return v;
+  return undefined;
+}
+
+/** Weather maps whose towns and contours stay on the view time: a shifted copy cannot move them. */
+const mapsOnViewTime = (layers: JsonValue | undefined): string[] => !Array.isArray(layers) ? [] : layers.flatMap((l) => {
+  if (!isObj(l)) return [];
+  const own = l.layer_type === "weathermap" && l.at === undefined && Array.isArray(l.towns)
+    && !(Array.isArray(l.times) && l.times.some(isTimed))
+    && Array.isArray(l.contours) && l.contours.some((c) => isObj(c) && c.at === undefined && c.time === undefined) ? [String(l.qid ?? "a weather map")] : [];
+  return [...own, ...mapsOnViewTime(l.layers)];
+});
+
 /** What the server would refuse in a repeat, as sentences. */
 export function repeatProblems(layer: JsonValue | undefined): string[] {
   if (!isObj(layer)) return [];
@@ -178,6 +270,9 @@ export function repeatProblems(layer: JsonValue | undefined): string[] {
   if (copies > n && n <= MAX_REPEAT_COPIES) out.push(`${copies} copy settings for ${n} ${n === 1 ? "copy" : "copies"}`);
   if (hasRepeat(layer.layers)) out.push("A repeat inside a repeat is not allowed");
   if (mapWithoutQid(layer.layers)) out.push("An inner weather map has no qid");
+  const times = Array.isArray(layer.times) ? repeatTimes(layer.times) : [];
+  if (times.some((t) => t.day !== times[0]!.day || t.hour !== times[0]!.hour))
+    for (const q of mapsOnViewTime(layer.layers)) out.push(`${q}: give the weather map an 'at' (its towns and contours are on the view time)`);
   return out;
 }
 
@@ -202,7 +297,10 @@ export function repeatSetPaths(layer: JsonValue | undefined): string[] {
     }
   };
   if (isObj(layer)) visit(layer.layers);
-  return out.slice(0, MAX_SET_PATHS);
+  // the time keys always: a copy's own time is the most common set
+  const written = out.slice(0, MAX_SET_PATHS);
+  const timeKeys = isObj(layer) && Array.isArray(layer.layers) ? layer.layers.flatMap((l) => repeatTimeKeys(l).map(([k]) => k)) : [];
+  return [...written, ...timeKeys.filter((k) => !written.includes(k))];
 }
 
 /** The first time written in the layers (an `at`, else a time text's day and hour), with its zone. */
