@@ -2,17 +2,18 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatEdits, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
 import { PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
 import { DataRow, FontRow, TableForm } from "./PressTable";
 import { ChartForm } from "./PressChart";
+import { RepeatForm } from "./PressRepeat";
 import { formatRoute } from "../route";
 import { SLOW_MS } from "./PreviewPanel";
 import { saveBatch } from "../edit/session";
-import { hitOfMarks, nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
+import { copyMarkPattern, hitOfMarks, nodeOfMark, pickTarget, qidIndex, sanitizeSvg, within, type Tool } from "../press/select";
 import { analyseLayout, pageFamilies } from "../press/layout";
 import { classAreas, contourTargets, coverageBands, coverageFindings, extremesFindings, sizeFindings, substitutionsFor } from "../press/probes";
 import { loadServerFonts } from "../press/serverFonts";
@@ -161,7 +162,13 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
 
   const currentScale = (): number => { const svg = svgRoot(); return svg && natural > 0 ? svg.getBoundingClientRect().width / natural || 1 : 1; };
   const svgRoot = (): SVGSVGElement | null => host.current?.querySelector("svg") ?? null;
-  const elementsOf = (qid: string): Element[] => Array.from(host.current?.querySelectorAll(`[data-qid="${cssEscape(qid)}"]`) ?? []);
+  // a layer inside a repeat is drawn once per copy, marked <repeat qid>.<qid>.<i>
+  const elementsOf = (qid: string): Element[] => {
+    const exact = Array.from(host.current?.querySelectorAll(`[data-qid="${cssEscape(qid)}"]`) ?? []);
+    const n = index.get(qid), re = n ? copyMarkPattern(n) : undefined;
+    if (!re) return exact;
+    return [...exact, ...Array.from(host.current?.querySelectorAll(MARK) ?? []).filter((e) => re.test(e.getAttribute("data-qid")!))];
+  };
 
   // Inline the sanitised page.
   useEffect(() => {
@@ -328,6 +335,17 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     if (selected.length !== 1) return;
     const r = duplicateEdits(root ?? null, selected[0]!);
     if (await save(r, `Duplicate ${selected[0]}`) && r.ok && r.qid) setSelected([r.qid]);
+  };
+  // Repeat: two copies of the selection side by side, a little apart; the form then sets the times and the grid.
+  const repeat = () => {
+    if (selected.length === 0) return;
+    const own = boxes.filter((b) => selected.includes(b.qid));
+    const width = own.length ? Math.max(...own.map((b) => b.x + b.w)) - Math.min(...own.map((b) => b.x)) : 0;
+    const r = repeatEdits(root ?? null, selected, Math.round(width + 5));
+    void save(r, selected.length === 1 ? `Repeat ${selected[0]}` : `Repeat ${selected.length} layers`).then((ok) => {
+      const q = ok && r.ok ? (r.edits.at(-1) as { value?: { qid?: string } }).value?.qid : undefined;
+      if (q) setSelected([q]);
+    });
   };
   const ungroup = () => {
     const g = selected.length === 1 ? index.get(selected[0]!) : undefined;
@@ -571,7 +589,12 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       : type === "superblock" ? <SuperblockForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
       : type === "table" ? <TableForm obj={obj} path={n.path} blocks={dto} onEdit={edit}
         onCreate={(f, text, edits, label) => { void save({ ok: true, edits }, label, { file: f, text }); }} />
-      : type === "chart" ? <ChartForm obj={obj} path={n.path} root={root ?? undefined} onEdit={edit} /> : undefined;
+      : type === "chart" ? <ChartForm obj={obj} path={n.path} root={root ?? undefined} onEdit={edit} />
+      : type === "repeat" ? <RepeatForm obj={obj} path={n.path} onEdit={edit} /> : undefined;
+    // A layer inside a repeat: drawn once per copy; what it says of times is the first copy's.
+    let inRepeat: PressNode | undefined;
+    for (let p = n.parent; p && !inRepeat; p = p.parent) if (p.kind === "repeat") inRepeat = p;
+    if (inRepeat) all = <><p className="note">Inside the repeat {inRepeat.qid}: drawn once per copy. Its times are those of the first copy; the other copies move them. Settings of single copies are in the repeat's form.</p>{all}</>;
     // A text block or a time text: its font above all its settings.
     if (!form && obj && (type === "textblock" || type === "timetext" || type === "extreme"))
       return <><section className="press-block-form" aria-label="Text"><FontRow obj={obj} path={n.path} onEdit={edit} {...(type === "textblock" ? { defaultSize: "10px" } : {})} />
@@ -637,6 +660,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
         <button disabled={busy || selected.length !== 1} title="Duplicate (Ctrl-D): a copy beside it" onClick={() => void duplicate()}>Duplicate</button>
         <button disabled={busy || selected.length === 0} title="Group (Ctrl-G)" onClick={group}>Group</button>
         <button disabled={busy || selNodes.length !== 1 || !selNodes[0]!.group} title="Ungroup (Shift-Ctrl-G)" onClick={ungroup}>Ungroup</button>
+        <button disabled={busy || selected.length === 0} title="Repeat: the selection drawn once per time or position, written once (its times, grid and copies in the form)" onClick={repeat}>Repeat</button>
         <button disabled={busy || !customerOf(file)} title="Ready-made tables, maps and texts of the customer: one click inserts one" onClick={() => setCataloguing(true)}>Catalogue…</button>
         <button disabled={busy || !customerOf(file)} title="Adds a weather map, a contour map or a superblock of the customer" onClick={() => setAddingBlock(true)}>Add block…</button>
         <select aria-label="Add layer" disabled={busy} value="" title="Adds a layer: into the group being edited, else after the selected layer, else on top of the page"

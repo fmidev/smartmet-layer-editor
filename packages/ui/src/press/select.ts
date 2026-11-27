@@ -19,11 +19,40 @@ export function qidIndex(tree: PressNode[]): Map<string, PressNode> {
 export function nodeOfMark(index: Map<string, PressNode>, mark: string): PressNode | undefined {
   const exact = index.get(mark) ?? index.get(mark.replace(/\/\d+$/, ""));
   if (exact) return exact;
+  const copy = copyNode(index, mark.replace(/\/\d+$/, ""));
+  if (copy) return copy;
   for (let m = mark.replace(/\/\d+$/, ""), dot = m.lastIndexOf("."); dot > 0; m = m.slice(0, dot), dot = m.lastIndexOf(".")) {
     const n = index.get(m.slice(0, dot));
     if (n) return n;
   }
   return undefined;
+}
+
+const repeatOf = (n: PressNode): PressNode | undefined => { for (let p = n.parent; p; p = p.parent) if (p.kind === "repeat") return p; return undefined; };
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The inner layer of a repeat copy's mark: the server names copy i of an inner layer `<repeat qid>.<inner qid>.<i>`
+ * (press-layers.md 8.9), and a part of it `<repeat qid>.<inner qid>.<i>.<part>`.
+ */
+function copyNode(index: Map<string, PressNode>, mark: string): PressNode | undefined {
+  for (let dot = mark.indexOf("."); dot > 0; dot = mark.indexOf(".", dot + 1)) {
+    const r = index.get(mark.slice(0, dot));
+    if (r?.kind !== "repeat") continue;
+    const rest = mark.slice(dot + 1);
+    for (const m of rest.matchAll(/\.(\d+)(?=\.|$)/g)) {
+      const inner = index.get(rest.slice(0, m.index));
+      if (inner && repeatOf(inner) === r) return inner;
+    }
+  }
+  return undefined;
+}
+
+/** The marks of all copies of a layer inside a repeat (`<repeat qid>.<qid>.<i>`); undefined outside a repeat. */
+export function copyMarkPattern(n: PressNode): RegExp | undefined {
+  const r = repeatOf(n);
+  if (!r?.qid || n.qid === undefined) return undefined;
+  return new RegExp(`^${escapeRe(r.qid)}\\.${escapeRe(n.qid)}\\.\\d+$`);
 }
 
 /**

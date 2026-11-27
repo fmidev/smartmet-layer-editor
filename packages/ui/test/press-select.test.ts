@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pressTree, type JsonValue } from "@smartmet-layer-editor/core";
-import { hitOfMarks, nodeOfMark, pickTarget, qidIndex, sanitizeSvg } from "../src/press/select";
+import { copyMarkPattern, hitOfMarks, nodeOfMark, pickTarget, qidIndex, sanitizeSvg } from "../src/press/select";
 
 const product = {
   views: [{ qid: "page", layers: [
@@ -83,5 +83,32 @@ describe("marks of block parts", () => {
     expect(nodeOfMark(idx, "day2.map/3")?.qid).toBe("day2");
     expect(nodeOfMark(idx, "a.b")?.qid).toBe("a.b");
     expect(nodeOfMark(idx, "x.y")).toBeUndefined();
+  });
+});
+
+describe("marks of repeat copies", () => {
+  const rtree = pressTree({ views: [{ qid: "page", layers: [{ qid: "days", layer_type: "repeat", count: 4, layers: [
+    { qid: "map", layer_type: "weathermap" },
+    { qid: "g", layer_type: "group", layers: [{ qid: "day", layer_type: "timetext" }] },
+  ] }] }] });
+  const rix = qidIndex(rtree);
+  it("a copy's mark <repeat>.<inner>.<i> (and a block part of it) is the inner layer", () => {
+    expect(nodeOfMark(rix, "days.map.2")?.qid).toBe("map");
+    expect(nodeOfMark(rix, "days.map.2.legend")?.qid).toBe("map");
+    expect(nodeOfMark(rix, "days.day.0")?.qid).toBe("day");
+    expect(nodeOfMark(rix, "days")?.qid).toBe("days");
+    // not a copy number: the repeat
+    expect(nodeOfMark(rix, "days.map.x")?.qid).toBe("days");
+  });
+  it("the marks of an inner layer are those of all its copies", () => {
+    const re = copyMarkPattern(rix.get("day")!)!;
+    expect(["days.day.0", "days.day.3", "days.day.3.part", "days.dayx.1", "day"].map((m) => re.test(m))).toEqual([true, true, false, false, false]);
+    expect(copyMarkPattern(rix.get("days")!)).toBeUndefined();
+  });
+  it("selecting on the page: a copy picks the repeat, directly the inner layer", () => {
+    const hit = hitOfMarks(rix, ["days.day.1", "days.g.1", "days"])!;
+    expect(hit.qid).toBe("day");
+    expect(pickTarget(hit, "select", undefined, new Set())?.qid).toBe("days");
+    expect(pickTarget(hit, "direct", undefined, new Set())?.qid).toBe("day");
   });
 });

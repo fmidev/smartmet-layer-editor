@@ -447,3 +447,46 @@ describe("press catalogue", () => {
     expect(second).toMatchObject({ op: "insert", index: 3, value: { qid: "table_europe", x: first.x, y: first.y + 14 + 10 + 10 * 11 + 8 } });
   });
 });
+
+describe("repeat in the press view", () => {
+  const rproduct: JsonValue = { views: [{ qid: "page", layers: [
+    { qid: "days", layer_type: "repeat", x: 10, y: 10, count: 2, grid: { dx: 30 }, layers: [{ qid: "day", layer_type: "timetext", x: 0, y: 5 }] },
+    { qid: "logo", layer_type: "image", x: 5, y: 5 },
+  ] }] };
+  const RSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g data-qid="page">
+    <g data-qid="days"><text data-qid="days.day.0">ma</text><g transform="translate(30,0)"><text data-qid="days.day.1">ti</text></g></g>
+    <use data-qid="logo" x="5" y="5"/></g></svg>`;
+  const showR = () => render(<PressView file={F} hash="h0" root={rproduct} refresh={0} notify={notify} onSaved={onSaved} />);
+
+  it("a click on a copy selects the repeat and shows its form; directly, the inner layer moves for all copies", async () => {
+    getTextMock.mockResolvedValue({ ok: true, value: RSVG });
+    showR();
+    await act(async () => {});
+    fireEvent.pointerDown(el("days.day.1"), { button: 0 });
+    fireEvent.pointerUp(el("days.day.1"));
+    expect(document.querySelector(".press-status")!.textContent).toContain("days");
+    expect(screen.getByRole("region", { name: "Repeat" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Direct/ }));
+    fireEvent.pointerDown(el("days.day.1"), { button: 0 });
+    fireEvent.pointerUp(el("days.day.1"));
+    expect(document.querySelector(".press-status")!.textContent).toContain("day");
+    expect(screen.getByText(/Inside the repeat days/)).toBeTruthy();
+    fireEvent.keyDown(page(), { key: "ArrowDown" });
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Move day", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 0, "layers", 0, "y"], value: 6 }] }] });
+  });
+
+  it("Repeat wraps the selected layer into a repeat of two copies", async () => {
+    getTextMock.mockResolvedValue({ ok: true, value: RSVG });
+    showR();
+    await act(async () => {});
+    fireEvent.pointerDown(el("logo"), { button: 0 });
+    fireEvent.pointerUp(el("logo"));
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Repeat logo", edits: [{ json: [
+      { op: "remove", path: ["views", 0, "layers", 1] },
+      { op: "insert", path: ["views", 0, "layers"], index: 1, value: { qid: "logo_repeat", layer_type: "repeat", count: 2, layers: [{ qid: "logo" }] } },
+    ] }] });
+  });
+});
