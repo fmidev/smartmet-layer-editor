@@ -370,6 +370,11 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-sb-param { display: contents; }
 .press-block-part { border: 1px solid var(--border); margin: 4px 0; padding: 2px 8px 6px; }
 .press-block-part > legend { color: var(--muted); }
+.press-repeat-copies { border-collapse: collapse; width: 100%; }
+.press-repeat-copies td, .press-repeat-copies th { vertical-align: top; padding: 2px 4px 2px 0; text-align: left; }
+.press-repeat-set { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px; }
+.press-repeat-set code { overflow-wrap: anywhere; }
+.press-repeat-set input { min-width: 0; max-width: 100%; }
 .press-mask { display: inline-flex; gap: 4px; align-items: baseline; }
 .press-items { margin: 4px 0; }
 .press-chart-series { border-bottom: 1px solid var(--border, #ddd); padding: 2px 0; }
