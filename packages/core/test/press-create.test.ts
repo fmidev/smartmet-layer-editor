@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fromJson, type RObject } from "../src/resolve/rnode.js";
 import { checkLayerSettings } from "../src/schema/schema.js";
-import { addLayerEdits, applyJsonEdits, fromTemplateEdits, NEW_LAYER_KINDS, newLayer, newPressProduct, newPressProductText, pageProblem, parseJsonDoc, productNameProblem, type JsonValue } from "../src/index.js";
+import { addLayerEdits, applyJsonEdits, demoCopyEdits, fromTemplateEdits, NEW_LAYER_KINDS, newLayer, newPressProduct, newPressProductText, pageProblem, parseJsonDoc, productNameProblem, type JsonValue } from "../src/index.js";
 
 const apply = (product: JsonValue, edits: Parameters<typeof applyJsonEdits>[1]): JsonValue => {
   const r = applyJsonEdits(`${JSON.stringify(product, null, 1)}\n`, edits);
@@ -93,5 +93,13 @@ describe("add layer", () => {
       const issues = checkLayerSettings(fromJson(v, { file: "/p.json", path: [] }) as RObject).filter((i) => i.severity === "error" || /unknown/.test(i.code));
       expect(issues, `${k}: ${JSON.stringify(issues)}`).toEqual([]);
     }
+  });
+
+  it("a demo copy: its own title, no template.from", () => {
+    expect(demoCopyEdits({ title: "a", template: { from: "x.json", fields: [] } }, "b")).toEqual([
+      { op: "set", path: ["title"], value: "b" },
+      { op: "remove", path: ["template", "from"] },
+    ]);
+    expect(demoCopyEdits({ title: "a" }, "b")).toEqual([{ op: "set", path: ["title"], value: "b" }]);
   });
 });

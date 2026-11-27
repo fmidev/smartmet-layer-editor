@@ -223,6 +223,7 @@ describe("package entries", () => {
         "superblockProblems",
         "MAP_SHOW",
         "MAP_TOWNS",
+        "demoCopyEdits",
         "fromTemplateEdits",
         "NEW_LAYER_KINDS",
         "NEW_LAYER_LABELS",

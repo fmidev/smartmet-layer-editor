@@ -211,6 +211,16 @@ export function fromTemplateEdits(title: string, templateFile: string): JsonEdit
 }
 
 /**
+ * The edits that make a copy of a press product a demo of its own: its own title, and no `template.from` (a demo is
+ * a product, not a copy of a template; the template fields, if any, stay).
+ */
+export function demoCopyEdits(product: JsonValue, title: string): JsonEdit[] {
+  const edits: JsonEdit[] = [{ op: "set", path: ["title"], value: title }];
+  if (isObj(product) && isObj(product.template) && product.template.from !== undefined) edits.push({ op: "remove", path: ["template", "from"] });
+  return edits;
+}
+
+/**
  * A copy of the layer `qid` right after it: its qid and the qids of its inner layers new (`<qid>_2`, …), moved right by its
  * width and a gap of 10 (else by 20) so that it does not cover the original.
  */
