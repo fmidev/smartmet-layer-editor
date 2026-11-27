@@ -24,6 +24,44 @@ function thumbError(status: number, body: unknown): string {
   return `The preview could not be rendered (${status})`;
 }
 
+/** Thumbnail requests in flight at a time: the browser has few connections per server, the rest of the editor needs some. */
+const MAX_REQUESTS = 3;
+
+/**
+ * Thumbnail requests, at most `max` in flight, the others queued in order. A newer request for the same product
+ * replaces the older one: a queued one is dropped, a running one aborted, its answer never delivered.
+ */
+export class ThumbnailLoader {
+  private running = 0;
+  private readonly queue: { key: string; start: () => void }[] = [];
+  private readonly current = new Map<string, AbortController>();
+  constructor(private readonly max: number) {}
+
+  request<T>(key: string, fetchIt: (signal: AbortSignal) => Promise<T>, done: (value: T) => void, failed: (e: unknown) => void): void {
+    this.current.get(key)?.abort();
+    const i = this.queue.findIndex((q) => q.key === key);
+    if (i >= 0) this.queue.splice(i, 1);
+    const ctl = new AbortController();
+    this.current.set(key, ctl);
+    const start = () => {
+      this.running++;
+      fetchIt(ctl.signal).then((v) => { if (!ctl.signal.aborted) done(v); }, (e: unknown) => { if (!ctl.signal.aborted) failed(e); })
+        .finally(() => {
+          if (this.current.get(key) === ctl) this.current.delete(key);
+          this.running--;
+          this.queue.shift()?.start();
+        });
+    };
+    if (this.running < this.max) start(); else this.queue.push({ key, start });
+  }
+
+  cancelAll(): void {
+    this.queue.length = 0;
+    for (const c of this.current.values()) c.abort();
+    this.current.clear();
+  }
+}
+
 /** A datetime-local value (UTC) as ISO 8601, "" when not set. */
 const isoTime = (local: string): string => (/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local) ? `${local}:00Z` : "");
 
@@ -51,8 +89,21 @@ export function PressBrowse({ tree, customer: preset }: { tree?: TreeDto; custom
   // the folders that exist below products/: a copy goes into one of them (the write path makes no directories)
   const treeProducts = dali?.customers.find((c) => c.name === customer)?.products ?? [];
   const existingFolders = useMemo(() => ["", ...new Set(treeProducts.map((p) => p.name).filter((n) => n.includes("/")).map((n) => n.slice(0, n.lastIndexOf("/"))))].sort(), [treeProducts]);
-  const urls = useRef<string[]>([]);
-  useEffect(() => () => { for (const u of urls.current) URL.revokeObjectURL(u); }, []);
+  // the shown image of each product (released when replaced or when the page goes) and the pending requests
+  const urlOf = useRef<Record<string, string>>({});
+  const loader = useRef(new ThumbnailLoader(MAX_REQUESTS));
+  useEffect(() => () => {
+    loader.current.cancelAll();
+    for (const u of Object.values(urlOf.current)) URL.revokeObjectURL(u);
+  }, []);
+  // "now": the latest forecast changes on the hour; fetch the previews in view again then (not rendering again)
+  const [hour, setHour] = useState(0);
+  useEffect(() => {
+    if (time !== "") return;
+    const ms = 3_600_000 - (Date.now() % 3_600_000) + 1000;
+    const timer = setTimeout(() => setHour((h) => h + 1), ms);
+    return () => clearTimeout(timer);
+  }, [time, hour]);
 
   const list = typeof products === "object" ? products : [];
   const folders = useMemo(() => [...new Set(list.map((p) => p.folder))].sort(), [list]);
@@ -60,16 +111,20 @@ export function PressBrowse({ tree, customer: preset }: { tree?: TreeDto; custom
   const shown = list.filter((p) => (folder === ALL || p.folder === folder) && (!f || `${p.name} ${p.title ?? ""}`.toLowerCase().includes(f)));
   const iso = isoTime(time);
 
-  /** Fetches the thumbnail of a product for the current time; `refresh` renders it again. */
+  /** Fetches the thumbnail of a product for the current time; `refresh` renders it again. A newer request for the
+   * product cancels an older one, so a late answer never replaces a newer preview. */
   const load = (file: string, refresh: boolean) => {
     setThumbs((t) => ({ ...t, [file]: "loading" }));
-    getBlob("/api/press/thumbnail", { product: file, ...(iso ? { time: iso } : {}), ...(refresh ? { refresh: "1" } : {}) }).then((r) => {
+    const params = { product: file, ...(iso ? { time: iso } : {}), ...(refresh ? { refresh: "1" } : {}) };
+    loader.current.request(file, (signal) => getBlob("/api/press/thumbnail", params, signal), (r) => {
       if (r.ok) {
         const url = URL.createObjectURL(r.value);
-        urls.current.push(url);
+        const old = urlOf.current[file];
+        urlOf.current[file] = url;
+        if (old !== undefined) URL.revokeObjectURL(old);
         setThumbs((t) => ({ ...t, [file]: { url } }));
       } else setThumbs((t) => ({ ...t, [file]: { error: thumbError(r.status, r.body) } }));
-    }, (e: unknown) => setThumbs((t) => ({ ...t, [file]: { error: e instanceof Error ? e.message : String(e) } })));
+    }, (e) => setThumbs((t) => ({ ...t, [file]: { error: e instanceof Error ? e.message : String(e) } })));
   };
 
   const chosen = list.find((p) => p.file === selected);
@@ -97,7 +152,7 @@ export function PressBrowse({ tree, customer: preset }: { tree?: TreeDto; custom
       <div className="press-browse-main">
         <div className="press-browse-grid">
           {shown.map((p) => (
-            <Card key={p.file} product={p} thumb={thumbs[p.file]} time={iso} round={round} selected={p.file === selected}
+            <Card key={p.file} product={p} thumb={thumbs[p.file]} time={iso} round={round} hour={hour} selected={p.file === selected}
               onLoad={load} onSelect={() => setSelected(p.file)} />
           ))}
         </div>
@@ -179,8 +234,8 @@ function CloneDialog({ source, customer, folders, existing, onCancel }: {
 }
 
 /** A product card: fetches its thumbnail once it is in view, again when the time or the round changes. */
-function Card({ product, thumb, time, round, selected, onLoad, onSelect }: {
-  product: Product; thumb: Thumb | undefined; time: string; round: number; selected: boolean;
+function Card({ product, thumb, time, round, hour, selected, onLoad, onSelect }: {
+  product: Product; thumb: Thumb | undefined; time: string; round: number; hour: number; selected: boolean;
   onLoad: (file: string, refresh: boolean) => void; onSelect: () => void;
 }) {
   const el = useRef<HTMLButtonElement>(null);
@@ -192,14 +247,14 @@ function Card({ product, thumb, time, round, selected, onLoad, onSelect }: {
     o.observe(node);
     return () => o.disconnect();
   }, []);
-  const loaded = useRef<{ time: string; round: number }>(undefined);
+  const loaded = useRef<{ time: string; round: number; hour: number }>(undefined);
   useEffect(() => {
     if (!visible) return;
     const last = loaded.current;
-    if (last && last.time === time && last.round === round) return;
-    loaded.current = { time, round };
+    if (last && last.time === time && last.round === round && last.hour === hour) return;
+    loaded.current = { time, round, hour };
     onLoad(product.file, last !== undefined && last.round !== round);
-  }, [visible, time, round]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visible, time, round, hour]); // eslint-disable-line react-hooks/exhaustive-deps
   const page = product.page ? `${product.page.width} × ${product.page.height} ${product.page.unit}` : undefined;
   return (
     <button ref={el} className={`press-browse-card${selected ? " selected" : ""}`} aria-label={`card ${product.name}`} aria-pressed={selected} onClick={onSelect}>

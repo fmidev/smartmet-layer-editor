@@ -81,9 +81,9 @@ export const fetchStyles = (product: string): Promise<StylesDto> => api<StylesDt
 /** A GET answer: the value of a 2xx, else the status and the parsed JSON error body (undefined if none). */
 export type Fetched<T> = { ok: true; value: T } | { ok: false; status: number; body: unknown };
 
-async function getRaw<T>(path: string, params: Record<string, string> | undefined, read: (r: Response) => Promise<T>): Promise<Fetched<T>> {
+async function getRaw<T>(path: string, params: Record<string, string> | undefined, read: (r: Response) => Promise<T>, signal?: AbortSignal): Promise<Fetched<T>> {
   const qs = params ? `?${new URLSearchParams(params)}` : "";
-  const res = await fetch(path + qs, { headers: { Authorization: `Bearer ${token()}` } });
+  const res = await fetch(path + qs, { headers: { Authorization: `Bearer ${token()}` }, ...(signal ? { signal } : {}) });
   if (res.status === 401) throw new ApiError("Session expired or link incomplete: open the URL printed by smartmet-layer-editor", 401);
   if (res.ok) return { ok: true, value: await read(res) };
   let body: unknown;
@@ -96,8 +96,8 @@ export const getJson = <T>(path: string, params?: Record<string, string>): Promi
   getRaw(path, params, async (r) => (await r.json()) as T);
 
 /** GET of bytes (preview images): show them through URL.createObjectURL, never as a document. */
-export const getBlob = (path: string, params?: Record<string, string>): Promise<Fetched<Blob>> =>
-  getRaw(path, params, (r) => r.blob());
+export const getBlob = (path: string, params?: Record<string, string>, signal?: AbortSignal): Promise<Fetched<Blob>> =>
+  getRaw(path, params, (r) => r.blob(), signal);
 
 export const getText = (path: string, params?: Record<string, string>): Promise<Fetched<string>> =>
   getRaw(path, params, (r) => r.text());
