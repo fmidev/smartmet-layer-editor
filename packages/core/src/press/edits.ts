@@ -150,16 +150,14 @@ export function groupEdits(product: JsonValue, qids: string[], qid?: string): Pr
   return { ok: true, edits };
 }
 
-/** Wraps sibling layers into a new `repeat` of two copies side by side, `dx` apart (press-layers.md 8.9). */
+/**
+ * Wraps sibling layers into a new `repeat` of two copies side by side, `dx` apart (press-layers.md 8.9). Repeats nest:
+ * the layers may be inside a repeat or be repeats themselves.
+ */
 export function repeatEdits(product: JsonValue, qids: string[], dx: number): PressEditResult {
   if (qids.length === 0) return refuse("Nothing selected");
   const nodes = nodesOf(product, qids);
   if (typeof nodes === "string") return refuse(nodes);
-  for (const n of nodes) {
-    if (n.kind === "repeat") return refuse(`${n.qid ?? "the layer"} is a repeat already`);
-    for (let p = n.parent; p; p = p.parent) if (p.kind === "repeat") return refuse(`${n.qid ?? "the layer"} is inside the repeat ${p.qid ?? ""}: a repeat cannot hold another`);
-    for (const d of walk(n.children)) if (d.kind === "repeat") return refuse(`${n.qid ?? "the layer"} contains the repeat ${d.qid ?? ""}: a repeat cannot hold another`);
-  }
   const arr = parentPath(nodes[0]!.path);
   if (!nodes.every((n) => samePath(parentPath(n.path), arr))) return refuse("Only layers of the same group can be repeated together");
   const sorted = [...nodes].sort((a, b) => indexOf(a.path) - indexOf(b.path));

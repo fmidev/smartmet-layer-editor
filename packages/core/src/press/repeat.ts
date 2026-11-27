@@ -128,24 +128,32 @@ export function repeatCopies(layer: JsonValue | undefined): RepeatCopy[] {
   return out;
 }
 
-const hasRepeat = (layers: JsonValue | undefined): boolean =>
-  Array.isArray(layers) && layers.some((l) => isObj(l) && (l.layer_type === "repeat" || hasRepeat(l.layers)));
+/** The most copies a chain of repeats inside the layers makes (1 without repeats): the product of the counts. */
+const nestedCopies = (layers: JsonValue | undefined): number => !Array.isArray(layers) ? 1 : Math.max(1, ...layers.map((l) =>
+  !isObj(l) ? 1 : l.layer_type === "repeat" ? Math.max(1, repeatCount(l)) * nestedCopies(l.layers) : nestedCopies(l.layers)));
 
 const MAX_DAY = 366;
 
 const mapWithoutQid = (layers: JsonValue | undefined): boolean =>
   Array.isArray(layers) && layers.some((l) => isObj(l) && ((l.layer_type === "weathermap" && typeof l.qid !== "string") || mapWithoutQid(l.layers)));
 
-/** The qids of repeat layers written more than once in the product (the server refuses them). */
+/**
+ * The qids of repeat layers written more than once under the same chain of enclosing repeats (the server refuses
+ * them: their copies would have the same names). The same qid inside different repeats is fine.
+ */
 export function repeatQidClashes(product: JsonValue | undefined): string[] {
   const seen = new Set<string>(), twice = new Set<string>();
-  const visit = (v: JsonValue | undefined) => {
-    if (Array.isArray(v)) { v.forEach(visit); return; }
+  const visit = (v: JsonValue | undefined, chain: string) => {
+    if (Array.isArray(v)) { v.forEach((x) => visit(x, chain)); return; }
     if (!isObj(v)) return;
-    if (v.layer_type === "repeat" && typeof v.qid === "string") (seen.has(v.qid) ? twice : seen).add(v.qid);
-    visit(v.layers);
+    let inner = chain;
+    if (v.layer_type === "repeat" && typeof v.qid === "string") {
+      inner = `${chain}/${v.qid}`;
+      if (seen.has(inner)) twice.add(v.qid); else seen.add(inner);
+    }
+    visit(v.layers, inner);
   };
-  if (isObj(product)) visit(product.views);
+  if (isObj(product)) visit(product.views, "");
   return [...twice];
 }
 
@@ -212,13 +220,23 @@ export function repeatTimeKeys(layer: JsonValue | undefined): Key[] {
 /** The value a copy's `set` of `<inner qid>.<path>` starts from: as written in the inner layers, else as normalised. */
 export function repeatSetValue(layer: JsonValue | undefined, key: string): JsonValue | undefined {
   if (!isObj(layer)) return undefined;
+  // a key of the path may have dots itself: the set key of an inner repeat's copy ("hours.copies.1.set.t.format")
+  const at = (v: JsonValue | undefined, parts: string[]): JsonValue | undefined => {
+    if (parts.length === 0) return v;
+    if (Array.isArray(v)) return /^\d+$/.test(parts[0]!) ? at(v[Number(parts[0])], parts.slice(1)) : undefined;
+    if (!isObj(v)) return undefined;
+    for (let n = 1; n <= parts.length; n++) {
+      const k = parts.slice(0, n).join(".");
+      if (k in v) { const r = at(v[k], parts.slice(n)); if (r !== undefined) return r; }
+    }
+    return undefined;
+  };
   const find = (ls: JsonValue | undefined): JsonValue | undefined => {
     if (!Array.isArray(ls)) return undefined;
     for (const l of ls) {
       if (!isObj(l)) continue;
       if (typeof l.qid === "string" && key.startsWith(`${l.qid}.`)) {
-        let v: JsonValue | undefined = l;
-        for (const k of key.slice(l.qid.length + 1).split(".")) v = Array.isArray(v) ? v[Number(k)] : isObj(v) ? v[k] : undefined;
+        const v = at(l, key.slice(l.qid.length + 1).split("."));
         if (v !== undefined) return v;
       }
       const inner = find(l.layers);
@@ -241,8 +259,11 @@ const mapsOnViewTime = (layers: JsonValue | undefined): string[] => !Array.isArr
   return [...own, ...mapsOnViewTime(l.layers)];
 });
 
-/** What the server would refuse in a repeat, as sentences. */
-export function repeatProblems(layer: JsonValue | undefined): string[] {
+/**
+ * What the server would refuse in a repeat, as sentences. `outer`: the copies of the enclosing repeats (the product
+ * of their counts), for the limit over the nesting.
+ */
+export function repeatProblems(layer: JsonValue | undefined, outer = 1): string[] {
   if (!isObj(layer)) return [];
   const out: string[] = [];
   const hasTimes = layer.times !== undefined, hasCount = layer.count !== undefined;
@@ -268,7 +289,8 @@ export function repeatProblems(layer: JsonValue | undefined): string[] {
   if (n > MAX_REPEAT_COPIES) out.push(`At most ${MAX_REPEAT_COPIES} copies`);
   const copies = Array.isArray(layer.copies) ? layer.copies.length : 0;
   if (copies > n && n <= MAX_REPEAT_COPIES) out.push(`${copies} copy settings for ${n} ${n === 1 ? "copy" : "copies"}`);
-  if (hasRepeat(layer.layers)) out.push("A repeat inside a repeat is not allowed");
+  const inAll = outer * Math.max(1, n) * nestedCopies(layer.layers);
+  if (n <= MAX_REPEAT_COPIES && inAll > MAX_REPEAT_COPIES) out.push(`${inAll} copies in all with the nested repeats: at most ${MAX_REPEAT_COPIES}`);
   if (mapWithoutQid(layer.layers)) out.push("An inner weather map has no qid");
   const times = Array.isArray(layer.times) ? repeatTimes(layer.times) : [];
   if (times.some((t) => t.day !== times[0]!.day || t.hour !== times[0]!.hour))

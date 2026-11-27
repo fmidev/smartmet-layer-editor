@@ -25,13 +25,13 @@ const intIn = (t: string, lo: number, hi: number): number | string => {
 /** The value a set field means: JSON when it parses, else the text. */
 const parseValue = (t: string): JsonValue => { try { return JSON.parse(t) as JsonValue; } catch { return t; } };
 
-/** `qidTaken`: another repeat of the product has the same qid. */
-export function RepeatForm({ obj, path, onEdit, qidTaken }: { obj: Obj; path: JsonPath; onEdit: Edit; qidTaken?: boolean }) {
+/** `qidTaken`: another repeat of the product has the same qid. `outer`: the copies of the enclosing repeats. */
+export function RepeatForm({ obj, path, onEdit, qidTaken, outer = 1 }: { obj: Obj; path: JsonPath; onEdit: Edit; qidTaken?: boolean; outer?: number }) {
   useHelpTopic("press-repeat");
   const byTimes = obj.times !== undefined || obj.count === undefined;
   const times = Array.isArray(obj.times) ? obj.times : [];
   const copies = repeatCopies(obj);
-  const problems = [...(qidTaken ? [`Another repeat has the qid ${String(obj.qid)}: the server refuses the product`] : []), ...repeatProblems(obj)];
+  const problems = [...(qidTaken ? [`Another repeat has the qid ${String(obj.qid)}: the server refuses the product`] : []), ...repeatProblems(obj, outer)];
   const grid = isObj(obj.grid) ? obj.grid : undefined;
   const zone = repeatZone(times);
 

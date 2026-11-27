@@ -33,26 +33,44 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * The inner layer of a repeat copy's mark: the server names copy i of an inner layer `<repeat qid>.<inner qid>.<i>`
- * (press-layers.md 8.9), and a part of it `<repeat qid>.<inner qid>.<i>.<part>`.
+ * (press-layers.md 8.9), a part of it `<repeat qid>.<inner qid>.<i>.<part>`, and the layers of a nested repeat by
+ * the inner repeat's name: `<outer>.<inner>.<i>.<q>.<j>`.
  */
 function copyNode(index: Map<string, PressNode>, mark: string): PressNode | undefined {
   for (let dot = mark.indexOf("."); dot > 0; dot = mark.indexOf(".", dot + 1)) {
     const r = index.get(mark.slice(0, dot));
     if (r?.kind !== "repeat") continue;
-    const rest = mark.slice(dot + 1);
-    for (const m of rest.matchAll(/\.(\d+)(?=\.|$)/g)) {
-      const inner = index.get(rest.slice(0, m.index));
-      if (inner && repeatOf(inner) === r) return inner;
-    }
+    const inner = inRepeat(index, r, mark.slice(dot + 1));
+    if (inner) return inner;
   }
   return undefined;
 }
 
-/** The marks of all copies of a layer inside a repeat (`<repeat qid>.<qid>.<i>`); undefined outside a repeat. */
+/** The layer of repeat r that `<q>.<i>[.<rest>]` names; inside an inner repeat, its layer the rest names. */
+function inRepeat(index: Map<string, PressNode>, r: PressNode, rest: string): PressNode | undefined {
+  for (const m of rest.matchAll(/\.(\d+)(?=\.|$)/g)) {
+    const inner = index.get(rest.slice(0, m.index));
+    if (!inner || repeatOf(inner) !== r) continue;
+    const after = rest.slice(m.index + m[0].length);
+    if (inner.kind === "repeat" && after.startsWith(".")) {
+      const deeper = inRepeat(index, inner, after.slice(1));
+      if (deeper) return deeper;
+    }
+    return inner;
+  }
+  return undefined;
+}
+
+/**
+ * The marks of all copies of a layer inside a repeat (`<repeat qid>.<qid>.<i>`, inside nested repeats
+ * `<outer>.<inner>.<i>.<qid>.<j>`); undefined outside a repeat.
+ */
 export function copyMarkPattern(n: PressNode): RegExp | undefined {
-  const r = repeatOf(n);
-  if (!r?.qid || n.qid === undefined) return undefined;
-  return new RegExp(`^${escapeRe(r.qid)}\\.${escapeRe(n.qid)}\\.\\d+$`);
+  const chain: PressNode[] = [];
+  for (let r = repeatOf(n); r; r = repeatOf(r)) chain.unshift(r);
+  if (chain.length === 0 || n.qid === undefined || chain.some((r) => r.qid === undefined)) return undefined;
+  const steps = [...chain.slice(1), n].map((x) => `\\.${escapeRe(x.qid!)}\\.\\d+`).join("");
+  return new RegExp(`^${escapeRe(chain[0]!.qid!)}${steps}$`);
 }
 
 /**

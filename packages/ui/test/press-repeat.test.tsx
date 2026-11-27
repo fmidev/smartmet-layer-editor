@@ -136,4 +136,9 @@ describe("repeat form", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Set" })[2]!);
     expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "copies"], value: [{}, { set: { "map.contours.0.isobands": "json:isobands/b.json" } }, { set: { "day.hour": 12 } }] }], "Copy 3: set day.hour");
   });
+  it("an inner repeat counts the copies of the enclosing repeats against the limit of 1000", () => {
+    const inner: Obj = { qid: "hours", layer_type: "repeat", count: 3, layers: [{ qid: "t", layer_type: "timetext" }] };
+    render(<RepeatForm obj={inner} path={P} onEdit={vi.fn()} outer={400} />);
+    expect(screen.getByRole("alert").textContent).toBe("1200 copies in all with the nested repeats: at most 1000");
+  });
 });

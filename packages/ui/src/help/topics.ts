@@ -79,7 +79,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Drag", "Moves the selection"],
       ["← → ↑ ↓", "Moves the selection by 1; with Shift by 10"],
       ["Ctrl-G, Shift-Ctrl-G", "Groups the selection; ungroups the selected group"],
-      ["Repeat", "Turns the selection into a repeat: drawn twice side by side, written once; its form sets the times, the grid and single copies"],
+      ["Repeat", "Turns the selection into a repeat: drawn twice side by side, written once; its form sets the times, the grid and single copies. Inside a repeat it makes a nested repeat (a row of days, each a column of hours)"],
       ["A click on a repeat's copy", "Selects the repeat; with the Direct tool the inner layer, outlined in every copy; moving it moves all copies"],
       ["Ctrl-D, or Duplicate", "A copy of the selected layer or block beside it (new qids), selected"],
       ["Add layer…", "Adds a text block, time text, image, table, chart, extreme value (the warmest or coldest of the stations, \"{value}\" or \"{place}\") or group: inside the group being edited, else after the selected layer, else on top of the page; it is placed below the layer it follows"],
@@ -171,7 +171,8 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Copies: Set a time", "The time keys the server writes into every copy can be set even when the inner layer leaves them out: a time text's day and hour, a map's or point grid's at.day and at.hour, a table's times.days.N and times.hours.N, a chart's period.to.day; they start from their defaults (day 0, hour 12)"],
       ["Copies: × next to a set value", "The copy uses the inner layers' value again"],
       ["Select an inner layer", "In the layer list, or with the Direct tool on the page: it is edited once for all copies"],
-      ["Red notes above the form", "What the server would refuse: times and count together, mixed zones, a day beyond ±366, every × count over 366 days, an inner weather map without a qid, another repeat of the same qid"],
+      ["Red notes above the form", "What the server would refuse: times and count together, mixed zones, a day beyond ±366, every × count over 366 days, more than 1000 copies in all with the nested and enclosing repeats, an inner weather map without a qid, another repeat of the same qid"],
+      ["A repeat inside the repeat", "Each outer copy moves the inner repeat's times too; an outer copy can set the inner repeat's times, grid or copies (hours.times.0.hour) or its layers by their qid"],
     ],
   },
   {

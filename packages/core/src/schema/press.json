@@ -420,7 +420,7 @@
         },
         "layers": {
           "default": "required",
-          "doc": "The layers of one copy, written for the first copy (its time and position). Any layers except another `repeat` (a repeat inside a repeat throws, also deeper inside groups).",
+          "doc": "The layers of one copy, written for the first copy (its time and position). Any layers, also another `repeat` (nesting, below).",
           "name": "layers",
           "type": "array"
         },

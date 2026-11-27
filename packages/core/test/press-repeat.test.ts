@@ -75,7 +75,7 @@ describe("repeat copies", () => {
     expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [{ day: 1, localtime: "utc" }, { day: 2 }], layers: [] })).toEqual(["The entries use different zones"]);
     expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [{ day: 1, hour: 24 }], layers: [] })).toEqual(["Entry 1: the hour is 0…23"]);
     expect(repeatProblems({ layer_type: "repeat", qid: "r", count: 1001, layers: [] })).toEqual(["At most 1000 copies"]);
-    expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [strip], layers: [{ layer_type: "repeat", qid: "x" }] })).toEqual(["A repeat inside a repeat is not allowed"]);
+    expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [strip], layers: [{ layer_type: "repeat", qid: "x", count: 2, layers: [] }] })).toEqual([]);
     expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [{ from: { day: 367 }, every: 1, count: 1 }, { days: [1, -400] }, { day: 400 }], layers: [] }))
       .toEqual(["Entry 1: the day is -366…366", "Entry 2: the day is -366…366", "Entry 3: the day is -366…366"]);
     expect(repeatProblems({ layer_type: "repeat", qid: "r", times: [{ from: { day: 0 }, every: 24, count: 367 }], layers: [] })).toEqual(["Entry 1: every × count is at most 366 days (8784 hours)"]);
@@ -149,11 +149,41 @@ describe("repeat in the layer tree and its edits", () => {
       { qid: "c", layer_type: "image" },
     ]);
   });
-  it("refuses a repeat inside a repeat, and ungrouping a repeat", () => {
+  it("nests: a layer inside a repeat, or a repeat, wraps into a repeat; ungrouping a repeat is refused", () => {
     const p = product([{ layer_type: "repeat", qid: "r", count: 2, layers: [{ qid: "t", layer_type: "timetext" }] }]);
-    expect(repeatEdits(p, ["t"], 10)).toEqual({ ok: false, reason: "t is inside the repeat r: a repeat cannot hold another" });
-    expect(repeatEdits(p, ["r"], 10)).toEqual({ ok: false, reason: "r is a repeat already" });
+    const inner = repeatEdits(p, ["t"], 10);
+    expect(inner.ok && (applyEdits(p, inner.edits) as any).views[0].layers[0].layers).toEqual([
+      { qid: "t_repeat", layer_type: "repeat", count: 2, grid: { dx: 10 }, layers: [{ qid: "t", layer_type: "timetext" }] },
+    ]);
+    const outer = repeatEdits(p, ["r"], 10);
+    expect(outer.ok && (applyEdits(p, outer.edits) as any).views[0].layers[0]).toMatchObject({ qid: "r_repeat", layer_type: "repeat", layers: [{ qid: "r" }] });
     expect(ungroupEdits(p, "r")).toEqual({ ok: false, reason: "r is a repeat: delete its copies by setting the count or times to one copy" });
+  });
+  describe("nested repeats (press-layers.md 8.9 Nesting)", () => {
+    const hours: JsonValue = { qid: "hours", layer_type: "repeat", times: [{ from: { day: 1, hour: 6 }, every: 6, count: 3, localtime: "utc" }], grid: { columns: 1, dy: 20 },
+      copies: [{}, { set: { "t.format": "%H" } }],
+      layers: [{ qid: "t", layer_type: "timetext", day: 1, hour: 6, format: "%a %H" }] };
+    const days: { [k: string]: JsonValue } = { qid: "days", layer_type: "repeat", times: [{ days: [1, 2, 3], hour: 6, localtime: "utc" }], grid: { dx: 80 }, layers: [hours] };
+    it("at most 1000 copies in all: the product of the counts along the nesting, also with the enclosing repeats", () => {
+      expect(repeatProblems(days)).toEqual([]);
+      const big = { ...days, times: [{ from: { day: 0, hour: 0 }, every: 1, count: 400 }] };
+      expect(repeatProblems(big)).toEqual(["1200 copies in all with the nested repeats: at most 1000"]);
+      // the inner repeat's form knows the enclosing copies
+      expect(repeatProblems(hours, 400)).toEqual(["1200 copies in all with the nested repeats: at most 1000"]);
+      expect(repeatProblems(hours, 3)).toEqual([]);
+    });
+    it("repeat qids clash only under the same chain of enclosing repeats", () => {
+      const r = (q: string, layers: JsonValue[] = []) => ({ layer_type: "repeat", qid: q, count: 2, layers });
+      expect(repeatQidClashes({ views: [{ layers: [r("a", [r("x")]), r("b", [r("x")]), r("x")] }] })).toEqual([]);
+      expect(repeatQidClashes({ views: [{ layers: [r("a", [r("x"), { layer_type: "group", layers: [r("x")] }])] }] })).toEqual(["x"]);
+    });
+    it("an outer copy can set the inner repeat's times and copies, and the inner layers by their qid", () => {
+      const paths = repeatSetPaths(days);
+      expect(paths).toEqual(expect.arrayContaining(["hours.times.0.from.day", "hours.times.0.every", "hours.grid.dy", "hours.copies.1.set.t.format", "t.format", "t.day", "t.hour"]));
+      expect(repeatSetValue(days, "hours.copies.1.set.t.format")).toBe("%H");
+      expect(repeatSetValue(days, "hours.times.0.from.hour")).toBe(6);
+      expect(repeatSetValue(days, "t.format")).toBe("%a %H");
+    });
   });
   it("the first time of the inner layers seeds the times of a count repeat", () => {
     expect(firstInnerTime([{ qid: "i", layer_type: "image" }, { qid: "m", layer_type: "weathermap", at: { day: 2, hour: 6, localtime: "utc" } }])).toEqual({ day: 2, hour: 6, localtime: "utc" });

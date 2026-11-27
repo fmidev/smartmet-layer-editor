@@ -105,6 +105,23 @@ describe("marks of repeat copies", () => {
     expect(["days.day.0", "days.day.3", "days.day.3.part", "days.dayx.1", "day"].map((m) => re.test(m))).toEqual([true, true, false, false, false]);
     expect(copyMarkPattern(rix.get("days")!)).toBeUndefined();
   });
+  it("nested repeats: <outer>.<inner>.<i>.<q>.<j> is the innermost layer; the marks of a layer are those of all its copies", () => {
+    const ntree = pressTree({ views: [{ qid: "page", layers: [{ qid: "days", layer_type: "repeat", count: 3, layers: [
+      { qid: "hours", layer_type: "repeat", count: 3, layers: [{ qid: "t", layer_type: "timetext" }] },
+      { qid: "map", layer_type: "weathermap" },
+    ] }] }] });
+    const nix = qidIndex(ntree);
+    expect(nodeOfMark(nix, "days.hours.1")?.qid).toBe("hours");
+    expect(nodeOfMark(nix, "days.hours.1.t.2")?.qid).toBe("t");
+    expect(nodeOfMark(nix, "days.hours.1.t.2.part")?.qid).toBe("t");
+    expect(nodeOfMark(nix, "days.map.0")?.qid).toBe("map");
+    const re = copyMarkPattern(nix.get("t")!)!;
+    expect(["days.hours.0.t.0", "days.hours.2.t.1", "days.t.0", "hours.t.0", "days.hours.0"].map((m) => re.test(m))).toEqual([true, true, false, false, false]);
+    expect(["days.hours.0", "days.hours.2", "days.hours.0.t.0"].map((m) => copyMarkPattern(nix.get("hours")!)!.test(m))).toEqual([true, true, false]);
+    const hit = hitOfMarks(nix, ["days.hours.1.t.2", "days.hours.1", "days"])!;
+    expect(hit.qid).toBe("t");
+    expect(pickTarget(hit, "select", undefined, new Set())?.qid).toBe("days");
+  });
   it("selecting on the page: a copy picks the repeat, directly the inner layer", () => {
     const hit = hitOfMarks(rix, ["days.day.1", "days.g.1", "days"])!;
     expect(hit.qid).toBe("day");
