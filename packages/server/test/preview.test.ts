@@ -656,6 +656,15 @@ describe("press thumbnails", () => {
     expect(daliCalls()).toHaveLength(1);
   });
 
+  it("no answer from the server (a restarting smartmetd) is not remembered", async () => {
+    const product = press("dropped");
+    answer = (_s, reply) => { reply.raw.destroy(); return reply; };
+    expect((await thumb({ product })).status).toBe(502);
+    answer = pngAnswer;
+    expect((await thumb({ product })).status).toBe(200);
+    expect(daliCalls()).toHaveLength(2);
+  });
+
   it("no server: 503 no-server", async () => {
     const r = await thumb({ product: press("off") }, offBase);
     expect(r.status).toBe(503);

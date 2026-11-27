@@ -470,7 +470,8 @@ export function registerPreviewApi(
         const u = await fetchUpstream(t.base, "/dali", params);
         if (isImage(u, ["image/png"])) { thumbnails.putPng(key, u.bytes); return { png: u.bytes }; }
         const error = { error: "server" as const, status: u.status, text: errorText(u) };
-        thumbnails.putError(key, error);
+        // an answer of the server is remembered for a while; no answer (a restarting server, a timeout) is not
+        if (u.status > 0) thumbnails.putError(key, error);
         return { error };
       }));
       if ("png" in answer) return reply.code(200).headers(IMAGE_HEADERS).type("image/png").send(answer.png);
