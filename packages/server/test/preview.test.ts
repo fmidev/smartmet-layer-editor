@@ -7,6 +7,8 @@ import type { PreviewCnfDto, PreviewOptionsDto } from "../src/dto.js";
 import { parseCapabilities } from "../src/capabilities.js";
 import { utimesSync } from "node:fs";
 import { join } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { lonLatTo3857, UNLISTED_NOTE, UNPUBLISHED_NOTE_EXTERNAL, UNPUBLISHED_NOTE_MANAGED, unlistedNote } from "../src/preview.js";
 import { newToken } from "../src/security.js";
 import { SmartmetManager } from "../src/smartmetd.js";
@@ -53,6 +55,7 @@ let capsFetches = 0;
 /** GetCapabilities answers after this long */
 let capsDelayMs = 0;
 let upUrl: string;
+const thumbs = mkdtempSync(join(tmpdir(), "preview-thumbs-"));
 
 beforeAll(async () => {
   fx = writeFixture();
@@ -78,12 +81,12 @@ beforeAll(async () => {
   upUrl = `http://127.0.0.1:${(upstream.server.address() as AddressInfo).port}`;
 
   const smartmet = new SmartmetManager({ mode: "external", url: upUrl });
-  ({ app } = await createApp({ conf: fx.conf, token, port: () => port, watch: false, smartmet, preview: { timeoutMs: 1500, maxBytes: 4096 } }));
+  ({ app } = await createApp({ conf: fx.conf, token, port: () => port, watch: false, smartmet, preview: { timeoutMs: 1500, maxBytes: 4096, thumbnailDir: thumbs } }));
   await app.listen({ host: "127.0.0.1", port: 0 });
   port = (app.server.address() as AddressInfo).port;
   base = `http://127.0.0.1:${port}`;
 
-  ({ app: offApp } = await createApp({ conf: fx.conf, token, port: () => offPort, watch: false }));
+  ({ app: offApp } = await createApp({ conf: fx.conf, token, port: () => offPort, watch: false, preview: { thumbnailDir: thumbs } }));
   await offApp.listen({ host: "127.0.0.1", port: 0 });
   offPort = (offApp.server.address() as AddressInfo).port;
   offBase = `http://127.0.0.1:${offPort}`;
@@ -94,6 +97,7 @@ afterAll(async () => {
   await offApp?.close();
   await upstream?.close();
   fx?.cleanup();
+  rmSync(thumbs, { recursive: true, force: true });
 });
 
 beforeEach(() => {
@@ -608,5 +612,58 @@ describe("capabilities cache", () => {
     } finally {
       await a2.close();
     }
+  });
+});
+
+describe("press thumbnails", () => {
+  const press = (name: string) => {
+    fx.write(`dali/customers/fmi/products/thumb/${name}.json`, JSON.stringify({ title: name, press: { page: { width: 100, height: 100 } }, views: [] }) + "\n");
+    return `dali/customers/fmi/products/thumb/${name}.json`;
+  };
+  const thumb = (q: Record<string, string>, b = base) =>
+    fetch(`${b}/api/press/thumbnail?${new URLSearchParams(q).toString()}`, { headers: { authorization: `Bearer ${token}` } });
+  const daliCalls = () => seen.filter((x) => x.path === "/dali");
+
+  it("renders a press product once and serves it from the cache", async () => {
+    const product = press("once");
+    for (let i = 0; i < 2; i++) {
+      const r = await thumb({ product, time: "2026-11-20T15:37:00Z" });
+      expect(r.status).toBe(200);
+      expect(r.headers.get("content-type")).toBe("image/png");
+      expect(Buffer.from(await r.arrayBuffer())).toEqual(PNG);
+    }
+    expect(daliCalls()).toHaveLength(1);
+    expect(daliCalls()[0]!.query).toMatchObject({ customer: "fmi", product: "thumb/once", type: "png" });
+    expect(daliCalls()[0]!.query.time).toBeDefined();
+  });
+
+  it("refresh=1 renders again", async () => {
+    const product = press("refresh");
+    await thumb({ product });
+    await thumb({ product, refresh: "1" });
+    expect(daliCalls()).toHaveLength(2);
+    expect(daliCalls()[0]!.query.time).toBeUndefined();
+  });
+
+  it("an upstream error is answered with its text and not retried for 5 minutes", async () => {
+    const product = press("fails");
+    answer = (_s, reply) => reply.code(500).type("text/plain").send("No data available for producer 'ecmwf_eurooppa_aalto'");
+    const r1 = await thumb({ product });
+    expect(r1.status).toBe(502);
+    expect(await r1.json()).toMatchObject({ error: "server", status: 500, text: expect.stringContaining("ecmwf_eurooppa_aalto") });
+    const r2 = await thumb({ product });
+    expect(r2.status).toBe(502);
+    expect(daliCalls()).toHaveLength(1);
+  });
+
+  it("no server: 503 no-server", async () => {
+    const r = await thumb({ product: press("off") }, offBase);
+    expect(r.status).toBe(503);
+    expect(await r.json()).toMatchObject({ error: "no-server" });
+  });
+
+  it("a WMS product: 400", async () => {
+    const r = await thumb({ product: "wms/customers/fmi/products/proj.json" });
+    expect(r.status).toBe(400);
   });
 });

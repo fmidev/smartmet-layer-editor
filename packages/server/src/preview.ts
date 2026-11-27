@@ -2,7 +2,7 @@
 // resolution of it with core's. Every upstream request is built here from validated parameters: only
 // GET <baseUrl>/wms and <baseUrl>/dali, a query made with URLSearchParams, a 30 s timeout, redirects
 // never followed and the answer size capped. The UI never sends a URL or a raw upstream parameter.
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   expandWmsLayers,
@@ -21,6 +21,8 @@ import type { NoServerDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, Re
 import { decodeEntities, isoOf, parseCapabilities, validBbox, type Bbox, type LayerCaps } from "./capabilities.js";
 import { toAbs } from "./paths.js";
 import { redact, type SmartmetManager } from "./smartmetd.js";
+import { Limiter, ThumbnailCache, thumbnailDir } from "./thumbnails.js";
+import { sha256 } from "./write.js";
 
 export interface PreviewOptions {
   /** upstream timeout, default 30 s */
@@ -31,7 +33,14 @@ export interface PreviewOptions {
   capsTtlMs?: number;
   /** how long a map waits for GetCapabilities (for the layer's box) before using the product's, default 5 s */
   capsBudgetMs?: number;
+  /** where press product thumbnails are kept, default thumbnailDir(process.env) */
+  thumbnailDir?: string;
 }
+
+/** Press product thumbnails renders running upstream at a time. */
+const THUMBNAIL_RENDERS = 3;
+/** Cached thumbnails older than this are removed when the server starts. */
+const THUMBNAIL_MAX_AGE_MS = 7 * 86_400_000;
 
 export const UNLISTED_NOTE = "New layers appear in the server's capabilities about 30 s after saving; enter a time by hand meanwhile.";
 /** A layer still unlisted this long after its product file was saved was not published by the server. */
@@ -435,6 +444,37 @@ export function registerPreviewApi(
         u = await fetchUpstream(t.base, "/dali", params);
       }
       return isImage(u, [mime]) ? sendImage(reply, u) : serverError(reply, u);
+    }),
+  );
+
+  // Press product browser: a PNG of the product at the time (absent: the server's default, the latest data),
+  // kept by file, file hash and hour; at most THUMBNAIL_RENDERS renders upstream at a time.
+  const thumbnails = new ThumbnailCache(opts.thumbnailDir ?? thumbnailDir(process.env));
+  thumbnails.prune(THUMBNAIL_MAX_AGE_MS);
+  const renders = new Limiter(THUMBNAIL_RENDERS);
+  app.get(
+    "/api/press/thumbnail",
+    guarded(async (query, reply) => {
+      const t = target(query, reply);
+      if ("sent" in t) return t.sent;
+      if (t.p.root !== "dali") throw new BadParam("Thumbnails are for Dali press products");
+      const time = timeParam(query);
+      const refresh = one(query, "refresh") === "1";
+      let bytes: Buffer;
+      try { bytes = readFileSync(t.abs); } catch { return reply.code(404).send({ error: "Product not found" }); }
+      const key = thumbnails.key(t.rel, sha256(bytes), time);
+      const cached = refresh ? undefined : thumbnails.get(key);
+      const answer = cached ?? (await renders.run(async () => {
+        const params = new URLSearchParams({ customer: t.p.customer, product: t.p.name, type: "png" });
+        if (time !== undefined) params.set("time", daliTime(time));
+        const u = await fetchUpstream(t.base, "/dali", params);
+        if (isImage(u, ["image/png"])) { thumbnails.putPng(key, u.bytes); return { png: u.bytes }; }
+        const error = { error: "server" as const, status: u.status, text: errorText(u) };
+        thumbnails.putError(key, error);
+        return { error };
+      }));
+      if ("png" in answer) return reply.code(200).headers(IMAGE_HEADERS).type("image/png").send(answer.png);
+      return reply.code(502).send(answer.error satisfies PreviewErrorDto);
     }),
   );
 
