@@ -153,4 +153,11 @@ describe("press product browser", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clone…" }));
     expect(screen.getByLabelText("Clone folder")).toHaveProperty("value", "");
   });
+
+  it("a converted product's title loses its conversion note in the copy's title", async () => {
+    const converted = { ...PRODUCTS, products: [{ ...PRODUCTS.products[1]!, title: "local_paper (converted from local_paper.pre by qdpress -J)" }] };
+    apiMock.mockImplementation((path: string) => Promise.resolve(path === "/api/press/products" ? converted : undefined));
+    await openClone();
+    expect(screen.getByLabelText("Clone title")).toHaveProperty("value", "local_paper (demo)");
+  });
 });

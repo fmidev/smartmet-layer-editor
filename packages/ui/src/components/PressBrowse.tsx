@@ -129,7 +129,8 @@ function CloneDialog({ source, customer, folders, existing, onCancel }: {
   const base = source.name.slice(source.name.lastIndexOf("/") + 1);
   const [folder, setFolder] = useState(folders.includes("demos") ? "demos" : "");
   const [name, setName] = useState(`demo_${base}`);
-  const [title, setTitle] = useState(`${source.title ?? base} (demo)`);
+  // the converter's note ("(converted from x.pre by qdpress -J)") is no part of a paper's title
+  const [title, setTitle] = useState(`${(source.title ?? base).replace(/\s*\(converted from [^)]*\)\s*$/, "") || base} (demo)`);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
