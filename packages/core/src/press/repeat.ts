@@ -250,6 +250,41 @@ export function repeatSetValue(layer: JsonValue | undefined, key: string): JsonV
   return undefined;
 }
 
+/** The inner layer (nested repeats' layers too) whose qid begins the set key, and the path after it. */
+function innerOfKey(layers: JsonValue | undefined, key: string): { layer: Obj; rest: string[] } | undefined {
+  if (!Array.isArray(layers)) return undefined;
+  for (const l of layers) {
+    if (!isObj(l)) continue;
+    if (typeof l.qid === "string" && key.startsWith(`${l.qid}.`)) return { layer: l, rest: key.slice(l.qid.length + 1).split(".") };
+    const inner = innerOfKey(l.layers, key);
+    if (inner) return inner;
+  }
+  return undefined;
+}
+
+const holdsLayers = (v: JsonValue | undefined): boolean =>
+  Array.isArray(v) ? v.some(holdsLayers) : isObj(v) && (typeof v.layer_type === "string" || Object.values(v).some(holdsLayers));
+
+/**
+ * A new `set` key of a copy: the value it starts from, or why a copy cannot set it. A set never holds layers (the
+ * copies would no longer be one layer edited once); an inner repeat's copies may be set before it has any, and its
+ * count or times only in the form it uses.
+ */
+export function repeatSetStart(layer: JsonValue | undefined, key: string): { value: JsonValue } | { problem: string } {
+  const noLayers = { problem: `A copy cannot replace layers (${key}): change the inner layers' settings instead` };
+  const found = isObj(layer) ? innerOfKey(layer.layers, key) : undefined;
+  if (found?.rest[0] === "layers") return noLayers;
+  if (found?.layer.layer_type === "repeat" && found.rest.length === 1) {
+    const r = found.layer, q = r.qid as string, timed = Array.isArray(r.times);
+    if (found.rest[0] === "count" && timed) return { problem: `${q} makes its copies over times: set ${q}.times instead` };
+    if (found.rest[0] === "times" && !timed) return { problem: `${q} makes a number of copies: set ${q}.count instead` };
+    if (found.rest[0] === "copies") return { value: Array.isArray(r.copies) ? r.copies : [] };
+  }
+  const v = repeatSetValue(layer, key);
+  if (v === undefined) return { problem: `No inner layer has ${key}: give <inner qid>.<path> of a value written in it` };
+  return holdsLayers(v) ? noLayers : { value: v };
+}
+
 /** Weather maps whose towns and contours stay on the view time: a shifted copy cannot move them. */
 const mapsOnViewTime = (layers: JsonValue | undefined): string[] => !Array.isArray(layers) ? [] : layers.flatMap((l) => {
   if (!isObj(l)) return [];

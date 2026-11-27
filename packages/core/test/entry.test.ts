@@ -184,6 +184,7 @@ describe("package entries", () => {
         "repeatSetValue",
         "repeatTimeKeys",
         "repeatSetPaths",
+        "repeatSetStart",
         "repeatTimes",
         "repeatZone",
         "timesFromCountEdits",

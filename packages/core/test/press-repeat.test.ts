@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyJsonEdits, convertEntry, entryForm, firstInnerTime, formatRepeatTime, moveKind, pressTree, repeatCopies, repeatEdits, repeatProblems, repeatQidClashes, repeatSetValue, repeatTimeKeys,
+  applyJsonEdits, convertEntry, entryForm, firstInnerTime, formatRepeatTime, moveKind, pressTree, repeatCopies, repeatEdits, repeatProblems, repeatQidClashes, repeatSetStart, repeatSetValue, repeatTimeKeys,
   repeatSetPaths, repeatTimes, repeatZone, timesFromCountEdits, ungroupEdits, zoneEdits, type JsonValue,
 } from "../src/index.js";
 import type { JsonEdit } from "../src/index.js";
@@ -183,6 +183,24 @@ describe("repeat in the layer tree and its edits", () => {
       expect(repeatSetValue(days, "hours.copies.1.set.t.format")).toBe("%H");
       expect(repeatSetValue(days, "hours.times.0.from.hour")).toBe(6);
       expect(repeatSetValue(days, "t.format")).toBe("%a %H");
+    });
+    it("a new set key: its starting value, or why a copy cannot set it", () => {
+      expect(repeatSetStart(days, "t.format")).toEqual({ value: "%a %H" });
+      // the inner repeat's copies may be set even when it has none written yet
+      expect(repeatSetStart(days, "hours.copies")).toEqual({ value: [{}, { set: { "t.format": "%H" } }] });
+      const { copies: _c, ...bare } = hours as { [k: string]: JsonValue };
+      const plain: JsonValue = { ...days, layers: [bare] };
+      expect(repeatSetStart(plain, "hours.copies")).toEqual({ value: [] });
+      // times and count exclude each other
+      expect(repeatSetStart(days, "hours.count")).toEqual({ problem: "hours makes its copies over times: set hours.times instead" });
+      const counted = { ...days, layers: [{ qid: "hours", layer_type: "repeat", count: 2, layers: [] }] } as JsonValue;
+      expect(repeatSetStart(counted, "hours.count")).toEqual({ value: 2 });
+      expect(repeatSetStart(counted, "hours.times")).toEqual({ problem: "hours makes a number of copies: set hours.count instead" });
+      // a set never holds layers: the copies would no longer be one layer edited once
+      expect(repeatSetStart(days, "hours.layers")).toEqual({ problem: "A copy cannot replace layers (hours.layers): change the inner layers' settings instead" });
+      const grouped = { qid: "r", layer_type: "repeat", count: 2, layers: [{ qid: "g", layer_type: "group", layers: [{ qid: "t", layer_type: "timetext" }] }] } as JsonValue;
+      expect(repeatSetStart(grouped, "g.layers.0")).toEqual({ problem: "A copy cannot replace layers (g.layers.0): change the inner layers' settings instead" });
+      expect(repeatSetStart(days, "t.nope")).toEqual({ problem: "No inner layer has t.nope: give <inner qid>.<path> of a value written in it" });
     });
   });
   it("the first time of the inner layers seeds the times of a count repeat", () => {

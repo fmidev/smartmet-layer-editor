@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import {
-  convertEntry, countFromTimesEdits, entryForm, formatRepeatTime, parseIntList, repeatCopies, repeatProblems, repeatSetPaths, repeatSetValue, repeatZone,
+  convertEntry, countFromTimesEdits, entryForm, formatRepeatTime, parseIntList, repeatCopies, repeatProblems, repeatSetPaths, repeatSetStart, repeatZone,
   timesFromCountEdits, zoneEdits, type JsonEdit, type JsonPath, type JsonValue, type RepeatEntryForm,
 } from "@smartmet-layer-editor/core";
 import { useHelpTopic } from "../help/Help";
@@ -147,9 +147,9 @@ export function RepeatForm({ obj, path, onEdit, qidTaken, outer = 1 }: { obj: Ob
                       </div>
                     ))}
                     <AddSet list={listId} n={c.index + 1} taken={Object.keys(set)} onAdd={(k) => {
-                      const v = repeatSetValue(obj, k);
-                      if (v === undefined) return `No inner layer has ${k}: give <inner qid>.<path> of a value written in it`;
-                      putSet(c.index, k, v, `Copy ${c.index + 1}: set ${k}`);
+                      const start = repeatSetStart(obj, k);
+                      if ("problem" in start) return start.problem;
+                      putSet(c.index, k, start.value, `Copy ${c.index + 1}: set ${k}`);
                     }} />
                   </td>
                 </tr>

@@ -136,6 +136,15 @@ describe("repeat form", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Set" })[2]!);
     expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...P, "copies"], value: [{}, { set: { "map.contours.0.isobands": "json:isobands/b.json" } }, { set: { "day.hour": 12 } }] }], "Copy 3: set day.hour");
   });
+  it("set: refuses a key holding layers", () => {
+    const onEdit = vi.fn();
+    const grouped: Obj = { ...grid, layers: [{ qid: "g", layer_type: "group", layers: [{ qid: "day", layer_type: "timetext", day: 1 }] }] };
+    render(<RepeatForm obj={grouped} path={P} onEdit={onEdit} />);
+    typeIn("Copy 2: setting to change", "g.layers");
+    fireEvent.click(screen.getAllByRole("button", { name: "Set" })[1]!);
+    expect(screen.getByRole("alert").textContent).toMatch(/A copy cannot replace layers \(g\.layers\)/);
+    expect(onEdit).not.toHaveBeenCalled();
+  });
   it("an inner repeat counts the copies of the enclosing repeats against the limit of 1000", () => {
     const inner: Obj = { qid: "hours", layer_type: "repeat", count: 3, layers: [{ qid: "t", layer_type: "timetext" }] };
     render(<RepeatForm obj={inner} path={P} onEdit={vi.fn()} outer={400} />);
