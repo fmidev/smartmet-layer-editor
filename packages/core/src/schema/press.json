@@ -1043,7 +1043,7 @@
         },
         "interval": {
           "default": "5",
-          "doc": "The drawn isobar interval, the unit of the parameter. Greater than 0.",
+          "doc": "The drawn isobar interval, the unit of the parameter. At least 0.01.",
           "name": "interval",
           "type": "number"
         },
