@@ -10,6 +10,7 @@ import { PressSymbolsView } from "./components/PressSymbolsView";
 import { FileView } from "./components/FileView";
 import { GitBanner, GitPanel } from "./components/GitPanel";
 import { Home } from "./components/Home";
+import { PressBrowse } from "./components/PressBrowse";
 import { PressNewProduct } from "./components/PressNewProduct";
 import { ProblemsView } from "./components/ProblemsView";
 import { RefactorHost } from "./components/RefactorDialog";
@@ -44,6 +45,7 @@ function View({ route, tree, status, change, origin, git, onGit }: {
   if (route.view === "duplicates") return <DuplicatesView />;
   if (route.view === "press-locations") return <PressLocationsView customer={route.customer} />;
   if (route.view === "press-symbols") return <PressSymbolsView customer={route.customer} />;
+  if (route.view === "press-browse") return <PressBrowse tree={tree} {...(route.customer !== undefined ? { customer: route.customer } : {})} />;
   if (route.view === "press-new") return <PressNewProduct tree={tree} {...(route.customer !== undefined ? { customer: route.customer } : {})} />;
   if (route.view === "product") return <div className="view-col"><GitBanner git={git} /><ProductView route={route} change={change} /></div>;
   return <div className="view-col"><GitBanner git={git} /><FileView route={route} change={change} fromProduct={origin} /></div>;

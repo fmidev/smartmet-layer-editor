@@ -379,3 +379,16 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .scale-findings { margin: 4px 0; padding-left: 18px; }
 .scale-findings li { margin: 2px 0; }
 .scale-usage { margin: 4px 0; }
+
+/* the press product browser */
+.press-browse { padding: 0.5rem 1rem; }
+.press-browse-bar { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: end; }
+.press-browse-main { display: flex; gap: 1rem; align-items: flex-start; }
+.press-browse-grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.8rem; }
+.press-browse-card { display: flex; flex-direction: column; align-items: stretch; gap: 0.2rem; padding: 0.4rem; text-align: left; background: var(--panel, transparent); border: 1px solid var(--border, #ccc); border-radius: 4px; cursor: pointer; }
+.press-browse-card.selected { outline: 2px solid var(--accent, #36c); }
+.press-browse-thumb { display: flex; align-items: center; justify-content: center; height: 14rem; background: #fff; overflow: hidden; }
+.press-browse-thumb img { max-width: 100%; max-height: 100%; }
+.press-browse-thumb .error { padding: 0.4rem; font-size: 0.85em; overflow-wrap: anywhere; }
+.press-browse-panel { position: sticky; top: 0.5rem; width: min(32rem, 40vw); }
+.press-browse-panel img { width: 100%; background: #fff; border: 1px solid var(--border, #ccc); }

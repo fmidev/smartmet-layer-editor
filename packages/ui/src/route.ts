@@ -17,7 +17,9 @@ export type Route =
   /** maintenance: the symbol sets of a customer */
   | { view: "press-symbols"; customer: string }
   /** a new press product, from a template or a blank page (customer: preselected) */
-  | { view: "press-new"; customer?: string };
+  | { view: "press-new"; customer?: string }
+  /** the press products of a customer with previews (customer: preselected) */
+  | { view: "press-browse"; customer?: string };
 
 const int = (s: string | null): number | undefined => {
   if (s === null || !/^\d+$/.test(s)) return undefined;
@@ -36,6 +38,10 @@ export function parseRoute(hash: string): Route {
   if (head === "press-new" && rest.length === 0) {
     const c = q.get("customer");
     return c !== null && /^[\w.-]+$/.test(c) ? { view: "press-new", customer: c } : { view: "press-new" };
+  }
+  if (head === "press-browse" && rest.length === 0) {
+    const c = q.get("customer");
+    return c !== null && /^[\w.-]+$/.test(c) && !/^\.+$/.test(c) ? { view: "press-browse", customer: c } : { view: "press-browse" };
   }
   if (head === "git" && rest.length === 0) {
     const files = q.getAll("file").filter((f) => f !== "");
@@ -74,6 +80,7 @@ export function formatRoute(r: Route): string {
     case "press-locations": return `#/press-locations/${r.customer}`;
     case "press-symbols": return `#/press-symbols/${r.customer}`;
     case "press-new": return `#/press-new${r.customer !== undefined ? `?customer=${r.customer}` : ""}`;
+    case "press-browse": return `#/press-browse${r.customer !== undefined ? `?customer=${r.customer}` : ""}`;
     case "git": {
       const q = new URLSearchParams();
       for (const f of r.files ?? []) q.append("file", f);

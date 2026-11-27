@@ -16,7 +16,7 @@ export function Home({ status, tree }: { status?: StatusDto; tree?: TreeDto }) {
       </dl>
       <p><a href={formatRoute({ view: "problems" })}>Problems</a></p>
       <p><a href={formatRoute({ view: "duplicates" })}>Duplication report</a></p>
-      {roots.some((r) => r.root === "dali") && <p><a href={formatRoute({ view: "press-new" })}>New press product</a></p>}
+      {roots.some((r) => r.root === "dali") && <p><a href={formatRoute({ view: "press-browse" })}>Browse press products</a> · <a href={formatRoute({ view: "press-new" })}>New press product</a></p>}
       <p className="note">Pick a product in the tree or search for a file, then switch between resolved and raw views.</p>
     </div>
   );

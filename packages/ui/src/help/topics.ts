@@ -112,6 +112,17 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: "press-browse", title: "Press products", category: "Press", level: 2,
+    intro: "A Dali customer's press products with previews the SmartMet server renders: the latest forecast, or the time you choose. Previews are made as the cards come into view, a few at a time, and kept until the product or the hour changes.",
+    rows: [
+      ["Customer, Folder, Filter", "Which products are shown; the filter matches the name and the title"],
+      ["Time (UTC)", "Render the previews at this time (a local server may only have older test data); now: the latest forecast"],
+      ["Render again", "Renders the previews in view again (after a change in a shared file: a partial, a superblock, artwork)"],
+      ["Click a card", "Shows the product larger with Open and Clone…"],
+      ["Open", "Opens the product in the Press view"],
+    ],
+  },
+  {
     id: "press-new", title: "New press product", category: "Press", level: 2,
     intro: "Makes a new product file of a Dali customer. A template is one of the customer's press products with a template title or fields; the copy opens in the customiser. A blank page opens in the Press view.",
     rows: [

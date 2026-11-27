@@ -55,5 +55,8 @@ describe("route", () => {
     for (const r of [{ view: "press-new" as const }, { view: "press-new" as const, customer: "press" }]) expect(parseRoute(formatRoute(r))).toEqual(r);
     expect(formatRoute({ view: "press-new", customer: "press" })).toBe("#/press-new?customer=press");
     expect(parseRoute("#/press-new?customer=../x")).toEqual({ view: "press-new" });
+    for (const r of [{ view: "press-browse" as const }, { view: "press-browse" as const, customer: "press" }]) expect(parseRoute(formatRoute(r))).toEqual(r);
+    expect(formatRoute({ view: "press-browse", customer: "press" })).toBe("#/press-browse?customer=press");
+    expect(parseRoute("#/press-browse?customer=../x")).toEqual({ view: "press-browse" });
   });
 });

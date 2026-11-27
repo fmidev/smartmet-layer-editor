@@ -100,6 +100,7 @@ export function PressNewProduct({ tree, customer: preset }: { tree?: TreeDto; cu
         </fieldset>
         <fieldset>
           <legend>Start from</legend>
+          <p className="note">To start from an existing product, <a href={formatRoute({ view: "press-browse", ...(customer !== "" ? { customer } : {}) })}>browse the press products</a> and clone one.</p>
           {templates === undefined ? <p className="note">Looking for templates…</p> : (
             <ul className="press-new-starts">
               {templates.map((t) => (

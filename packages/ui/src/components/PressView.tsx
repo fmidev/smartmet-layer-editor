@@ -539,6 +539,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
           {customerOf(file) && <p className="press-links">
             <a href={formatRoute({ view: "press-locations", customer: customerOf(file)! })}>Locations of all {customerOf(file)} press products</a>
             {" · "}<a href={formatRoute({ view: "press-symbols", customer: customerOf(file)! })}>Symbol sets of {customerOf(file)}</a>
+            {" · "}<a href={formatRoute({ view: "press-browse", customer: customerOf(file)! })}>Browse press products</a>
             {" · "}<a href={formatRoute({ view: "press-new", customer: customerOf(file)! })}>New press product</a>
           </p>}
         </>
