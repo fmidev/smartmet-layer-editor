@@ -17,13 +17,24 @@ const ROOT_CHECK = "rootcheck.ts";
 const LINT = "lint.ts";
 /** Runs git (which changes the working tree on a switch or restore) but writes no file itself: it removes untracked files through the writer. */
 const GIT = "git.ts";
+/** Writes only its cache directory (press product thumbnails, outside the checkout). */
+const CACHE_WRITER = "thumbnails.ts";
 
 describe("read-only", () => {
   it("server source writes only in write.ts (and smartmetd.ts, its temp directory)", () => {
     const files = fs.readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
     expect(files).toContain(WRITER);
-    const offenders = files.filter((f) => f !== WRITER && f !== TEMP_WRITER && f !== LINT && f !== ROOT_CHECK && WRITES.test(fs.readFileSync(path.join(SRC, f), "utf8")));
+    const offenders = files.filter((f) => f !== WRITER && f !== TEMP_WRITER && f !== LINT && f !== ROOT_CHECK && f !== CACHE_WRITER && WRITES.test(fs.readFileSync(path.join(SRC, f), "utf8")));
     expect(offenders).toEqual([]);
+  });
+
+  it("thumbnails.ts writes only in its cache directory", () => {
+    const src = fs.readFileSync(path.join(SRC, CACHE_WRITER), "utf8");
+    const calls = [...src.matchAll(new RegExp(`${WRITES.source}([^,)]*)`, "g"))].map((m) => m[m.length - 1]!.trim());
+    expect(calls.length).toBeGreaterThan(0);
+    // a path in the directory (join(this.dir, ...)), the directory itself, or a name read from it (prune: p = join(this.dir, n))
+    for (const arg of calls) expect(arg).toMatch(/^(join\(this\.dir|this\.dir$|p$)/);
+    expect(src).toMatch(/const p = join\(this\.dir, n\);/);
   });
 
   it("rootcheck.ts writes only its probe file, exclusively, and removes only probes", () => {
