@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PressProductsDto, TreeDto } from "@smartmet-layer-editor/server/dto";
+import { demoCopyEdits, parseJsonDoc } from "@smartmet-layer-editor/core";
 
 const apiMock = vi.fn();
 const blobMock = vi.fn();
@@ -13,7 +14,7 @@ const A = "dali/customers/press/products/a.json";
 const B = "dali/customers/press/products/converted/local_paper.json";
 const tree: TreeDto = { checkout: "/c", roots: [{ root: "dali", resources: [], customers: [
   { name: "fmi", products: [], layerFiles: [] },
-  { name: "press", layerFiles: [], products: [] },
+  { name: "press", layerFiles: [], products: [{ file: B, name: "converted/local_paper" }, { file: "dali/customers/press/products/demos/old.json", name: "demos/old" }] },
 ] }] };
 const PRODUCTS: PressProductsDto = { customer: "press", products: [
   { file: A, hash: "ha", name: "a", folder: "", title: "Weather A", page: { width: 210, height: 297, unit: "mm" } },
@@ -40,12 +41,22 @@ beforeEach(() => {
   vi.stubGlobal("IntersectionObserver", FakeObserver);
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
   apiMock.mockReset(); blobMock.mockReset(); postMock.mockReset();
-  apiMock.mockImplementation((path: string) => Promise.resolve(path === "/api/press/products" ? PRODUCTS : undefined));
+  apiMock.mockImplementation((path: string) => Promise.resolve(path === "/api/press/products" ? PRODUCTS
+    : path === "/api/file" ? { file: B, kind: "json", hash: "hb", issues: [], text: SOURCE } : undefined));
+  postMock.mockResolvedValue({ status: 200, body: { files: [], undoId: "u" } });
   blobMock.mockResolvedValue({ ok: true, value: new Blob(["png"]) });
   window.location.hash = "";
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+const SOURCE = '{\n "title": "Local Paper",\n "template": { "from": "x.json" },\n "views": []\n}\n';
+const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const openClone = async () => {
+  render(<PressBrowse tree={tree} customer="press" />);
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "card converted/local_paper" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clone…" }));
+};
 const cards = () => screen.queryAllByRole("button", { name: /^card / }).map((c) => c.getAttribute("aria-label"));
 
 describe("press product browser", () => {
@@ -97,5 +108,49 @@ describe("press product browser", () => {
     fireEvent.click(screen.getByRole("button", { name: "card a" }));
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(window.location.hash).toBe(`#/product/${encodeURIComponent(A)}?mode=press`);
+  });
+
+  it("Clone… creates a demo copy with its title and opens it", async () => {
+    await openClone();
+    expect(screen.getByLabelText("Clone folder")).toHaveProperty("value", "demos");
+    expect(screen.getByLabelText("Clone file name")).toHaveProperty("value", "demo_local_paper");
+    expect(screen.getByLabelText("Clone title")).toHaveProperty("value", "Local Paper (demo)");
+    fill("Clone file name", "demo_paper");
+    fireEvent.click(screen.getByRole("button", { name: "Create copy" }));
+    await act(async () => {});
+    expect(apiMock).toHaveBeenCalledWith("/api/file", { file: B });
+    const body = postMock.mock.calls[0]![1];
+    expect(body).toMatchObject({ label: "Clone converted/local_paper as demos/demo_paper", edits: [{
+      file: "dali/customers/press/products/demos/demo_paper.json", baseHash: "", create: SOURCE,
+      json: demoCopyEdits(parseJsonDoc(SOURCE).value!, "Local Paper (demo)") }] });
+    expect(window.location.hash).toBe(`#/product/${encodeURIComponent("dali/customers/press/products/demos/demo_paper.json")}?mode=press`);
+  });
+
+  it("a bad name blocks Create", async () => {
+    await openClone();
+    fill("Clone file name", "a b");
+    fireEvent.click(screen.getByRole("button", { name: "Create copy" }));
+    await act(async () => {});
+    expect(screen.getByText(/Use letters, digits/)).toBeTruthy();
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it("an existing name is refused and the dialog stays", async () => {
+    postMock.mockResolvedValue({ status: 422, body: { error: "refused", file: "x", reason: "The file exists" } });
+    await openClone();
+    fireEvent.click(screen.getByRole("button", { name: "Create copy" }));
+    await act(async () => {});
+    expect(screen.getByText(/The file exists/)).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: /Clone/ })).toBeTruthy();
+    expect(window.location.hash).toBe("");
+  });
+
+  it("without a demos folder the copy goes to the top folder", async () => {
+    const bare: TreeDto = { ...tree, roots: [{ root: "dali", resources: [], customers: [{ name: "press", layerFiles: [], products: [{ file: B, name: "converted/local_paper" }] }] }] };
+    render(<PressBrowse tree={bare} customer="press" />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "card converted/local_paper" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clone…" }));
+    expect(screen.getByLabelText("Clone folder")).toHaveProperty("value", "");
   });
 });

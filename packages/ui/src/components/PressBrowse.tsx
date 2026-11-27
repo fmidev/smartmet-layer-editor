@@ -3,8 +3,10 @@
 // is cloned as a demo copy.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { PressProductsDto, PreviewErrorDto, TreeDto } from "@smartmet-layer-editor/server/dto";
+import { demoCopyEdits, parseJsonDoc, productNameProblem } from "@smartmet-layer-editor/core";
+import type { FileDto, PressProductsDto, PreviewErrorDto, TreeDto } from "@smartmet-layer-editor/server/dto";
 import { api, getBlob } from "../api";
+import { saveBatch } from "../edit/session";
 import { formatRoute } from "../route";
 import { useHelpTopic } from "../help/Help";
 
@@ -45,6 +47,10 @@ export function PressBrowse({ tree, customer: preset }: { tree?: TreeDto; custom
   const [round, setRound] = useState(0);
   const [selected, setSelected] = useState<string>();
   const [thumbs, setThumbs] = useState<Record<string, Thumb>>({});
+  const [cloning, setCloning] = useState<Product>();
+  // the folders that exist below products/: a copy goes into one of them (the write path makes no directories)
+  const treeProducts = dali?.customers.find((c) => c.name === customer)?.products ?? [];
+  const existingFolders = useMemo(() => ["", ...new Set(treeProducts.map((p) => p.name).filter((n) => n.includes("/")).map((n) => n.slice(0, n.lastIndexOf("/"))))].sort(), [treeProducts]);
   const urls = useRef<string[]>([]);
   useEffect(() => () => { for (const u of urls.current) URL.revokeObjectURL(u); }, []);
 
@@ -102,9 +108,70 @@ export function PressBrowse({ tree, customer: preset }: { tree?: TreeDto; custom
             {chosenThumb && typeof chosenThumb === "object" && "url" in chosenThumb && <img src={chosenThumb.url} alt={`Preview of ${chosen.name}`} />}
             <p>
               <button onClick={() => { window.location.hash = formatRoute({ view: "product", file: chosen.file, mode: "press" }); }}>Open</button>
+              {" "}<button onClick={() => setCloning(chosen)} title="A demo copy of this product in the same customer, with its own title">Clone…</button>
             </p>
           </aside>
         )}
+      </div>
+      {cloning && <CloneDialog source={cloning} customer={customer} folders={existingFolders} existing={new Set(treeProducts.map((p) => p.file))} onCancel={() => setCloning(undefined)} />}
+    </div>
+  );
+}
+
+/**
+ * Clone…: a demo copy of the product in the same customer (sharing its partials, artwork and superblocks): the
+ * source text with its own title and no template.from, created by the write path (never overwrites), opened in
+ * the Press view. The folder defaults to demos/ where the customer has one.
+ */
+function CloneDialog({ source, customer, folders, existing, onCancel }: {
+  source: Product; customer: string; folders: string[]; existing: Set<string>; onCancel: () => void;
+}) {
+  const base = source.name.slice(source.name.lastIndexOf("/") + 1);
+  const [folder, setFolder] = useState(folders.includes("demos") ? "demos" : "");
+  const [name, setName] = useState(`demo_${base}`);
+  const [title, setTitle] = useState(`${source.title ?? base} (demo)`);
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const rel = `${folder === "" ? "" : `${folder}/`}${name}`;
+  const file = `dali/customers/${customer}/products/${rel}.json`;
+  const nameProblem = productNameProblem(name) ?? (existing.has(file) ? "A product of this name exists" : undefined);
+  const titleProblem = title.trim() === "" ? "Enter a title" : undefined;
+  const create = async () => {
+    setTried(true);
+    setError(undefined);
+    if (nameProblem || titleProblem) return;
+    setBusy(true);
+    try {
+      const src = await api<FileDto>("/api/file", { file: source.file });
+      if (src.text === undefined) { setError("The product cannot be read as text"); return; }
+      const value = parseJsonDoc(src.text).value;
+      if (value === undefined) { setError("The product is not valid JSON"); return; }
+      const out = await saveBatch({ edits: [{ file, baseHash: "", create: src.text, json: demoCopyEdits(value, title.trim()) }], label: `Clone ${source.name} as ${rel}` });
+      if (out.kind !== "saved") { setError(out.kind === "conflict" ? "A file of this name appeared meanwhile" : out.kind === "refused" ? out.reason : out.message); return; }
+      window.location.hash = formatRoute({ view: "product", file, mode: "press" });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally { setBusy(false); }
+  };
+  const show = (p: string | undefined) => (tried && p ? <span className="error" role="alert"> {p}</span> : null);
+  return (
+    <div className="dialog-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="clone-title">
+        <h3 id="clone-title">Clone {source.name}</h3>
+        <p className="note">A demo copy in {customer}: it shares the original's partials, artwork and superblocks, and gets its own title.</p>
+        <form onSubmit={(e) => { e.preventDefault(); void create(); }}>
+          <p><label>Folder <select aria-label="Clone folder" value={folder} onChange={(e) => setFolder(e.target.value)}>
+            {folders.map((x) => <option key={x} value={x}>products/{x}</option>)}
+          </select></label></p>
+          <p><label>File name <input aria-label="Clone file name" value={name} onChange={(e) => setName(e.target.value)} autoFocus /></label>.json{show(nameProblem)}</p>
+          <p><label>Title <input aria-label="Clone title" value={title} size={40} onChange={(e) => setTitle(e.target.value)} /></label>{show(titleProblem)}</p>
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="dialog-buttons">
+            <button type="button" onClick={onCancel}>Cancel</button>
+            <button type="submit" disabled={busy}>Create copy</button>
+          </div>
+        </form>
       </div>
     </div>
   );

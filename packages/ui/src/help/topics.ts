@@ -120,6 +120,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Render again", "Renders the previews in view again (after a change in a shared file: a partial, a superblock, artwork)"],
       ["Click a card", "Shows the product larger with Open and Clone…"],
       ["Open", "Opens the product in the Press view"],
+      ["Clone…", "A demo copy in the same customer with its own title (sharing the original's partials, artwork and superblocks), opened in the Press view; into demos/ when the customer has that folder, never over an existing file"],
     ],
   },
   {
