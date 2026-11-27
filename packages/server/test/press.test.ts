@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openCheckout } from "@smartmet-layer-editor/core";
 import { nodeFs } from "@smartmet-layer-editor/core/node";
-import { hasViewBox, pressBlocks, pressLocations, pressSymbols, pressSymbolText, pressTemplates } from "../src/press.js";
+import { hasViewBox, pressBlocks, pressLocations, pressProducts, pressSymbols, pressSymbolText, pressTemplates } from "../src/press.js";
+import { createApp } from "../src/app.js";
+import { newToken } from "../src/security.js";
 import { writeFixture } from "./fixture.js";
 
 let fx: ReturnType<typeof writeFixture>;
@@ -33,6 +35,9 @@ beforeAll(() => {
   fx.write("dali/customers/news/products/bare.json", JSON.stringify({ press: {}, template: { fields: [] }, views: [] }) + "\n");
   fx.write("dali/customers/news/products/monday.json", JSON.stringify({ press: {}, template: { title: "Front page", from: "dali/customers/news/products/tpl/front.json" }, views: [] }) + "\n");
   fx.write("dali/customers/news/products/notpress.json", JSON.stringify({ template: { title: "x" }, views: [] }) + "\n");
+  fx.write("dali/customers/paper/products/a.json", JSON.stringify({ title: "A", press: { page: { width: 448, height: 425, unit: "pt" } }, views: [] }) + "\n");
+  fx.write("dali/customers/paper/products/converted/b.json", JSON.stringify({ press: {}, template: { fields: [] }, views: [] }) + "\n");
+  fx.write("dali/customers/paper/products/plain.json", JSON.stringify({ views: [] }) + "\n");
   fx.write("dali/customers/fmi/products/plain.json", JSON.stringify({ views: [{ layers: [table("Oulu")] }] }) + "\n");
 });
 afterAll(() => fx.cleanup());
@@ -109,5 +114,31 @@ describe("press blocks", () => {
       parameters: { day: { type: "int", default: 1, label: "Day", min: 0, max: 9 }, area: { type: "string", choices: ["finland", "south"] } } });
     expect(panel!.problem).toBeUndefined();
     expect(pressBlocks(co, "nobody")).toBeUndefined();
+  });
+});
+
+describe("press products", () => {
+  it("lists the press products with folder, title and page size; plain Dali products are left out", () => {
+    const co = openCheckout(nodeFs, fx.conf);
+    const d = pressProducts(co, "paper")!;
+    expect(d.products.map((p) => p.name)).toEqual(["a", "converted/b"]);
+    expect(d.products.map((p) => p.folder)).toEqual(["", "converted"]);
+    expect(d.products[0]).toMatchObject({ file: "dali/customers/paper/products/a.json", title: "A", page: { width: 448, height: 425, unit: "pt" } });
+    expect(d.products[0]!.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(d.products[1]).toMatchObject({ template: true });
+    expect(pressProducts(co, "nobody")).toBeUndefined();
+  });
+
+  it("the route: 400 for a bad customer, 404 for an unknown one", async () => {
+    const token = newToken();
+    const { app } = await createApp({ conf: fx.conf, token, port: () => 41000, watch: false });
+    try {
+      const get = (q: string) => app.inject({ method: "GET", url: `/api/press/products${q}`, headers: { authorization: `Bearer ${token}`, host: "127.0.0.1:41000" } });
+      expect((await get("?customer=..%2Fx")).statusCode).toBe(400);
+      expect((await get("?customer=nobody")).statusCode).toBe(404);
+      const ok = await get("?customer=paper");
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json().products).toHaveLength(2);
+    } finally { await app.close(); }
   });
 });

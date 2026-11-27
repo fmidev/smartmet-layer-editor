@@ -477,6 +477,13 @@ export interface PressTemplatesDto {
   templates: { file: RelPath; hash: string; name: string; title?: string; description?: string; fieldCount: number }[];
 }
 
+/** The press products of a Dali customer, for the product browser. */
+export interface PressProductsDto {
+  customer: string;
+  /** name: below products/ without .json; folder: the directory part of name ("" at the top) */
+  products: { file: RelPath; hash: string; name: string; folder: string; title?: string; page?: { width: number; height: number; unit: string }; template?: boolean }[];
+}
+
 /** A declared parameter of a superblock definition (press blocks design 2026-11-26). */
 export interface SuperblockParameterDto {
   type: "int" | "number" | "string" | "bool" | "object";

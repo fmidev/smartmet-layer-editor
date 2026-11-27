@@ -3,7 +3,7 @@
 import { areaShape } from "./areaBounds.js";
 import type { FastifyInstance } from "fastify";
 import { groupLocations, listCustomers, listProducts, parseJsonDoc, symbolRefs, templateInfo, type Checkout, type JsonValue } from "@smartmet-layer-editor/core";
-import type { PressBlocksDto, PressLocationsDto, PressSymbolsDto, PressTemplatesDto, SuperblockParameterDto } from "./dto.js";
+import type { PressBlocksDto, PressLocationsDto, PressProductsDto, PressSymbolsDto, PressTemplatesDto, SuperblockParameterDto } from "./dto.js";
 import { toAbs, toRel } from "./paths.js";
 import { sha256 } from "./write.js";
 
@@ -82,6 +82,27 @@ export function pressLocations(co: Checkout, customer: string): PressLocationsDt
   if (!co.roots.includes("dali") || !listCustomers(co, "dali").includes(customer)) return undefined;
   const products = readProducts(co, customer, true);
   return { customer, products: products.map((p) => ({ file: p.file, hash: p.hash })), groups: groupLocations(products) };
+}
+
+/** The press products of the customer (files with a `press` block) with their folder, title and page size, by name. */
+export function pressProducts(co: Checkout, customer: string): PressProductsDto | undefined {
+  if (!co.roots.includes("dali") || !listCustomers(co, "dali").includes(customer)) return undefined;
+  const isObj = (v: JsonValue | undefined): v is Record<string, JsonValue> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const products: PressProductsDto["products"] = [];
+  for (const p of readProducts(co, customer, true)) {
+    const v = p.value as Record<string, JsonValue>;
+    const name = p.file.replace(/^dali\/customers\/[^/]+\/products\//, "").replace(/\.json$/, "");
+    const slash = name.lastIndexOf("/");
+    const page = isObj(v.press) && isObj(v.press.page) ? v.press.page : undefined;
+    products.push({
+      file: p.file, hash: p.hash, name, folder: slash < 0 ? "" : name.slice(0, slash),
+      ...(typeof v.title === "string" ? { title: v.title } : {}),
+      ...(page && typeof page.width === "number" && typeof page.height === "number" ? { page: { width: page.width, height: page.height, unit: typeof page.unit === "string" ? page.unit : "mm" } } : {}),
+      ...(isObj(v.template) ? { template: true } : {}),
+    });
+  }
+  products.sort((a, b) => a.name.localeCompare(b.name));
+  return { customer, products };
 }
 
 /**
@@ -259,6 +280,12 @@ export function registerPressApi(app: FastifyInstance, co: Checkout): void {
     const customer = typeof q.customer === "string" ? q.customer : "";
     if (!/^[\w.-]+$/.test(customer)) return reply.code(400).send({ error: "customer is required" });
     return pressSymbols(co, customer) ?? reply.code(404).send({ error: "No such Dali customer" });
+  });
+  app.get("/api/press/products", async (request, reply) => {
+    const q = request.query as Record<string, unknown>;
+    const customer = typeof q.customer === "string" ? q.customer : "";
+    if (!/^[\w.-]+$/.test(customer) || /^\.+$/.test(customer)) return reply.code(400).send({ error: "customer is required" });
+    return pressProducts(co, customer) ?? reply.code(404).send({ error: "No such Dali customer" });
   });
   app.get("/api/press/templates", async (request, reply) => {
     const q = request.query as Record<string, unknown>;
