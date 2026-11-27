@@ -8,7 +8,7 @@ export interface PressNode {
   /** layer_type, else the tag name, else "view" / "layer" */
   kind: string;
   path: JsonPath;
-  /** a container with inner layers: a `group` layer (press blocks design 2026-11-26) or a legacy `tag: "g"` */
+  /** a container with inner layers: a `group` or `repeat` layer (press blocks design 2026-11-26) or a legacy `tag: "g"` */
   group: boolean;
   translate: [number, number];
   /** an include string ("json:...") in place of a layer: not editable here */
@@ -35,7 +35,7 @@ function node(v: JsonValue, path: JsonPath, parent: PressNode | undefined, isVie
     ...(qid !== undefined ? { qid } : {}),
     kind: isView ? "view" : str(v.layer_type) ?? str(v.tag) ?? "layer",
     path,
-    group: !isView && (v.layer_type === "group" || (v.tag === "g" && (v.layer_type === undefined || v.layer_type === "tag"))) && Array.isArray(v.layers),
+    group: !isView && (v.layer_type === "group" || v.layer_type === "repeat" || (v.tag === "g" && (v.layer_type === undefined || v.layer_type === "tag"))) && Array.isArray(v.layers),
     translate: parseTranslate(str(attrs?.transform)),
     ...(typeof v.layers === "string" ? { layersFrom: v.layers } : {}),
     children: [],

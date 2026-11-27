@@ -25,7 +25,7 @@ function nodesOf(product: JsonValue, qids: string[]): PressNode[] | string {
 }
 
 /** Press layers placed by their own `x`, `y` keys (press-layers.md §4–7). */
-export const XY_LAYERS = new Set(["table", "timetext", "textblock", "image", "extreme", "chart", "group", MAP_BLOCK_TYPE, "superblock"]);
+export const XY_LAYERS = new Set(["table", "timetext", "textblock", "image", "extreme", "chart", "group", "repeat", MAP_BLOCK_TYPE, "superblock"]);
 
 /** The press blocks that are single layers in the file but draw parts of their own (marked `<qid>.<part>`). */
 export const BLOCK_LAYERS = new Set([MAP_BLOCK_TYPE, "superblock"]);
@@ -150,12 +150,33 @@ export function groupEdits(product: JsonValue, qids: string[], qid?: string): Pr
   return { ok: true, edits };
 }
 
+/** Wraps sibling layers into a new `repeat` of two copies side by side, `dx` apart (press-layers.md 8.9). */
+export function repeatEdits(product: JsonValue, qids: string[], dx: number): PressEditResult {
+  if (qids.length === 0) return refuse("Nothing selected");
+  const nodes = nodesOf(product, qids);
+  if (typeof nodes === "string") return refuse(nodes);
+  for (const n of nodes) {
+    if (n.kind === "repeat") return refuse(`${n.qid ?? "the layer"} is a repeat already`);
+    for (let p = n.parent; p; p = p.parent) if (p.kind === "repeat") return refuse(`${n.qid ?? "the layer"} is inside the repeat ${p.qid ?? ""}: a repeat cannot hold another`);
+    for (const d of walk(n.children)) if (d.kind === "repeat") return refuse(`${n.qid ?? "the layer"} contains the repeat ${d.qid ?? ""}: a repeat cannot hold another`);
+  }
+  const arr = parentPath(nodes[0]!.path);
+  if (!nodes.every((n) => samePath(parentPath(n.path), arr))) return refuse("Only layers of the same group can be repeated together");
+  const sorted = [...nodes].sort((a, b) => indexOf(a.path) - indexOf(b.path));
+  const layers = sorted.map((n) => valueAt(product, n.path)!);
+  const repeat: Obj = { qid: freshQid(product, `${sorted[0]!.qid ?? "layers"}_repeat`), layer_type: "repeat", count: 2, grid: { dx: round(dx) }, layers };
+  const edits: JsonEdit[] = [...sorted].reverse().map((n) => ({ op: "remove", path: n.path }) as JsonEdit);
+  edits.push({ op: "insert", path: arr, index: indexOf(sorted[0]!.path), value: repeat });
+  return { ok: true, edits };
+}
+
 /** Replaces a `g` group by its layers, passing the group's translate to each of them. */
 export function ungroupEdits(product: JsonValue, qid: string): PressEditResult {
   const nodes = nodesOf(product, [qid]);
   if (typeof nodes === "string") return refuse(nodes);
   const g = nodes[0]!;
   if (!g.group) return refuse(`${qid} is not a group`);
+  if (g.kind === "repeat") return refuse(`${qid} is a repeat: delete its copies by setting the count or times to one copy`);
   const v = valueAt(product, g.path) as Obj;
   const attrs = isObj(v.attributes) ? v.attributes : {};
   const transform = typeof attrs.transform === "string" ? attrs.transform : undefined;
