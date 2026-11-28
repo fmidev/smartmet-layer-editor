@@ -143,7 +143,7 @@ export function RegionPicker({ customer, map, mapPath, shapes, onSave, onClose }
     const existing = regionFiles.find((f) => f.name === name);
     const files: EditRequest[] = [existing
       ? { file, baseHash: existing.hash, json: Object.entries(spec).map(([k, v]) => ({ op: "set", path: [k], value: v } as JsonEdit)) }
-      : { file, baseHash: "", create: `${JSON.stringify(spec, null, 2)}\n` }];
+      : { file, baseHash: "", create: `${JSON.stringify(spec, null, 2)}\n`, json: [] }];
     const others = (Array.isArray(map.overlay) ? map.overlay : []).filter((o) => !(isObj(o) && typeof o.map === "string" && o.map.startsWith(`json:shapes/${PREFIX}`)));
     const product: JsonEdit[] = [
       ...(fit.size ? [{ op: "set", path: [...mapPath, "width"], value: fit.size.width } as JsonEdit, { op: "set", path: [...mapPath, "height"], value: fit.size.height } as JsonEdit] : []),

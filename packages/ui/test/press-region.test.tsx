@@ -69,7 +69,8 @@ describe("region picker", () => {
     const file = "dali/customers/press/layers/shapes/region-yla-savo.json";
     const ref = "json:shapes/region-yla-savo.json";
     expect(onSave).toHaveBeenCalledWith({
-      files: [{ file, baseHash: "", create: `${JSON.stringify({ schema: "fminames", table: "kunnat", where: "kuntano IN (140, 239)", tolerance: DEFAULT_REGION_TOLERANCE, coverage: true }, null, 2)}\n` }],
+      // a created file is an edit too: the server wants json (or css) in every edit
+      files: [{ file, baseHash: "", create: `${JSON.stringify({ schema: "fminames", table: "kunnat", where: "kuntano IN (140, 239)", tolerance: DEFAULT_REGION_TOLERANCE, coverage: true }, null, 2)}\n`, json: [] }],
       product: [
         { op: "set", path: ["views", 0, "layers", 0, "area"], value: { projection: AREA.projection } },
         { op: "set", path: ["views", 0, "layers", 0, "background"], value: { map: ref, attributes: { fill: "#f3e6c8" } } },
