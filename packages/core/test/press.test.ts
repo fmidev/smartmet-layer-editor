@@ -195,6 +195,26 @@ describe("pointgrid stations", () => {
   });
 });
 
+describe("weather map towns", () => {
+  const W = JSON.stringify({ views: [{ qid: "page", layers: [{ qid: "m", layer_type: "weathermap", x: 0, y: 0, towns: [
+    { name: "Iisalmi", longitude: 27.2, latitude: 63.6 },
+    { name: "Keitele", longitude: 26.4, latitude: 63.2, dx: 2 },
+    { name: "Vieremä", longitude: 27, latitude: 63.8, place: { x: 10, y: 20 } },
+  ] }] }] }, null, 2);
+  const p = () => JSON.parse(W);
+  it("a town moves by its own dx and dy; a hand-placed one by x and y", () => {
+    const r = apply(W, moveEdits(p(), ["m/0", "m/1", "m/2"], 3, -4));
+    expect(r.value.views[0].layers[0].towns).toEqual([
+      { name: "Iisalmi", longitude: 27.2, latitude: 63.6, dx: 3, dy: -4 },
+      { name: "Keitele", longitude: 26.4, latitude: 63.2, dx: 5, dy: -4 },
+      { name: "Vieremä", longitude: 27, latitude: 63.8, place: { x: 13, y: 16 } },
+    ]);
+  });
+  it("a town index out of range is not a town", () => {
+    expect(moveEdits(p(), ["m/3"], 1, 1).ok).toBe(false);
+  });
+});
+
 describe("resize", () => {
   const R = `{ "views": [ { "qid": "v", "layers": [
     { "qid": "c", "layer_type": "chart", "x": 0, "y": 0, "width": 100, "height": 50 },

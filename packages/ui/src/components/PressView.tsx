@@ -75,6 +75,16 @@ function stationMark(el: Element, qid: string): string | undefined {
   }
   return undefined;
 }
+/** The `<map qid>/<i>` of the town drawn around el inside the weather map qid (its `<qid>[.<copy>].towns<k>/<i>` part). */
+function townMark(el: Element, qid: string): string | undefined {
+  const esc = qid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(^|\\.)${esc}(\\.\\d+)?\\.towns\\d*\\/(\\d+)$`);
+  for (let e: Element | null = el; e; e = e.parentElement) {
+    const m = re.exec(e.getAttribute("data-qid") ?? "");
+    if (m) return `${qid}/${m[3]}`;
+  }
+  return undefined;
+}
 const cssEscape = (s: string) => s.replace(/["\\]/g, "\\$&");
 const label = (n: PressNode) => n.qid ?? (n.include ? n.include : `(${n.kind})`);
 
@@ -212,6 +222,12 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   const svgRoot = (): SVGSVGElement | null => host.current?.querySelector("svg") ?? null;
   // a layer inside a repeat is drawn once per copy, marked <repeat qid>.<qid>.<i>
   const elementsOf = (qid: string): Element[] => {
+    // a town of a weather map: its marks in every time part (<map>.towns<k>/<i>), in every copy of a repeat
+    const town = /^(.*)\/(\d+)$/.exec(qid);
+    if (town && index.get(town[1]!)?.kind === MAP_BLOCK_TYPE) {
+      const re = new RegExp(`(^|\\.)${town[1]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\.\\d+)?\\.towns\\d*\\/${town[2]}$`);
+      return Array.from(host.current?.querySelectorAll(MARK) ?? []).filter((e) => re.test(e.getAttribute("data-qid")!));
+    }
     const exact = Array.from(host.current?.querySelectorAll(`[data-qid="${cssEscape(qid)}"]`) ?? []);
     const n = index.get(qid), re = n ? copyMarkPattern(n) : undefined;
     if (!re) return exact;
@@ -293,7 +309,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   const hoverLabel = (q: string): string => {
     const n = index.get(q);
     if (n) return `${q} · ${n.kind}`;
-    return `${q} · station`;
+    return `${q} · ${index.get(q.replace(/\/\d+$/, ""))?.kind === MAP_BLOCK_TYPE ? "town" : "station"}`;
   };
 
   const lockedNodes = useMemo(() => new Set([...locked].map((q) => index.get(q)).filter((n): n is PressNode => n !== undefined)), [locked, index]);
@@ -375,7 +391,8 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     const hit = hitNode(target);
     const pick = hit ? pickTarget(hit, tool, isoNode, lockedNodes) : undefined;
     if (!pick?.qid) return undefined;
-    const station = tool === "direct" && pick.kind === "pointgrid" && target instanceof Element ? stationMark(target, pick.qid) : undefined;
+    const station = tool !== "direct" || !(target instanceof Element) ? undefined
+      : pick.kind === "pointgrid" ? stationMark(target, pick.qid) : pick.kind === MAP_BLOCK_TYPE ? townMark(target, pick.qid) : undefined;
     return station ?? pick.qid;
   };
 
@@ -816,10 +833,15 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     if (selected.length > 1) return <p className="note">{selected.length} items selected</p>;
     const st = selected.length === 1 ? stationOf(root ?? null, selected[0]!) : undefined;
     if (st) {
-      const lp = [...st.node.path, "locations", st.index];
+      const lp = [...st.node.path, st.list, st.index];
       const loc = valueOf({ ...st.node, path: lp });
       const name = loc !== null && typeof loc === "object" && !Array.isArray(loc) && typeof loc.name === "string" ? loc.name : `#${st.index}`;
-      return <PressProperties key={selected[0]} title={`${name} (station ${st.index} of ${st.node.qid})`} value={loc} path={lp} settings={structSettings("Press pointgrid locations")} onEdit={edit} />;
+      const town = st.list === "towns";
+      // a town: a location of the weather map, moved by its own dx, dy (press-layers.md 8.5)
+      const settings = town ? [...structSettings("Press pointgrid locations"),
+        { name: "dx", type: "number", doc: "Moves the town's drawn position right, in page units (negative: left)." },
+        { name: "dy", type: "number", doc: "Moves the town's drawn position down, in page units (negative: up)." }] : structSettings("Press pointgrid locations");
+      return <PressProperties key={selected[0]} title={`${name} (${town ? "town" : "station"} ${st.index} of ${st.node.qid})`} value={loc} path={lp} settings={settings} onEdit={edit} />;
     }
     const n = selected.length === 1 ? index.get(selected[0]!) : undefined;
     if (!n) {

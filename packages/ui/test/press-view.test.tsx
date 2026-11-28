@@ -418,6 +418,27 @@ describe("press view run time", () => {
   });
 });
 
+describe("weather map towns", () => {
+  const wproduct: JsonValue = { views: [{ qid: "page", layers: [{ qid: "m", layer_type: "weathermap", x: 0, y: 0, towns: [
+    { name: "Iisalmi", longitude: 27.2, latitude: 63.6 }, { name: "Keitele", longitude: 26.4, latitude: 63.2 },
+  ] }] }] };
+  const WSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g data-qid="page"><g data-qid="m">
+    <g data-qid="m.towns1"><g data-qid="m.towns1/0"><use data-qid="m.towns1/0/s" x="1"/></g><g data-qid="m.towns1/1"><text>-3</text></g></g>
+    <g data-qid="m.towns2"><g data-qid="m.towns2/1"><text>-5</text></g></g></g></g></svg>`;
+  it("with Direct a click on a town selects that town; arrows move it by its dx, dy; it has its own properties", async () => {
+    getTextMock.mockResolvedValue({ ok: true, value: WSVG });
+    render(<PressView file={F} hash="h0" root={wproduct} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Direct" }));
+    const t = page().querySelector('[data-qid="m.towns2/1"] text')!;
+    fireEvent.pointerDown(t, { button: 0 }); fireEvent.pointerUp(t);
+    expect(screen.getByRole("region", { name: "Properties of Keitele (town 1 of m)" })).toBeTruthy();
+    fireEvent.keyDown(page(), { key: "ArrowLeft" });
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 0, "towns", 1, "dx"], value: -1 }] }] });
+  });
+});
+
 describe("press view stations", () => {
   it("direct selection picks a pointgrid station; arrows move its place", async () => {
     const pg: JsonValue = { views: [{ qid: "map", layers: [{ qid: "pg", layer_type: "pointgrid", locations: [

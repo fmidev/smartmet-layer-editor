@@ -72,7 +72,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     intro: "The page as the server renders it. Every change is saved to the product file at once; the page is rendered again about 10 s later.",
     rows: [
       ["V, or the Select tool", "A click selects a whole group"],
-      ["A, or the Direct tool", "A click selects one layer inside a group, or one station of a point grid"],
+      ["A, or the Direct tool", "A click selects one layer inside a group, one station of a point grid, or one town of a weather map (moved by its dx, dy: drag it off a border or another label)"],
       ["Pointing at the page", "Tints and names what a click there would select (with the current tool, inside the group entered; every copy of a repeat's layer); nothing for locked items"],
       ["Filter layers", "Keeps the rows whose name or type contains the text, with the groups they are in"],
       ["▾ ▸ in the layer list", "Folds a group's rows away, or shows them again; selecting a layer inside opens its group"],

@@ -75,25 +75,36 @@ function shiftEdits(product: JsonValue, n: PressNode, dx: number, dy: number): J
   return `${n.qid ?? "the layer"} (${n.kind}) has no position of its own; group it to move it`;
 }
 
-/** A pointgrid station mark: `<layer qid>/<location index>` (press-layers.md §11, §12.3). */
-export function stationOf(product: JsonValue, mark: string): { node: PressNode; index: number } | undefined {
+/**
+ * A station mark: `<layer qid>/<index>`, a location of a pointgrid (press-layers.md §11, §12.3) or a town of a
+ * weather map (8.5, drawn in its `<qid>.towns<k>/<index>` parts).
+ */
+export function stationOf(product: JsonValue, mark: string): { node: PressNode; index: number; list: "locations" | "towns" } | undefined {
   const m = /^(.*)\/(\d+)$/.exec(mark);
   if (!m) return undefined;
   const node = findNode(pressTree(product), m[1]!);
-  if (!node || node.kind !== "pointgrid") return undefined;
-  const locs = valueAt(product, [...node.path, "locations"]);
+  const list = node?.kind === "pointgrid" ? "locations" : node?.kind === MAP_BLOCK_TYPE ? "towns" : undefined;
+  if (!node || !list) return undefined;
+  const locs = valueAt(product, [...node.path, list]);
   const index = Number(m[2]);
-  return Array.isArray(locs) && index < locs.length ? { node, index } : undefined;
+  return Array.isArray(locs) && index < locs.length ? { node, index, list } : undefined;
 }
 
 /**
  * Moves a station's drawn position: a place in pixels ({x, y}) by x/y, any other (a lon/lat place, only an
  * offset, or none: the data point) by the pixel offset place.dx/dy, so it stays anchored to its town.
  */
-function stationEdits(product: JsonValue, s: { node: PressNode; index: number }, dx: number, dy: number): JsonEdit[] {
-  const lp = [...s.node.path, "locations", s.index];
+function stationEdits(product: JsonValue, s: { node: PressNode; index: number; list: "locations" | "towns" }, dx: number, dy: number): JsonEdit[] {
+  const lp = [...s.node.path, s.list, s.index];
   const loc = valueAt(product, lp);
   const place = isObj(loc) && isObj(loc.place) ? loc.place : undefined;
+  // a town not placed by hand: its own dx, dy (8.5)
+  if (s.list === "towns" && !(place && place.x !== undefined && place.longitude === undefined)) {
+    const out: JsonEdit[] = [];
+    if (dx !== 0) out.push({ op: "set", path: [...lp, "dx"], value: round(num(isObj(loc) ? loc.dx : undefined) + dx) });
+    if (dy !== 0) out.push({ op: "set", path: [...lp, "dy"], value: round(num(isObj(loc) ? loc.dy : undefined) + dy) });
+    return out;
+  }
   if (!place) return [{ op: "set", path: [...lp, "place"], value: { dx: round(dx), dy: round(dy) } }];
   const pixels = place.x !== undefined && place.longitude === undefined;
   const [kx, ky] = pixels ? ["x", "y"] : ["dx", "dy"];
