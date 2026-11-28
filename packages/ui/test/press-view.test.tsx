@@ -200,6 +200,26 @@ describe("press view", () => {
     expect(lastEdit()).toMatchObject({ label: "Send logo backward" });
   });
 
+  it("Ctrl-C copies the selection; Ctrl-V pastes it after the selection, a little apart, under a free name", async () => {
+    localStorage.clear();
+    show();
+    await act(async () => {});
+    fireEvent.pointerDown(el("logo"), { button: 0 }); fireEvent.pointerUp(el("logo"));
+    fireEvent.keyDown(page(), { key: "c", ctrlKey: true });
+    expect(notify).toHaveBeenCalledWith({ kind: "note", text: "Copied logo" });
+    expect(JSON.parse(localStorage.getItem("slayer.press.clipboard")!)).toMatchObject({ from: F, layers: [{ qid: "logo", layer_type: "image", x: 5, y: 5 }] });
+    fireEvent.keyDown(page(), { key: "v", ctrlKey: true });
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Paste logo_2", edits: [{ json: [
+      { op: "insert", path: ["views", 0, "layers"], index: 2, value: { qid: "logo_2", layer_type: "image", x: 15, y: 15 } },
+    ] }] });
+    // from another product: in place
+    localStorage.setItem("slayer.press.clipboard", JSON.stringify({ from: "dali/customers/press/products/other.json", layers: [{ qid: "title", layer_type: "textblock", x: 40, y: 8 }] }));
+    fireEvent.keyDown(page(), { key: "v", ctrlKey: true });
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Paste title", edits: [{ json: [{ op: "insert", value: { qid: "title", x: 40, y: 8 } }] }] });
+  });
+
   it("shows the server's error text", async () => {
     getTextMock.mockResolvedValue({ ok: false, status: 502, body: { error: "upstream", text: "Unknown layer_type" } });
     show();

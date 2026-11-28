@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { walkPress, alignDeltas, renameEdits, stackEdits, type StackHow, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { applyJsonEdits, pasteLayers, walkPress, alignDeltas, renameEdits, stackEdits, type StackHow, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
@@ -566,6 +566,38 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     void save(r, { front: `Bring ${who} to front`, forward: `Bring ${who} forward`, backward: `Send ${who} backward`, back: `Send ${who} to back` }[how]);
   };
 
+  // Copy and paste: the layers' JSON kept in this browser, pasted into this product or another one.
+  const CLIP = "slayer.press.clipboard";
+  const copy = () => {
+    const layers = selected.map((q) => index.get(q)).filter((n): n is PressNode => n !== undefined && n.kind !== "view").map(valueOf)
+      .filter((v): v is { [k: string]: JsonValue } => v !== null && typeof v === "object" && !Array.isArray(v));
+    if (layers.length === 0) { notify({ kind: "note", text: "Select layers written in this product to copy them" }); return; }
+    try { localStorage.setItem(CLIP, JSON.stringify({ from: file, layers })); } catch { notify({ kind: "error", text: "This browser does not keep copies" }); return; }
+    notify({ kind: "note", text: `Copied ${layers.length === 1 ? String(layers[0]!.qid ?? "a layer") : `${layers.length} layers`}` });
+  };
+  const paste = async () => {
+    let clip: { from?: string; layers?: unknown } | undefined;
+    try { clip = JSON.parse(localStorage.getItem(CLIP) ?? "null") as typeof clip; } catch { clip = undefined; }
+    const layers = Array.isArray(clip?.layers) ? (clip!.layers as { [k: string]: JsonValue }[]).filter((l) => l !== null && typeof l === "object" && !Array.isArray(l)) : [];
+    if (layers.length === 0) { notify({ kind: "note", text: "Nothing copied yet: select layers and press Ctrl-C" }); return; }
+    // a copy of this product's own layers goes a little apart, so the original stays visible
+    const ready = pasteLayers(root ?? null, layers, clip?.from === file ? [10, 10] : [0, 0]) as { [k: string]: JsonValue }[];
+    let where = placeNew().where as { into?: string; after?: string };
+    let cur: JsonValue = root ?? null;
+    const edits: JsonEdit[] = [];
+    const qids: string[] = [];
+    for (const l of ready) {
+      const r = insertLayerEdits(cur, l, where);
+      if (!r.ok) { notify({ kind: "error", text: r.reason }); return; }
+      edits.push(...r.edits);
+      const applied = applyJsonEdits(JSON.stringify(cur), r.edits);
+      if (!applied.ok) { notify({ kind: "error", text: applied.reason }); return; }
+      cur = JSON.parse(applied.text) as JsonValue;
+      if (typeof l.qid === "string") { qids.push(l.qid); if (where.into === undefined) where = { after: l.qid }; }
+    }
+    if (await save({ ok: true, edits }, `Paste ${qids.length === 1 ? qids[0] : `${qids.length} layers`}`)) setSelected(qids);
+  };
+
   const ungroup = () => {
     const g = selected.length === 1 ? index.get(selected[0]!) : undefined;
     if (!g?.group) { notify({ kind: "note", text: "Select one group to ungroup" }); return; }
@@ -588,6 +620,12 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       e.preventDefault();
       const fwd = e.code === "BracketRight" || e.key === "]" || e.key === "}";
       arrange(fwd ? (e.shiftKey ? "front" : "forward") : (e.shiftKey ? "back" : "backward"));
+    } else if (mod && !e.shiftKey && e.key.toLowerCase() === "c") {
+      e.preventDefault();
+      copy();
+    } else if (mod && !e.shiftKey && e.key.toLowerCase() === "v") {
+      e.preventDefault();
+      void paste();
     } else if (mod && e.key.toLowerCase() === "d") {
       e.preventDefault();
       void duplicate();

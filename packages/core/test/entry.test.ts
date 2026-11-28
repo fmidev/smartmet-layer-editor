@@ -193,6 +193,7 @@ describe("package entries", () => {
         "formatTransform",
         "isPureTranslate",
         "parseTranslate",
+        "pasteLayers",
         "withTranslate",
         "stationOf",
         "resizeEdits",
