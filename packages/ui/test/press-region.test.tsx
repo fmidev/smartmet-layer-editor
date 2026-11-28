@@ -53,7 +53,8 @@ describe("region picker", () => {
     await settle();
     fireEvent.click(screen.getByLabelText("All of Pohjois-Savo"));
     await settle();
-    expect(postMock).toHaveBeenLastCalledWith("/api/press/region-area", { source: "fi-kunnat", keys: [140, 239], width: 200, height: 240,
+    // hand-placed towns: the block is the region's (its size and corner worked out again on every fit)
+    expect(postMock).toHaveBeenLastCalledWith("/api/press/region-area", { source: "fi-kunnat", keys: [140, 239], width: 0, height: 0,
       towns: [{ longitude: 27.2, latitude: 63.5, x: 50, y: 90 }, { longitude: 26.4, latitude: 63.2, x: 120, y: 40 }] });
     expect(screen.getByText(/towns within 1.5 of their places/)).toBeTruthy();
     expect((screen.getByLabelText("Simplification (px)") as HTMLInputElement).value).toBe(String(DEFAULT_REGION_TOLERANCE));

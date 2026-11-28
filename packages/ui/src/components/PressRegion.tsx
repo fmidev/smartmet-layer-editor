@@ -127,12 +127,13 @@ export function RegionPicker({ customer, map, mapPath, shapes, onSave, onMakeRep
       isObj(t) && isObj(t.place) && typeof t.place.x === "number" && typeof t.place.y === "number" ? [[i, { ...t.place, x: t.place.x - dx, y: t.place.y - dy }]] : []);
     return { x: (typeof map.x === "number" ? map.x : 0) + dx, y: (typeof map.y === "number" ? map.y : 0) + dy, towns: placed };
   };
+  // with hand-placed towns the block is the region's: its size and corner are worked out again on every fit
   const seq = useRef(0);
   useEffect(() => {
     if (!source || keys.length === 0) { setFit(undefined); return; }
     const n = ++seq.current;
     const timer = setTimeout(() => {
-      void post<AreaFit | { error: string }>("/api/press/region-area", { source: source.id, keys, width, height, towns, ...(scale !== 100 ? { scale: scale / 100 } : {}) }).then((r) => {
+      void post<AreaFit | { error: string }>("/api/press/region-area", { source: source.id, keys, ...(towns.length >= 2 ? { width: 0, height: 0 } : { width, height }), towns, ...(scale !== 100 ? { scale: scale / 100 } : {}) }).then((r) => {
         if (n !== seq.current) return;
         if (r.status === 200) { setFit(r.body as AreaFit); setProblem(undefined); } else setProblem((r.body as { error?: string }).error ?? `The area could not be fitted (${r.status})`);
       });
