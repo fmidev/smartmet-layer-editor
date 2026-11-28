@@ -76,6 +76,8 @@ export interface RegionAreaDto {
   note?: string;
   /** a map without a size: one that holds the whole region (the towns keep their places) */
   size?: { width: number; height: number };
+  /** with size: how far the block moves (its x, y) to the region's top-left corner; the towns' places move back */
+  shift?: { dx: number; dy: number };
 }
 
 /**
@@ -108,7 +110,8 @@ export async function regionArea(conn: GisConnection, s: RegionSource, keys: (nu
     const unit = fitArea(fitTowns, 1, 1);
     if (!("problem" in unit)) {
       let size: { width: number; height: number } | undefined;
-      let note: string | undefined;
+      let shift: { dx: number; dy: number } | undefined;
+      let shifted = fitTowns;
       if (!sized) {
         // the page lines x = a·e + b, y = c·n + d of the fit; the region's extent through them gives the size
         const a = 1 / (unit.x2 - unit.x1), b = -a * unit.x1, c = 1 / (unit.y1 - unit.y2), d = -c * unit.y2;
@@ -116,13 +119,16 @@ export async function regionArea(conn: GisConnection, s: RegionSource, keys: (nu
         if ("problem" in ext) return ext;
         const [e0, n0, e1, n1] = (ext[0] ?? []).map(Number);
         if (![e0, n0, e1, n1].every((v) => Number.isFinite(v))) return { problem: "None of the chosen areas is in the table" };
-        size = { width: Math.ceil(a * e1! + b + 2), height: Math.ceil(c * n0! + d + 2) };
-        if (a * e0! + b < 0 || c * n1! + d < 0) note = "The region reaches past the map's left or top edge: it is cut there";
+        // the region on the page (y down: its north edge on top), and the block moved to its top-left corner
+        const left = a * e0! + b, right = a * e1! + b, top = c * n1! + d, bottom = c * n0! + d;
+        shift = { dx: Math.floor(left) - 2, dy: Math.floor(top) - 2 };
+        size = { width: Math.ceil(right - shift.dx + 2), height: Math.ceil(bottom - shift.dy + 2) };
+        shifted = fitTowns.map((t) => ({ ...t, x: t.x - shift!.dx, y: t.y - shift!.dy }));
       }
-      const fit = fitArea(fitTowns, size?.width ?? width, size?.height ?? height);
+      const fit = fitArea(shifted, size?.width ?? width, size?.height ?? height);
       if (!("problem" in fit)) {
         const { residual, ...box } = fit;
-        return { projection: { crs: s.crs, ...box }, residual, missing, ...(size ? { size } : {}), ...(note ? { note } : {}) };
+        return { projection: { crs: s.crs, ...box }, residual, missing, ...(size ? { size } : {}), ...(shift ? { shift } : {}) };
       }
     }
   }

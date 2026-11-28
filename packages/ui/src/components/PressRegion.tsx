@@ -21,8 +21,9 @@ const PREFIX = "region-";
 interface Source { id: string; title: string; crs: string; schema: string; table: string; key: string; name: string; group: string }
 interface Area { key: number | string; name: string; group: string }
 interface AreaFit { projection: { crs: string; x1: number; y1: number; x2: number; y2: number }; residual?: number; missing: (number | string)[]; note?: string;
-  /** the size the server derived for a map that has none */
-  size?: { width: number; height: number } }
+  /** the size the server derived for a map that has none, and how far the block moves to the region's corner */
+  size?: { width: number; height: number };
+  shift?: { dx: number; dy: number } }
 interface RegionFile { file: string; name: string; hash: string; value: Obj }
 
 /** "Ylä-Savo" → "region-yla-savo". */
@@ -113,6 +114,14 @@ export function RegionPicker({ customer, map, mapPath, shapes, onPreview, onSave
     if (!isObj(t) || !isObj(t.place) || typeof t.place.x !== "number" || typeof t.place.y !== "number" || typeof t.longitude !== "number" || typeof t.latitude !== "number") return [];
     return [{ longitude: t.longitude, latitude: t.latitude, x: t.place.x, y: t.place.y }];
   });
+  // with a shift: the block's new x, y and the towns' places moved back (they stay where they are on the page)
+  const moved = (f: AreaFit | undefined): { x: number; y: number; towns: [number, Obj][] } | undefined => {
+    if (!f?.shift) return undefined;
+    const { dx, dy } = f.shift;
+    const placed = (Array.isArray(map.towns) ? map.towns : []).flatMap((t, i): [number, Obj][] =>
+      isObj(t) && isObj(t.place) && typeof t.place.x === "number" && typeof t.place.y === "number" ? [[i, { ...t.place, x: t.place.x - dx, y: t.place.y - dy }]] : []);
+    return { x: (typeof map.x === "number" ? map.x : 0) + dx, y: (typeof map.y === "number" ? map.y : 0) + dy, towns: placed };
+  };
   const seq = useRef(0);
   useEffect(() => {
     if (!source || keys.length === 0) { setFit(undefined); return; }
@@ -129,7 +138,10 @@ export function RegionPicker({ customer, map, mapPath, shapes, onPreview, onSave
   // the preview on the canvas
   useEffect(() => {
     if (!qid || !spec || !fit) { onPreview(undefined); return; }
+    const mv = moved(fit);
+    const townsNow = Array.isArray(map.towns) ? map.towns.map((t, i) => { const p = mv?.towns.find(([j]) => j === i); return p && isObj(t) ? { ...t, place: p[1] } : t; }) : undefined;
     onPreview({ ...(fit.size ? { [`${qid}.width`]: fit.size.width, [`${qid}.height`]: fit.size.height } : {}),
+      ...(mv ? { [`${qid}.x`]: mv.x, [`${qid}.y`]: mv.y, ...(townsNow ? { [`${qid}.towns`]: townsNow } : {}) } : {}),
       [`${qid}.area`]: { projection: fit.projection }, [`${qid}.background`]: { map: spec, attributes: FILL },
       [`${qid}.overlay`]: [{ map: spec, attributes: LINES }], [`${qid}.inside`]: spec });
   }, [qid, JSON.stringify(spec), JSON.stringify(fit?.projection)]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -146,6 +158,11 @@ export function RegionPicker({ customer, map, mapPath, shapes, onPreview, onSave
     const others = (Array.isArray(map.overlay) ? map.overlay : []).filter((o) => !(isObj(o) && typeof o.map === "string" && o.map.startsWith(`json:shapes/${PREFIX}`)));
     const product: JsonEdit[] = [
       ...(fit.size ? [{ op: "set", path: [...mapPath, "width"], value: fit.size.width } as JsonEdit, { op: "set", path: [...mapPath, "height"], value: fit.size.height } as JsonEdit] : []),
+      ...((): JsonEdit[] => {
+        const mv = moved(fit);
+        return mv ? [{ op: "set", path: [...mapPath, "x"], value: mv.x }, { op: "set", path: [...mapPath, "y"], value: mv.y },
+          ...mv.towns.map(([i, place]): JsonEdit => ({ op: "set", path: [...mapPath, "towns", i, "place"], value: place }))] : [];
+      })(),
       { op: "set", path: [...mapPath, "area"], value: { projection: fit.projection } },
       { op: "set", path: [...mapPath, "background"], value: { map: ref, attributes: FILL } },
       { op: "set", path: [...mapPath, "overlay"], value: [{ map: ref, attributes: LINES }, ...others] },

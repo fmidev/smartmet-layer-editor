@@ -89,20 +89,25 @@ describe("region picker", () => {
   });
 
   it("a map without a size gets the one the server derives from its towns and the region", async () => {
-    postMock.mockResolvedValue({ status: 200, body: { ...AREA, size: { width: 180, height: 210 } } });
+    postMock.mockResolvedValue({ status: 200, body: { ...AREA, size: { width: 180, height: 210 }, shift: { dx: -40, dy: -30 } } });
     const { width: _w, height: _h, ...unsized } = map;
     show(unsized);
     await settle();
     fireEvent.click(screen.getByLabelText("All of Pohjois-Savo"));
     await settle();
     expect(postMock).toHaveBeenLastCalledWith("/api/press/region-area", expect.objectContaining({ width: 0, height: 0 }));
-    expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ "m.width": 180, "m.height": 210 }));
+    expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ "m.width": 180, "m.height": 210, "m.x": -40, "m.y": -30 }));
     fireEvent.change(screen.getByLabelText("Region name"), { target: { value: "Ylä-Savo" } });
     fireEvent.click(screen.getByRole("button", { name: "Save region" }));
     await settle();
     expect(onSave.mock.calls.at(-1)![0].product).toEqual(expect.arrayContaining([
       { op: "set", path: ["views", 0, "layers", 0, "width"], value: 180 },
       { op: "set", path: ["views", 0, "layers", 0, "height"], value: 210 },
+      // the block moves to the region's corner, the towns' places back: they stay where they are on the page
+      { op: "set", path: ["views", 0, "layers", 0, "x"], value: -40 },
+      { op: "set", path: ["views", 0, "layers", 0, "y"], value: -30 },
+      { op: "set", path: ["views", 0, "layers", 0, "towns", 0, "place"], value: { x: 90, y: 120 } },
+      { op: "set", path: ["views", 0, "layers", 0, "towns", 1, "place"], value: { x: 160, y: 70 } },
     ]));
   });
 
