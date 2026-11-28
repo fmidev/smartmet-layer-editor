@@ -251,6 +251,17 @@ describe("press view", () => {
     await act(async () => {});
     expect(screen.getByRole("alert").textContent).toBe("Unknown layer_type");
   });
+
+  it("a page failing for a producer names the layers that use it; a click selects one", async () => {
+    const p: JsonValue = { views: [{ qid: "page", layers: [{ qid: "snow", layer_type: "image", producer: "kriging_suomi_snow", x: 1, y: 1 }] }] };
+    getTextMock.mockResolvedValue({ ok: false, status: 502, body: { error: "upstream", text: "Repository get: No data available for producer 'kriging_suomi_snow'!" } });
+    render(<PressView file={F} hash="h0" root={p} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    expect(screen.getByText(/kriging_suomi_snow is used by/)).toBeTruthy();
+    // named under the error and in the data sources of the side panel
+    fireEvent.click(screen.getAllByRole("button", { name: "snow" })[0]!);
+    expect(screen.getByRole("region", { name: "Properties of snow (image)" })).toBeTruthy();
+  });
 });
 
 describe("press view redraws", () => {

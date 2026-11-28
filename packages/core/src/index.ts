@@ -155,6 +155,7 @@ export { renameEdits } from "./press/rename.js";
 export { stackEdits, type StackHow } from "./press/stack.js";
 export { variableUses, type VariableUse } from "./press/variables.js";
 export { pasteLayers } from "./press/paste.js";
+export { producerUses, type ProducerUse } from "./press/producers.js";
 export { extentArea, fitArea, regionWhere, sideBySideTimes, timesToRepeatEdits, type FitTown, type FittedArea } from "./press/regions.js";
 export { formatTransform, isPureTranslate, parseTranslate, withTranslate } from "./press/transform.js";
 export { enumValues, fieldKind, panelSettings, structSettings, type FieldKind } from "./press/fields.js";

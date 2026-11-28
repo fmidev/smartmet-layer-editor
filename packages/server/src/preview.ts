@@ -387,6 +387,28 @@ export function registerPreviewApi(
   const sendImage = (reply: FastifyReply, u: Answer) => reply.code(200).headers(IMAGE_HEADERS).type(u.type).send(u.bytes);
   const isImage = (u: Upstream, types: string[]): u is Answer => "bytes" in u && u.status === 200 && types.includes(u.type);
 
+  // The producers the server has data for (its querydata admin list): which layers of a product lack data.
+  app.get(
+    "/api/smartmet/producers",
+    guarded(async (_query, reply) => {
+      const base = smartmet.baseUrl();
+      if (base === undefined) return reply.code(503).send({ error: "no-server", status: smartmet.status() } satisfies NoServerDto);
+      const u = await fetchUpstreamWith(base, "/admin", new URLSearchParams({ what: "producers", format: "json" }),
+        { timeoutMs, maxBytes: 8 * 1024 * 1024, signal: closing.signal });
+      if (!("bytes" in u) || u.status !== 200) return { available: false, reason: `The server does not list its producers (${"bytes" in u ? u.status : u.error})` };
+      let list: unknown;
+      try { list = JSON.parse(u.bytes.toString("utf8")); } catch { list = undefined; }
+      if (!Array.isArray(list)) return { available: false, reason: "The server's list of producers is not JSON" };
+      const producers = list.flatMap((p: unknown) => {
+        const o = (typeof p === "object" && p !== null ? p : {}) as Record<string, unknown>;
+        if (typeof o.Producer !== "string") return [];
+        const aliases = typeof o.aliases === "string" ? o.aliases.split(",").map((a) => a.trim()).filter(Boolean) : [];
+        return [{ name: o.Producer, aliases, files: typeof o.NumberOfLoadedFiles === "number" ? o.NumberOfLoadedFiles : 0 }];
+      });
+      return { available: true, producers };
+    }),
+  );
+
   app.get(
     "/api/preview/map",
     guarded(async (query, reply) => {
@@ -604,7 +626,7 @@ export function registerPreviewApi(
  */
 export async function fetchUpstreamWith(
   base: string,
-  path: "/wms" | "/dali",
+  path: "/wms" | "/dali" | "/admin",
   params: URLSearchParams,
   o: { timeoutMs: number; maxBytes: number; signal?: AbortSignal },
 ): Promise<Upstream> {

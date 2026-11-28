@@ -194,6 +194,7 @@ describe("package entries", () => {
         "isPureTranslate",
         "parseTranslate",
         "pasteLayers",
+        "producerUses",
         "withTranslate",
         "stationOf",
         "resizeEdits",

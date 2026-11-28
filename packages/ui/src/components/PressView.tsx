@@ -36,6 +36,7 @@ import { PressSettingsFile } from "./PressSettingsFile";
 import { PressShape, type Pt } from "./PressShape";
 import { ReferenceControl, ReferenceImage, useReference } from "./PressReference";
 import { RegionPicker, type RegionSave } from "./PressRegion";
+import { DataSources, ProducerUsers } from "./PressData";
 import { useHelpTopic } from "../help/Help";
 
 export interface PressViewProps {
@@ -878,6 +879,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       const settingsFile = press !== null && typeof press === "object" && !Array.isArray(press) && typeof press.settings === "string" ? press.settings : undefined;
       return (
         <>
+          <DataSources root={resolved ?? root} onPick={(q) => setSelected([q])} />
           {advanced && <PressProperties title="Press settings" value={press} path={["press"]} settings={pressBlockSettings()} onEdit={edit} />}
           {settingsFile !== undefined
             ? <PressSettingsFile productFile={file} setting={settingsFile} notify={notify} />
@@ -1087,6 +1089,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       {cataloguing && customerOf(file) && <PressCatalogue customer={customerOf(file)!} blocks={blocks} onCancel={() => setCataloguing(false)} onPick={(i) => { void addFromCatalogue(i); }} />}
       {picking && customerOf(file) && <PressImagePicker customer={customerOf(file)!} onCancel={() => setPicking(false)} onPick={(sym) => { setPicking(false); void addLayer("image", sym); }} />}
       {problem && <p className="error" role="alert">{problem}</p>}
+      {problem && <ProducerUsers root={resolved ?? root} problem={problem} onPick={(q) => setSelected([q])} />}
       {unmarked && <p className="note">No layer has a qid: add qids to the layers to select them on the page.</p>}
       <div className="press-body">
         <aside className="press-layers" aria-label="Layers">

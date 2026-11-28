@@ -206,6 +206,24 @@ describe("preview map", () => {
     expect((await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", format: "pdf" })}`)).status).toBe(400);
   });
 
+  it("the producers with data: the server's admin list, by name with aliases and loaded files", async () => {
+    answer = (s, reply) => s.path === "/admin" && s.query.what === "producers" && s.query.format === "json"
+      ? reply.type("application/json").send(JSON.stringify([
+        { "#": 1, Producer: "pal_skandinavia", aliases: "kap, pal", NumberOfLoadedFiles: 1 },
+        { "#": 2, Producer: "kriging_suomi_snow", aliases: "", NumberOfLoadedFiles: 0 },
+      ]))
+      : reply.code(404).send("no");
+    const r = await get("/api/smartmet/producers");
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ available: true, producers: [
+      { name: "pal_skandinavia", aliases: ["kap", "pal"], files: 1 },
+      { name: "kriging_suomi_snow", aliases: [], files: 0 },
+    ] });
+    answer = (_s, reply) => reply.code(403).send("forbidden");
+    expect((await get("/api/smartmet/producers")).body).toEqual({ available: false, reason: "The server does not list its producers (403)" });
+    expect((await get("/api/smartmet/producers", offBase)).status).toBe(503);
+  });
+
   it("qid marking is refused for png and wms", async () => {
     let r = await get(`/api/preview/map?${q({ product: "dali/customers/fmi/products/sub/e.json", qid: "1" })}`);
     expect(r.status).toBe(400);

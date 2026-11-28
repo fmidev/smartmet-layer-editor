@@ -421,3 +421,6 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-region-areas { max-height: 40vh; overflow: auto; margin: 6px 0; }
 .press-region-areas fieldset { border: 1px solid var(--border); margin: 0 0 6px; padding: 2px 6px; }
 .press-region-areas fieldset label { display: inline-block; min-width: 9em; }
+.press-data table { border-collapse: collapse; margin: 4px 0; font-size: 12px; }
+.press-data th, .press-data td { text-align: left; padding: 1px 6px 1px 0; vertical-align: top; }
+.press-data tr.missing th, .press-data tr.missing td:nth-child(2) { color: var(--error, #c0392b); font-weight: 600; }
