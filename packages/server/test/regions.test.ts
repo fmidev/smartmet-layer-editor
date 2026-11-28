@@ -80,6 +80,22 @@ describe("the area of a regional map", () => {
     expect(r.shift).toBeDefined();
     expect(r.note).toBeUndefined();
   });
+  it("a scale shrinks or grows the region about the towns' centre; the towns stay where they are", async () => {
+    const towns = [{ longitude: 27.2, latitude: 63.5, x: 50, y: 90 }, { longitude: 26.4, latitude: 63.2, x: 120, y: 40 }, { longitude: 27, latitude: 63.8, x: 80, y: 130 }];
+    const full = await regionArea(conn, FI_KUNNAT, [140, 239], 200, 240, towns);
+    const small = await regionArea(conn, FI_KUNNAT, [140, 239], 200, 240, towns, 0.8);
+    if ("problem" in full || "problem" in small) throw new Error("no fit");
+    const span = (r: typeof full) => r.projection.x2 - r.projection.x1;
+    // a smaller region on the page: the same page width covers more ground
+    expect(span(small) / span(full)).toBeCloseTo(1 / 0.8, 6);
+    // the towns' centre (page 83.33, 86.67) shows the same ground point in both
+    const ground = (r: typeof full, px: number) => r.projection.x1 + px / 200 * span(r);
+    expect(ground(small, 250 / 3)).toBeCloseTo(ground(full, 250 / 3), 3);
+    const unsized = await regionArea(conn, FI_KUNNAT, [140, 239], 0, 0, towns, 0.8);
+    const unsizedFull = await regionArea(conn, FI_KUNNAT, [140, 239], 0, 0, towns);
+    if ("problem" in unsized || "problem" in unsizedFull) throw new Error("no fit");
+    expect(unsized.size!.width).toBeLessThan(unsizedFull.size!.width);
+  });
   it("without hand-placed towns: the region's extent, with a note", async () => {
     const r = await regionArea(conn, FI_KUNNAT, [140, 239], 200, 240, []);
     if ("problem" in r) throw new Error(r.problem);

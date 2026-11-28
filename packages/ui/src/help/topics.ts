@@ -179,6 +179,8 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Save region", "Writes the region and points the map at it; the picker stays open: the page shows it in about 10 s, so change the areas or the simplification and save again to compare (Undo takes a save back)"],
       ["Fitted to the towns", "The map's area is chosen so that its hand-placed towns stay where they are; the distance says how well the old map fits"],
       ["Not in the table", "Chosen areas the table no longer has (merged municipalities)"],
+      ["Scale (%)", "Shrinks or grows the region about its towns' centre (the towns stay where they are): match it to the published page with the reference overlay"],
+      ["Make a repeat", "A map drawing its towns at several times side by side (a converted local map) becomes a repeat, one copy per time, so each copy gets the region; the towns stay where they are"],
     ],
   },
   {

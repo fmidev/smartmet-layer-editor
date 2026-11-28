@@ -4,7 +4,7 @@
 // fill (background), lines (overlay) and mask (inside); the map's area is fitted to its hand-placed towns.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { JsonEdit, JsonPath, JsonValue } from "@smartmet-layer-editor/core";
+import { sideBySideTimes, type JsonEdit, type JsonPath, type JsonValue } from "@smartmet-layer-editor/core";
 import type { EditRequest, FileDto } from "@smartmet-layer-editor/server/dto";
 import { api, post } from "../api";
 import { useHelpTopic } from "../help/Help";
@@ -39,11 +39,13 @@ function keysOf(where: JsonValue | undefined): (number | string)[] {
 
 export interface RegionSave { files: EditRequest[]; product: JsonEdit[]; label: string }
 
-export function RegionPicker({ customer, map, mapPath, shapes, onSave, onClose }: {
+export function RegionPicker({ customer, map, mapPath, shapes, onSave, onMakeRepeat, onClose }: {
   customer: string; map: Obj; mapPath: JsonPath; shapes: { name: string; value: string; file: string }[];
   /** saves; the picker stays open, so a region is tried by saving it (Dali does not take a region's query in an
    * override: the database keys are refused there) and looking at the page */
   onSave: (s: RegionSave) => Promise<boolean>;
+  /** turns a map drawing its towns at times side by side into a repeat, one copy per time */
+  onMakeRepeat: () => void;
   onClose: () => void;
 }) {
   useHelpTopic("press-region");
@@ -60,6 +62,8 @@ export function RegionPicker({ customer, map, mapPath, shapes, onSave, onClose }
   const [regionFiles, setRegionFiles] = useState<RegionFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [scale, setScale] = useState(100);
+  const sideBySide = sideBySideTimes(map);
   const qid = typeof map.qid === "string" ? map.qid : undefined;
   const width = typeof map.width === "number" ? map.width : 0, height = typeof map.height === "number" ? map.height : 0;
   const current = isObj(map.background) && typeof map.background.map === "string" ? /^json:shapes\/(region-[^/]+)\.json$/.exec(map.background.map)?.[1] : undefined;
@@ -128,13 +132,13 @@ export function RegionPicker({ customer, map, mapPath, shapes, onSave, onClose }
     if (!source || keys.length === 0) { setFit(undefined); return; }
     const n = ++seq.current;
     const timer = setTimeout(() => {
-      void post<AreaFit | { error: string }>("/api/press/region-area", { source: source.id, keys, width, height, towns }).then((r) => {
+      void post<AreaFit | { error: string }>("/api/press/region-area", { source: source.id, keys, width, height, towns, ...(scale !== 100 ? { scale: scale / 100 } : {}) }).then((r) => {
         if (n !== seq.current) return;
         if (r.status === 200) { setFit(r.body as AreaFit); setProblem(undefined); } else setProblem((r.body as { error?: string }).error ?? `The area could not be fitted (${r.status})`);
       });
     }, 500);
     return () => clearTimeout(timer);
-  }, [source?.id, keys.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [source?.id, keys.join(","), scale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const name = fileName(title);
   const save = async () => {
@@ -193,6 +197,14 @@ export function RegionPicker({ customer, map, mapPath, shapes, onSave, onClose }
         <label>Smallest island (km²) <input aria-label="Smallest island (km²)" type="number" min={0} step={1} value={minarea} onChange={(e) => setMinarea(Number(e.target.value))} /></label>
         <button disabled={busy || regionFiles.length === 0} title="Gives every regional map of the customer this simplification and smallest island" onClick={() => { void applyAll(); }}>Apply to all regional maps</button>
       </div>
+      {sideBySide > 0 && <p className="warning">
+        {qid ?? "The map"} draws its towns at {sideBySide} times side by side in one block: a region would be drawn once and cut the others.
+        Make it a repeat first, one copy per time (the towns stay where they are). <button onClick={onMakeRepeat}>Make a repeat</button>
+      </p>}
+      <div className="press-region-row">
+        <label title="Shrinks or grows the region about its towns' centre; the towns stay where they are">Scale (%) <input aria-label="Scale (%)" type="number" min={50} max={200} step={1} value={scale}
+          onChange={(e) => { const v = Number(e.target.value); if (v >= 50 && v <= 200) setScale(v); }} /></label>
+      </div>
       {fit && <p className="note">
         {fit.residual !== undefined && `Fitted to the towns: towns within ${Math.round(fit.residual * 10) / 10} of their places. `}
         {fit.size && `Map size ${fit.size.width} × ${fit.size.height}. `}
@@ -213,7 +225,7 @@ export function RegionPicker({ customer, map, mapPath, shapes, onSave, onClose }
         })}
       </div>
       <p className="press-region-buttons">
-        <button disabled={busy || !spec || !fit || name === PREFIX} onClick={() => { void save(); }}>Save region</button>
+        <button disabled={busy || !spec || !fit || name === PREFIX || sideBySide > 0} onClick={() => { void save(); }}>Save region</button>
         <button onClick={onClose}>{saved ? "Close" : "Cancel"}</button>
         {keys.length > 0 && <span className="note"> {keys.length} chosen</span>}
         {saved && <span className="note"> Saved: the page shows it in about 10 s; change and save again to compare (Undo takes it back).</span>}

@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { templateFields, applyJsonEdits, pasteLayers, walkPress, alignDeltas, renameEdits, stackEdits, type StackHow, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { timesToRepeatEdits, templateFields, applyJsonEdits, pasteLayers, walkPress, alignDeltas, renameEdits, stackEdits, type StackHow, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText, getBlob } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
@@ -1080,7 +1080,8 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
         const rv = valueOf(rn);
         return rv !== null && typeof rv === "object" && !Array.isArray(rv)
           ? <RegionPicker customer={customerOf(file)!} map={rv} mapPath={rn.path} shapes={typeof blocks === "object" ? blocks.shapes : []}
-              onSave={saveRegion} onClose={() => setRegionFor(undefined)} />
+              onSave={saveRegion} onClose={() => setRegionFor(undefined)}
+              onMakeRepeat={() => { void save(timesToRepeatEdits(root ?? null, regionFor), `Repeat ${regionFor} per time`); }} />
           : null;
       })()}
       {cataloguing && customerOf(file) && <PressCatalogue customer={customerOf(file)!} blocks={blocks} onCancel={() => setCataloguing(false)} onPick={(i) => { void addFromCatalogue(i); }} />}

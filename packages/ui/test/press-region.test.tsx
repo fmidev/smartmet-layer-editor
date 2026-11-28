@@ -22,8 +22,9 @@ const map: Obj = { layer_type: "weathermap", qid: "m", x: 0, y: 0, width: 200, h
 const shapes = [{ name: "finland", value: "json:shapes/finland.json", file: "dali/customers/press/layers/shapes/finland.json" }];
 
 const onSave = vi.fn((_s: { files: unknown[]; product: unknown[]; label: string }) => Promise.resolve(true));
+const onMakeRepeat = vi.fn();
 const show = (m: Obj = map, sh = shapes) => render(<RegionPicker customer="press" map={m} mapPath={["views", 0, "layers", 0]} shapes={sh}
-  onSave={onSave} onClose={vi.fn()} />);
+  onSave={onSave} onMakeRepeat={onMakeRepeat} onClose={vi.fn()} />);
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -141,5 +142,27 @@ describe("region picker", () => {
     fireEvent.click(screen.getByLabelText("All of Pohjois-Savo"));
     await settle();
     expect(screen.getByText(/Not in the table: 239/)).toBeTruthy();
+  });
+
+  it("a map drawing its towns at times side by side is made a repeat first", async () => {
+    show({ ...map, times: [{ at: { day: 1, hour: 12 } }, { at: { day: 1, hour: 20 }, dx: 113 }] });
+    await settle();
+    expect(screen.getByText(/draws its towns at 2 times side by side/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("All of Pohjois-Savo"));
+    fireEvent.change(screen.getByLabelText("Region name"), { target: { value: "Ylä-Savo" } });
+    await settle();
+    expect((screen.getByRole("button", { name: "Save region" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Make a repeat" }));
+    expect(onMakeRepeat).toHaveBeenCalled();
+  });
+
+  it("the scale shrinks or grows the region about its towns", async () => {
+    show();
+    await settle();
+    fireEvent.click(screen.getByLabelText("All of Pohjois-Savo"));
+    await settle();
+    fireEvent.change(screen.getByLabelText("Scale (%)"), { target: { value: "80" } });
+    await settle();
+    expect(postMock).toHaveBeenLastCalledWith("/api/press/region-area", expect.objectContaining({ scale: 0.8 }));
   });
 });

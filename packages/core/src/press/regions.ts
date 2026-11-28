@@ -1,3 +1,7 @@
+import type { JsonValue } from "../types.js";
+import type { PressEditResult } from "./edits.js";
+import { findNode, pressTree, valueAt } from "./model.js";
+
 // Regional maps (press regional maps design 2026-11-28): the area of a weather map fitted to its hand-placed
 // towns, the area of a region's extent, and the where clause naming the areas of a region.
 
@@ -45,4 +49,49 @@ export function regionWhere(keyColumn: string, keys: (number | string)[]): strin
   const bad = keys.find((k) => typeof k === "number" ? !Number.isFinite(k) : typeof k !== "string");
   if (bad !== undefined) return { problem: `${String(bad)} is not a key` };
   return `${keyColumn} IN (${keys.map((k) => (typeof k === "number" ? String(k) : `'${k.replace(/'/g, "''")}'`)).join(", ")})`;
+}
+
+// ----------------------------------------------------------------------
+// A converted local map often draws its towns at several times side by side in one block (times with dx, dy).
+// A region (the map's background) is drawn once per block: such a map becomes a repeat, one copy per time.
+
+type Obj = { [k: string]: JsonValue };
+const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const offsetOf = (t: JsonValue): [number, number] => (isObj(t) ? [typeof t.dx === "number" ? t.dx : 0, typeof t.dy === "number" ? t.dy : 0] : [0, 0]);
+
+/** How many times the weather map draws its towns side by side (times with offsets); 0 when it does not. */
+export function sideBySideTimes(map: JsonValue | undefined): number {
+  if (!isObj(map) || !Array.isArray(map.times) || map.times.length < 2) return 0;
+  return map.times.some((t) => { const [dx, dy] = offsetOf(t); return dx !== 0 || dy !== 0; }) ? map.times.length : 0;
+}
+
+/**
+ * Edits turning the weather map `qid`, whose towns are drawn at several times side by side, into a repeat
+ * `<qid>_times`: one copy per time (the times' `at`), the offsets as the grid (even steps) or the copies' places;
+ * the map keeps its qid and is drawn at the first time.
+ */
+export function timesToRepeatEdits(product: JsonValue, qid: string): PressEditResult {
+  const node = findNode(pressTree(product), qid);
+  if (!node) return { ok: false, reason: `${qid} is not written in the product file` };
+  for (let p = node.parent; p; p = p.parent) if (p.kind === "repeat") return { ok: false, reason: `${qid} is inside the repeat ${p.qid ?? ""} already` };
+  const map = valueAt(product, node.path);
+  if (!isObj(map) || sideBySideTimes(map) === 0) return { ok: false, reason: `${qid} draws its towns at one time only` };
+  const times = map.times as JsonValue[];
+  const at = (t: JsonValue): Obj => {
+    if (isObj(t) && isObj(t.at)) return t.at;
+    const { dx: _dx, dy: _dy, ...rest } = isObj(t) ? t : {};
+    return rest;
+  };
+  const offs = times.map(offsetOf);
+  const steps = (k: 0 | 1) => offs.slice(1).map((o, i) => Math.round((o[k] - offs[i]![k]) * 1e6) / 1e6);
+  const even = (k: 0 | 1) => { const s = steps(k); return s.every((v) => v === s[0]) ? s[0]! : undefined; };
+  const dx = even(0), dy = even(1);
+  const placed: Obj = dy === 0 && dx !== undefined && dx !== 0 ? { grid: { dx } }
+    : dx === 0 && dy !== undefined && dy !== 0 ? { grid: { columns: 1, dy } }
+    : { copies: offs.map(([x, y], i): Obj => (i === 0 && x === 0 && y === 0 ? {} : { x, y })) };
+  const { times: _t, ...inner } = map;
+  const repeat: Obj = { qid: `${qid}_times`, layer_type: "repeat", times: times.map(at), ...placed, layers: [{ ...inner, at: at(times[0]!) }] };
+  const list = node.path.slice(0, -1);
+  const index = node.path[node.path.length - 1] as number;
+  return { ok: true, edits: [{ op: "remove", path: node.path }, { op: "insert", path: list, index, value: repeat }] };
 }

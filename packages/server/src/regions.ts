@@ -85,7 +85,8 @@ export interface RegionAreaDto {
  * its place on the page), else the extent of the chosen areas; and the chosen keys not in the table.
  */
 export async function regionArea(conn: GisConnection, s: RegionSource, keys: (number | string)[], width: number, height: number,
-  towns: { longitude: number; latitude: number; x: number; y: number }[]): Promise<RegionAreaDto | { problem: string }> {
+  towns: { longitude: number; latitude: number; x: number; y: number }[], scale = 1): Promise<RegionAreaDto | { problem: string }> {
+  if (!(scale > 0.1 && scale < 10)) return { problem: "The scale must be between 10 % and 1000 %" };
   const bad = checked(s);
   if (bad !== undefined) return { problem: `${bad} is not a column or table name` };
   const where = regionWhere(s.key, keys);
@@ -109,27 +110,27 @@ export async function regionArea(conn: GisConnection, s: RegionSource, keys: (nu
     const fitTowns = usable.map((t, i) => ({ e: projected.get(i + 1)?.[0] ?? Number.NaN, n: projected.get(i + 1)?.[1] ?? Number.NaN, x: t.x, y: t.y }));
     const unit = fitArea(fitTowns, 1, 1);
     if (!("problem" in unit)) {
+      // the page lines x = a·e + b, y = c·n + d of the fit, scaled about the towns' centre (the towns stay put)
+      const px = fitTowns.reduce((t, w) => t + w.x, 0) / fitTowns.length, py = fitTowns.reduce((t, w) => t + w.y, 0) / fitTowns.length;
+      const a0 = 1 / (unit.x2 - unit.x1), c0 = 1 / (unit.y1 - unit.y2);
+      const a = scale * a0, b = scale * (-a0 * unit.x1) + (1 - scale) * px;
+      const c = scale * c0, d = scale * (-c0 * unit.y2) + (1 - scale) * py;
       let size: { width: number; height: number } | undefined;
       let shift: { dx: number; dy: number } | undefined;
-      let shifted = fitTowns;
       if (!sized) {
-        // the page lines x = a·e + b, y = c·n + d of the fit; the region's extent through them gives the size
-        const a = 1 / (unit.x2 - unit.x1), b = -a * unit.x1, c = 1 / (unit.y1 - unit.y2), d = -c * unit.y2;
+        // the region's extent through the lines gives the size; the block moves to its top-left corner
         const ext = await query(conn, `SELECT ST_XMin(e), ST_YMin(e), ST_XMax(e), ST_YMax(e) FROM (SELECT ST_Extent(ST_Transform(${geom}, ${srid})) AS e FROM ${s.schema}.${s.table} WHERE ${where}) t`);
         if ("problem" in ext) return ext;
         const [e0, n0, e1, n1] = (ext[0] ?? []).map(Number);
         if (![e0, n0, e1, n1].every((v) => Number.isFinite(v))) return { problem: "None of the chosen areas is in the table" };
-        // the region on the page (y down: its north edge on top), and the block moved to its top-left corner
-        const left = a * e0! + b, right = a * e1! + b, top = c * n1! + d, bottom = c * n0! + d;
+        const left = a * e0! + b, right = a * e1! + b, top = c * n1! + d, bottom = c * n0! + d; // y down: north on top
         shift = { dx: Math.floor(left) - 2, dy: Math.floor(top) - 2 };
         size = { width: Math.ceil(right - shift.dx + 2), height: Math.ceil(bottom - shift.dy + 2) };
-        shifted = fitTowns.map((t) => ({ ...t, x: t.x - shift!.dx, y: t.y - shift!.dy }));
       }
-      const fit = fitArea(shifted, size?.width ?? width, size?.height ?? height);
-      if (!("problem" in fit)) {
-        const { residual, ...box } = fit;
-        return { projection: { crs: s.crs, ...box }, residual, missing, ...(size ? { size } : {}), ...(shift ? { shift } : {}) };
-      }
+      const w = size?.width ?? width, h = size?.height ?? height;
+      const bs = b - (shift?.dx ?? 0), ds = d - (shift?.dy ?? 0);
+      return { projection: { crs: s.crs, x1: -bs / a, x2: (w - bs) / a, y2: -ds / c, y1: (h - ds) / c }, residual: unit.residual, missing,
+        ...(size ? { size } : {}), ...(shift ? { shift } : {}) };
     }
   }
   if (!sized) return { problem: "The map has no width and height, and no hand-placed towns to size it by" };
@@ -165,7 +166,8 @@ export function registerRegionApi(app: FastifyInstance, gis: string | undefined,
     const conn = connectionOf(s);
     if ("problem" in conn) return reply.code(503).send({ error: conn.problem });
     const towns = Array.isArray(b.towns) ? b.towns as { longitude: number; latitude: number; x: number; y: number }[] : [];
-    const r = await regionArea(conn, s, b.keys as (number | string)[], b.width, b.height, towns);
+    const scale = typeof (b as { scale?: unknown }).scale === "number" ? (b as { scale: number }).scale : 1;
+    const r = await regionArea(conn, s, b.keys as (number | string)[], b.width, b.height, towns, scale);
     return "problem" in r ? reply.code(r.problem.startsWith("The GIS") || r.problem.startsWith("psql") ? 502 : 400).send({ error: r.problem }) : r;
   });
 }
