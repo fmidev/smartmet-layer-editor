@@ -23,7 +23,7 @@ const BLOCKS: PressBlocksDto = {
 };
 const P = ["views", 0, "layers", 1];
 
-beforeEach(() => { postMock.mockReset(); getTextMock.mockReset(); apiMock.mockReset(); });
+beforeEach(() => { postMock.mockReset(); getTextMock.mockReset(); apiMock.mockReset(); localStorage.setItem("slayer.press.mode", "advanced"); });
 afterEach(cleanup);
 
 describe("Add block dialog", () => {

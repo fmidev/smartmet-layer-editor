@@ -20,7 +20,7 @@ const S = [...P, "series"];
 const type = (label: string, value: string) => { const el = screen.getByLabelText(label); fireEvent.change(el, { target: { value } }); fireEvent.blur(el); };
 const pick = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
-beforeEach(() => { postMock.mockReset(); getTextMock.mockReset(); apiMock.mockReset(); });
+beforeEach(() => { postMock.mockReset(); getTextMock.mockReset(); apiMock.mockReset(); localStorage.setItem("slayer.press.mode", "advanced"); });
 afterEach(cleanup);
 
 const obsMax = { type: "line", producer: "opendata_daily", parameter: "MaximumTemperature", class: "tmax" };

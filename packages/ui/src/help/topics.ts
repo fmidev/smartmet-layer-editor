@@ -68,6 +68,22 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: "press-canvas-simple", title: "Press canvas (simple)", category: "Press", level: 2,
+    intro: "The page as the server renders it, with the basic tools. Every change is saved to the product file at once; the page is rendered again about 10 s later. Tick Advanced for every tool and setting.",
+    rows: [
+      ["Pointing at the page", "Tints and names what a click there would select"],
+      ["Click", "Selects an item; its template fields (the settings the product's maker starred) are shown on the right"],
+      ["Shift-click, or a drag on empty page", "Adds to the selection, or selects what the rectangle touches"],
+      ["Drag, or ← → ↑ ↓ (Shift: 10)", "Moves the selection; a drag snaps to the edges of the items around it (Alt: freely)"],
+      ["Time, Run time, Day shift", "The data time and the run time the page is drawn for"],
+      ["Fit, 100%, − +", "The page's zoom"],
+      ["Print proof", "Opens the PDF the server makes for print, in a new tab"],
+      ["Undo, Redo (below)", "Takes back a change, or puts it back"],
+      ["Customer settings", "Switches such as snow_season: on, off, or by date (default)"],
+      ["Advanced", "Every tool (Direct, group, repeat, arrange, align, catalogue, blocks, layers, the published page) and every setting of a layer. Remembered in this browser"],
+    ],
+  },
+  {
     id: "press-canvas", title: "Press canvas", category: "Press", level: 2,
     intro: "The page as the server renders it. Every change is saved to the product file at once; the page is rendered again about 10 s later.",
     rows: [

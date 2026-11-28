@@ -29,6 +29,7 @@ const onSaved = vi.fn(() => Promise.resolve());
 const lastEdit = () => postMock.mock.calls.at(-1)![1];
 
 beforeEach(() => {
+  localStorage.setItem("slayer.press.mode", "advanced"); // the press view tests here use the advanced tools
   postMock.mockReset(); getTextMock.mockReset(); notify.mockReset();
   getTextMock.mockResolvedValue({ ok: true, value: SVG });
   postMock.mockResolvedValue({ status: 200, body: { files: [{ file: F, hash: "h1" }], undoId: "u" } });

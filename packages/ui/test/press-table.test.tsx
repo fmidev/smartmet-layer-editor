@@ -19,7 +19,7 @@ const BLOCKS: PressBlocksDto = {
 const P = ["views", 0, "layers", 1];
 const type = (label: string, value: string) => { const el = screen.getByLabelText(label); fireEvent.change(el, { target: { value } }); fireEvent.blur(el); };
 
-beforeEach(() => { postMock.mockReset(); getTextMock.mockReset(); apiMock.mockReset(); });
+beforeEach(() => { postMock.mockReset(); getTextMock.mockReset(); apiMock.mockReset(); localStorage.setItem("slayer.press.mode", "advanced"); });
 afterEach(cleanup);
 
 const table = {

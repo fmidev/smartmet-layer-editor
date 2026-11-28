@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { applyJsonEdits, pasteLayers, walkPress, alignDeltas, renameEdits, stackEdits, type StackHow, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { templateFields, applyJsonEdits, pasteLayers, walkPress, alignDeltas, renameEdits, stackEdits, type StackHow, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText, getBlob } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
@@ -97,9 +97,17 @@ function toUserVector(el: SVGGraphicsElement, dx: number, dy: number): [number, 
 }
 
 export function PressView({ file, hash, root, resolved, refresh, onSaved, notify }: PressViewProps) {
-  useHelpTopic("press-canvas");
   const tree = useMemo(() => pressTree(root ?? null), [root]);
   const reference = useReference(file);
+  // Simple (the default): the basic tools, and of a layer its template fields; Advanced: everything. Per browser.
+  const MODE = "slayer.press.mode";
+  const [advanced, setAdvancedState] = useState(() => { try { return localStorage.getItem(MODE) === "advanced"; } catch { return false; } });
+  const setAdvanced = (on: boolean) => {
+    setAdvancedState(on);
+    if (!on) setTool("select");
+    try { localStorage.setItem(MODE, on ? "advanced" : "simple"); } catch { /* no storage */ }
+  };
+  useHelpTopic(advanced ? "press-canvas" : "press-canvas-simple");
   // the layer list: a filter of names and types, and folded groups (this session)
   const [filter, setFilter] = useState("");
   const [folded, setFolded] = useState<Set<string>>(new Set());
@@ -849,11 +857,11 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       const settingsFile = press !== null && typeof press === "object" && !Array.isArray(press) && typeof press.settings === "string" ? press.settings : undefined;
       return (
         <>
-          <PressProperties title="Press settings" value={press} path={["press"]} settings={pressBlockSettings()} onEdit={edit} />
+          {advanced && <PressProperties title="Press settings" value={press} path={["press"]} settings={pressBlockSettings()} onEdit={edit} />}
           {settingsFile !== undefined
             ? <PressSettingsFile productFile={file} setting={settingsFile} notify={notify} />
-            : <p className="note">Set <code>settings</code> above (e.g. press/settings.json) to keep customer switches such as snow_season.</p>}
-          {press !== null && typeof press === "object" && !Array.isArray(press) && typeof press.palette === "string" && press.palette !== ""
+            : advanced && <p className="note">Set <code>settings</code> above (e.g. press/settings.json) to keep customer switches such as snow_season.</p>}
+          {advanced && press !== null && typeof press === "object" && !Array.isArray(press) && typeof press.palette === "string" && press.palette !== ""
             && <PressPalette productFile={file} palette={press.palette} svgText={svgText} notify={notify} />}
           <PressTemplate root={root} onEdit={edit} />
           {customerOf(file) && <p className="press-links">
@@ -910,6 +918,14 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
         onCreate={(f, text, edits, label) => { void save({ ok: true, edits }, label, { file: f, text }); }} />
       : type === "chart" ? <ChartForm obj={obj} path={n.path} root={root ?? undefined} onEdit={edit} />
       : type === "repeat" ? <RepeatForm obj={obj} path={n.path} onEdit={edit} qidTaken={n.qid !== undefined && repeatQidClashes(root ?? null).includes(n.qid)} outer={enclosingCopies(root ?? null, n)} /> : undefined;
+    // Simple: a block's form, else the settings that are template fields (the starred ones)
+    if (!advanced) {
+      if (form) return <>{form}{typeof blocks === "string" && <p className="note">{blocks}</p>}</>;
+      const fieldPaths = templateFields(root ?? null).map((f) => f.path).filter((p): p is (string | number)[] => p !== undefined);
+      const exposed = settings.filter((d) => fieldPaths.some((p) => p.length > n.path.length && n.path.every((k, i) => p[i] === k) && p[n.path.length] === d.name));
+      if (exposed.length === 0) return <p className="note">No template fields in {n.qid ?? "this layer"}: tick Advanced to see all its settings.</p>;
+      return <PressProperties key={n.qid} title={`${n.qid} (${type ?? "view"})`} value={v} path={n.path} settings={exposed} only onEdit={edit} />;
+    }
     // A layer inside a repeat: drawn once per copy; what it says of times is the first copy's.
     let inRepeat: PressNode | undefined;
     for (let p = n.parent; p && !inRepeat; p = p.parent) if (p.kind === "repeat") inRepeat = p;
@@ -975,6 +991,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     <div className="press">
       <div className="press-toolbar" role="toolbar" aria-label="Press tools">
         <button aria-pressed={tool === "select"} title="Selection (V): selects whole groups" onClick={() => setTool("select")}>Select</button>
+        {advanced && <>
         <button aria-pressed={tool === "direct"} title="Direct selection (A): selects one layer inside a group" onClick={() => setTool("direct")}>Direct</button>
         <button disabled={busy || selected.length !== 1} title="Duplicate (Ctrl-D): a copy beside it" onClick={() => void duplicate()}>Duplicate</button>
         <button disabled={busy || selected.length === 0} title="Group (Ctrl-G)" onClick={group}>Group</button>
@@ -1001,6 +1018,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
           <option value="">Add layer…</option>
           {NEW_LAYER_KINDS.map((k) => <option key={k} value={k}>{NEW_LAYER_LABELS[k]}</option>)}
         </select>
+        </>}
         <span className="press-time">
           {timeF.input("Time (UTC)", "2026-11-21T06:00Z", 17, "The data time; a press product without one uses the run hour")}
           {runtimeF.input("Run time (UTC)", "now", 17, "The run time of the product (Dali runtime): conditions, the product day, timetext now")}
@@ -1013,7 +1031,10 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
           <button aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(16, (z === "fit" ? currentScale() : z) * 1.25))}>+</button>
         </span>
         <button title="The PDF the server makes for print, at the time above, in a new tab" onClick={() => { void printProof(); }}>Print proof</button>
-        <ReferenceControl ctl={reference} />
+        {advanced && <ReferenceControl ctl={reference} />}
+        <label className="press-mode" title="Simple: the basic tools, and of a layer its template fields. Advanced: every tool and setting. Remembered in this browser">
+          <input type="checkbox" aria-label="Advanced" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} /> Advanced
+        </label>
         {isolation !== undefined && <span className="press-iso">Inside {isolation} <button onClick={() => setIsolation(undefined)} title="Leave the group (Esc)">Leave</button></span>}
       </div>
       <div className="press-status">
@@ -1051,7 +1072,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
             <div ref={host} className="press-host" data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp} onPointerLeave={() => setHover(undefined)} onDoubleClick={onDoubleClick} tabIndex={-1}
               data-hover={shownHover} />
-            <ReferenceImage ctl={reference} size={(() => { const r = svgRoot()?.getBoundingClientRect(); return r ? { width: r.width, height: r.height } : undefined; })()} />
+            {advanced && <ReferenceImage ctl={reference} size={(() => { const r = svgRoot()?.getBoundingClientRect(); return r ? { width: r.width, height: r.height } : undefined; })()} />}
             <SelectionOverlay svg={svgRoot()} boxes={boxes} guides={guides} marquee={marqueeBox} hover={shownHover !== undefined && hoverBoxes.length > 0 ? { boxes: hoverBoxes, label: hoverLabel(shownHover) } : undefined} {...(resizable ? { onResizeStart: startResize } : {})} extra={shapeEditor} />
           </div>
         </div>

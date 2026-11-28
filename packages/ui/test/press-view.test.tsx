@@ -31,6 +31,7 @@ const el = (q: string) => page().querySelector(`[data-qid="${q}"]`)!;
 const lastEdit = () => postMock.mock.calls.at(-1)![1];
 
 beforeEach(() => {
+  localStorage.setItem("slayer.press.mode", "advanced"); // these tests use the advanced tools
   postMock.mockReset(); getTextMock.mockReset(); notify.mockReset(); onSaved.mockClear();
   getTextMock.mockResolvedValue({ ok: true, value: SVG });
   postMock.mockResolvedValue({ status: 200, body: { files: [{ file: F, hash: "h1" }], undoId: "u1" } });
@@ -784,5 +785,46 @@ describe("repeat in the press view", () => {
       { op: "remove", path: ["views", 0, "layers", 1] },
       { op: "insert", path: ["views", 0, "layers"], index: 1, value: { qid: "logo_repeat", layer_type: "repeat", count: 2, layers: [{ qid: "logo" }] } },
     ] }] });
+  });
+});
+
+describe("simple and advanced mode", () => {
+  const sproduct: JsonValue = { views: [{ qid: "page", layers: [{ qid: "logo", layer_type: "image", x: 5, y: 5 }, { qid: "box", tag: "rect" }] }],
+    template: { fields: [{ label: "Logo x", qid: "logo", key: "x" }] } };
+  const SSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g data-qid="page"><use data-qid="logo" x="5" y="5"/><rect data-qid="box" width="3" height="3"/></g></svg>`;
+  const showS = async (mode?: string) => {
+    if (mode) localStorage.setItem("slayer.press.mode", mode); else localStorage.removeItem("slayer.press.mode");
+    getTextMock.mockResolvedValue({ ok: true, value: SSVG });
+    render(<PressView file={F} hash="h0" root={sproduct} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+  };
+  it("simple is the default: the basic tools only, and of a layer only its template fields", async () => {
+    await showS();
+    expect((screen.getByLabelText("Advanced") as HTMLInputElement).checked).toBe(false);
+    for (const name of ["Direct", "Group", "Repeat", "Align left", "Bring to front", "Catalogue…", "Add block…"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.getByRole("button", { name: "Select" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Print proof" })).toBeTruthy();
+    fireEvent.pointerDown(el("logo"), { button: 0 }); fireEvent.pointerUp(el("logo"));
+    const props = screen.getByRole("region", { name: "Properties of logo (image)" });
+    expect(props.querySelector("#pf-views-0-layers-0-x")).toBeTruthy();
+    expect(props.querySelector("#pf-views-0-layers-0-y")).toBeNull();
+    expect(screen.queryByLabelText("Name")).toBeNull();
+  });
+  it("a layer without template fields says where its settings are", async () => {
+    await showS();
+    fireEvent.pointerDown(el("box"), { button: 0 }); fireEvent.pointerUp(el("box"));
+    expect(screen.getByText(/No template fields in box/)).toBeTruthy();
+  });
+  it("Advanced shows every tool and setting, and is remembered", async () => {
+    await showS();
+    fireEvent.click(screen.getByLabelText("Advanced"));
+    expect(screen.getByRole("button", { name: "Direct" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Align left" })).toBeTruthy();
+    expect(localStorage.getItem("slayer.press.mode")).toBe("advanced");
+    fireEvent.pointerDown(el("logo"), { button: 0 }); fireEvent.pointerUp(el("logo"));
+    expect(screen.getByRole("region", { name: "Properties of logo (image)" }).querySelector("#pf-views-0-layers-0-y")).toBeTruthy();
+    cleanup();
+    await showS("advanced");
+    expect((screen.getByLabelText("Advanced") as HTMLInputElement).checked).toBe(true);
   });
 });

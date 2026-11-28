@@ -413,3 +413,4 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-browse-panel img { width: 100%; background: #fff; border: 1px solid var(--border, #ccc); }
 .press-variable-use { font-size: 11px; line-height: 1.3; padding: 0 0 6px 12px; }
 .press-size { margin-left: 12px; font-variant-numeric: tabular-nums; }
+.press-mode { margin-left: 10px; white-space: nowrap; }

@@ -20,22 +20,24 @@ export interface PressPropertiesProps {
   /** the settings of a layer type, or of a structure */
   settings: SettingDoc[];
   readOnly?: string;
+  /** only the settings given: no fields for the other keys of the value (the simple mode's template fields) */
+  only?: boolean;
   onEdit: (edits: JsonEdit[], label: string) => void;
 }
 
-export function PressProperties({ title, value, path, settings, readOnly, onEdit }: PressPropertiesProps) {
+export function PressProperties({ title, value, path, settings, readOnly, only, onEdit }: PressPropertiesProps) {
   const obj = isObj(value) ? value : {};
   return (
     <section className="press-props" aria-label={`Properties of ${title}`}>
       <h3>{title}</h3>
       {readOnly && <p className="note">{readOnly}</p>}
-      <Fields obj={obj} exists={isObj(value)} path={path} settings={settings} disabled={!!readOnly} onEdit={onEdit} />
+      <Fields obj={obj} exists={isObj(value)} path={path} settings={settings} disabled={!!readOnly} onEdit={onEdit} only={only === true} />
     </section>
   );
 }
 
-function Fields({ obj, exists, path, settings, disabled, onEdit }: {
-  obj: Obj; exists: boolean; path: JsonPath; settings: SettingDoc[]; disabled: boolean; onEdit: PressPropertiesProps["onEdit"];
+function Fields({ obj, exists, path, settings, disabled, onEdit, only = false }: {
+  obj: Obj; exists: boolean; path: JsonPath; settings: SettingDoc[]; disabled: boolean; onEdit: PressPropertiesProps["onEdit"]; only?: boolean;
 }) {
   // A value set inside an object not yet in the file creates the object.
   const set = (name: string, v: JsonValue | undefined) => {
@@ -45,7 +47,7 @@ function Fields({ obj, exists, path, settings, disabled, onEdit }: {
   return (
     <dl className="press-fields">
       {settings.map((d) => <SettingField key={d.name} doc={d} value={obj[d.name]} path={[...path, d.name]} disabled={disabled} set={(v) => set(d.name, v)} onEdit={onEdit} />)}
-      {Object.keys(obj).filter((k) => !settings.some((d) => d.name === k) && !["layer_type", "qid", "tag", "layers", "attributes"].includes(k)).map((k) => (
+      {!only && Object.keys(obj).filter((k) => !settings.some((d) => d.name === k) && !["layer_type", "qid", "tag", "layers", "attributes"].includes(k)).map((k) => (
         <SettingField key={k} doc={{ name: k, doc: "Not a documented setting here" }} value={obj[k]} path={[...path, k]} disabled={disabled} set={(v) => set(k, v)} onEdit={onEdit} unknown />
       ))}
     </dl>
