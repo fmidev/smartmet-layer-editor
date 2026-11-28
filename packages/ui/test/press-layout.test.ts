@@ -67,6 +67,24 @@ describe("layout analysis", () => {
     ]);
   });
 
+  it("a temperature table: a winter value (a sign and two digits) that would not fit its column", () => {
+    const table = (cw: number): JsonValue => ({ views: [{ layers: [{ qid: "t", layer_type: "table", x: 20, y: 0, times: { days: [0, 1] }, locations: [{ name: "Oulu" }],
+      geometry: { column_width: cw, header_column_width: 30 }, cells: [{ type: "number", parameter: "Temperature" }] }] }] });
+    // today's values fit: "+1" 10 wide, centred in its column
+    const svg = page(`<g data-qid="t"><text id="a" text-anchor="middle">+1</text><text id="b" text-anchor="middle">-2</text></g>`, {},
+      { a: [52, 10, 10, 10], b: [66, 10, 10, 10] });
+    const measure = (_t: SVGTextElement, text: string) => 6 * text.length;
+    const s = analyseLayout({ svg, root: table(14), index: qidIndex(pressTree(table(14))), approximateText: false, measure });
+    expect(s.map((x) => [x.title, x.detail, x.edits])).toEqual([["Winter values would reach outside their columns",
+      "A value like -25 needs about 18 points; the columns are 14: columns of 20 hold it.",
+      [{ op: "set", path: ["views", 0, "layers", 0, "geometry", "column_width"], value: 20 }]]]);
+    // wide columns: no warning; a table of other values: not measured
+    const svg24 = page(`<g data-qid="t"><text id="a" text-anchor="middle">+1</text><text id="b" text-anchor="middle">-2</text></g>`, {},
+      { a: [57, 10, 10, 10], b: [81, 10, 10, 10] });
+    const wide = analyseLayout({ svg: svg24, root: table(24), index: qidIndex(pressTree(table(24))), approximateText: false, measure });
+    expect(wide).toEqual([]);
+  });
+
   it("a text block: lines wider than the box get a smaller font; long words hyphenation", () => {
     const root: JsonValue = { language: "fi", views: [{ layers: [{ qid: "tx", layer_type: "textblock", x: 10, y: 10, width: 100, attributes: { "font-size": "12px" } }] }] };
     const svg = page(`<g data-qid="tx"><text id="l1">Sääennuste</text><text id="l2">lyhyt rivi</text></g>`, {}, { l1: [10, 10, 125, 12], l2: [10, 24, 60, 12] });

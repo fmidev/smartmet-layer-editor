@@ -23,6 +23,17 @@ export interface LayoutInput {
   approximateText: boolean;
   /** the customer's area presets: the grid producer of a weathermap's area */
   areas?: { name: string; gridProducer?: string }[];
+  /** the width of a text drawn as the sample text is (its font), in page units; default: a copy measured on the page */
+  measure?: (sample: SVGTextElement, text: string) => number | undefined;
+}
+
+/** A copy of the sample with the text, measured where the sample is, then removed. */
+function measureOnPage(sample: SVGTextElement, text: string): number | undefined {
+  const copy = sample.cloneNode(false) as SVGTextElement;
+  copy.textContent = text;
+  copy.setAttribute("visibility", "hidden");
+  sample.parentNode?.insertBefore(copy, sample);
+  try { const b = copy.getBBox(); return b.width > 0 ? b.width : undefined; } catch { return undefined; } finally { copy.remove(); }
 }
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -207,6 +218,38 @@ function overflow(inp: LayoutInput, out: EditorSuggestion[]): void {
         title: "Texts reach outside their columns",
         detail: `The widest is about ${Math.ceil(widest)} points${maxDx > 0 ? ` and the cells are placed up to ${maxDx} points into the column` : ""}; the columns are ${cw}: columns of ${v} hold them (or move the cells with dx).`,
         edits: [{ op: "set", path: [...node.path, "geometry", "column_width"], value: v }], editLabel: `${group}: column width ${v}` });
+    }
+    // a temperature table: the values of today may be short ("+1"); a winter value (a sign and two digits) is measured
+    // in the same font at each number's own anchor
+    const numberCells = (Array.isArray(o.cells) ? o.cells : []).filter((c) => isObj(c) && (c.type === undefined || c.type === "number"));
+    if (!over && numberCells.length > 0 && numberCells.every((c) => isObj(c) && parameterClass(c.parameter) === "temperature")) {
+      const numeric = texts.filter((t) => /^[+\-\u2212]?\d{1,2}([.,]\d)?$/.test(t.textContent?.trim() ?? ""));
+      const sample = numeric[0];
+      if (sample) {
+        const minus = numeric.some((t) => (t.textContent ?? "").includes("\u2212")) ? "\u2212" : "-";
+        const plus = numeric.some((t) => (t.textContent ?? "").trim().startsWith("+"));
+        const m = inp.measure ?? measureOnPage;
+        const worst = `${minus}25`;
+        const w = Math.max(m(sample, worst) ?? 0, plus ? m(sample, "+25") ?? 0 : 0);
+        let reach = false;
+        if (w > 0) for (const t of numeric) {
+          const b = bbox(t);
+          if (!b) continue;
+          const anchor = t.getAttribute("text-anchor") ?? getComputedStyle(t).textAnchor;
+          const left = anchor === "middle" ? b.x + b.width / 2 - w / 2 : anchor === "end" ? b.x + b.width - w : b.x;
+          const cx = b.x + b.width / 2;
+          const col = Math.floor((cx - start) / cw);
+          const lo = start + col * cw, hi = lo + cw;
+          if (left < lo - 0.5 || left + w > hi + 0.5) reach = true;
+        }
+        if (reach) {
+          const v = Math.ceil(w + 2);
+          out.push({ id: `overflow:${group}:winter`, kind: "overflow", group, qid: group, path: node.path, basis: "computed", ...approx,
+            title: "Winter values would reach outside their columns",
+            detail: `A value like ${worst} needs about ${Math.ceil(w)} points; the columns are ${cw}: columns of ${v} hold it.`,
+            edits: [{ op: "set", path: [...node.path, "geometry", "column_width"], value: v }], editLabel: `${group}: column width ${v}` });
+        }
+      }
     }
     if (needName > 0) {
       const v = Math.ceil(needName + 2);
