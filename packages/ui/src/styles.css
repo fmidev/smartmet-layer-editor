@@ -76,6 +76,12 @@ body { background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-s
 .problems th button { font: inherit; font-weight: 600; background: none; border: 0; cursor: pointer; padding: 0; }
 .cm-hl-line { background: color-mix(in srgb, var(--warn) 25%, transparent); }
 /* tree items, search hits and outline rows are links: look like rows */
+/* links and link-like buttons: the accent colour, no browser blue or visited purple; underlined on hover */
+a, a:visited { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button.link { background: none; border: none; padding: 0; margin: 0; font: inherit; color: var(--accent); cursor: pointer; }
+button.link:hover:not(:disabled) { text-decoration: underline; }
+button.link:disabled { color: var(--muted); cursor: default; }
 a.row, a.hit, a.outline-row { color: inherit; text-decoration: none; }
 a.hit { display: block; }
 
@@ -423,9 +429,9 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-region-areas fieldset label { display: inline-block; min-width: 9em; }
 .press-data table { border-collapse: collapse; margin: 4px 0; font-size: 12px; }
 .press-data th, .press-data td { text-align: left; padding: 1px 6px 1px 0; vertical-align: top; }
-.press-data tr.missing th, .press-data tr.missing td:nth-child(2) { color: var(--error, #c0392b); font-weight: 600; }
+.press-data tr.missing th, .press-data tr.missing td:nth-child(2) { color: var(--err); font-weight: 600; }
 /* collapsible sections of the side panel (Fold) */
 details.fold { margin: 6px 0; }
 details.fold > summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 2px 0; }
 details.fold > summary .note { font-weight: normal; }
-.press-data-missing { color: var(--error, #c0392b); }
+.press-data-missing { color: var(--err); }

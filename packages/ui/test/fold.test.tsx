@@ -17,4 +17,14 @@ describe("a collapsible section", () => {
     expect(screen.getByText("Press settings").closest("details")!.open).toBe(true);
     expect(screen.getByText("Template").closest("details")!.open).toBe(true);
   });
+
+  it("folding a section inside another changes only the inner one", () => {
+    render(<Fold id="outer" title="Customer settings" defaultOpen><Fold id="inner" title="Variables" defaultOpen={false}><p>v</p></Fold></Fold>);
+    const inner = screen.getByText("Variables").closest("details")!;
+    inner.open = true;
+    fireEvent(inner, new Event("toggle", { bubbles: true }));
+    expect(localStorage.getItem("slayer.fold.inner")).toBe("1");
+    expect(localStorage.getItem("slayer.fold.outer")).toBeNull();
+    expect(screen.getByText("Customer settings").closest("details")!.open).toBe(true);
+  });
 });
