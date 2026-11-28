@@ -189,73 +189,75 @@ function overflow(inp: LayoutInput, out: EditorSuggestion[]): void {
       }
       continue;
     }
-    // a table: the column of each text by its anchor, the name column left of the columns
+    // a table: what goes wrong in print is texts that collide. Texts of one row (overlapping vertically) that overlap
+    // each other: the columns are too narrow, or a name runs into the first column. The layout itself is not assumed:
+    // converted tables place their cells with dx past the names, or centre numbers on the column lines.
     const geo = isObj(o.geometry) ? o.geometry : {};
     const cw = num(geo.column_width), hcw = num(geo.header_column_width) ?? 0, x0 = num(o.x) ?? 0;
     if (cw === undefined || !(cw > 0)) continue;
-    const start = x0 + hcw;
-    const times = isObj(o.times) && Array.isArray(o.times.days) ? o.times.days.length : 0;
-    const towns = Array.isArray(o.locations) ? o.locations.length : 0;
-    const columns = geo.transpose === true ? towns : times;
-    let over = false, widest = 0, needName = 0, anchoredStart = false;
-    for (const t of texts) {
-      const b = bbox(t);
-      if (!b) continue;
-      const cx = b.x + b.width / 2;
-      if (cx < start) { if (hcw > 0 && b.x + b.width > start + 0.5) needName = Math.max(needName, b.x + b.width - x0); continue; }
-      widest = Math.max(widest, b.width);
-      const anchor = t.getAttribute("text-anchor") ?? getComputedStyle(t).textAnchor;
-      if (!anchor || anchor === "start") anchoredStart = true;
-      const col = Math.floor((cx - start) / cw);
-      const lo = start + col * cw, hi = lo + cw;
-      if (b.x < lo - 0.5 || b.x + b.width > hi + 0.5 || col >= columns && columns > 0) over = true;
+    const cells = Array.isArray(o.cells) ? o.cells : [];
+    // the cells' smallest dx: a converted table places its cells past the names that way (no name column)
+    const dxs = cells.map((c) => (isObj(c) ? num(c.dx) ?? 0 : 0));
+    const minDx = dxs.length > 0 && Math.min(...dxs) > 0 ? Math.min(...dxs) : 0;
+    const start = x0 + hcw + minDx; // where the cells begin: the names are before it
+    type T = { t: SVGTextElement; b: { x: number; y: number; width: number; height: number }; name: boolean };
+    const items: T[] = [];
+    for (const t of texts) { const b = bbox(t); if (b) items.push({ t, b, name: b.x + b.width / 2 < start }); }
+    const sameRow = (p: T, q: T) => Math.min(p.b.y + p.b.height, q.b.y + q.b.height) - Math.max(p.b.y, q.b.y) > Math.min(p.b.height, q.b.height) / 2;
+    /** how far p's right edge runs into q (q to the right of p), 0 when it does not */
+    const into = (pl: number, pw: number, ql: number) => Math.max(0, pl + pw - ql);
+    let colOver = 0, nameOver = 0;
+    for (const p of items) for (const q of items) {
+      if (p === q || !sameRow(p, q) || q.b.x + q.b.width / 2 <= p.b.x + p.b.width / 2) continue;
+      const over = into(p.b.x, p.b.width, q.b.x);
+      if (over <= 0.5) continue;
+      if (p.name && !q.name) nameOver = Math.max(nameOver, over); else if (!p.name && !q.name) colOver = Math.max(colOver, over);
     }
-    if (over) {
-      // wide enough for the widest text, and for the texts to stay within the table's columns where the cells put them
-      const maxDx = Math.max(0, ...(Array.isArray(o.cells) ? o.cells : []).map((c) => (isObj(c) ? num(c.dx) ?? 0 : 0)));
-      const v = Math.ceil(Math.max(widest + 2, maxDx + (anchoredStart ? widest : widest / 2) + 1, cw + 1));
+    if (colOver > 0) {
+      const v = Math.ceil(cw + colOver + 1);
       out.push({ id: `overflow:${group}:column`, kind: "overflow", group, qid: group, path: node.path, basis: "computed", ...approx,
-        title: "Texts reach outside their columns",
-        detail: `The widest is about ${Math.ceil(widest)} points${maxDx > 0 ? ` and the cells are placed up to ${maxDx} points into the column` : ""}; the columns are ${cw}: columns of ${v} hold them (or move the cells with dx).`,
+        title: "Texts of neighbouring columns overlap",
+        detail: `Texts run up to ${Math.ceil(colOver)} points into the next column; the columns are ${cw}: columns of ${v} keep them apart (or move the cells with dx).`,
         edits: [{ op: "set", path: [...node.path, "geometry", "column_width"], value: v }], editLabel: `${group}: column width ${v}` });
     }
-    // a temperature table: the values of today may be short ("+1"); a winter value (a sign and two digits) is measured
-    // in the same font at each number's own anchor
-    const numberCells = (Array.isArray(o.cells) ? o.cells : []).filter((c) => isObj(c) && (c.type === undefined || c.type === "number"));
-    if (!over && numberCells.length > 0 && numberCells.every((c) => isObj(c) && parameterClass(c.parameter) === "temperature")) {
-      const numeric = texts.filter((t) => /^[+\-\u2212]?\d{1,2}([.,]\d)?$/.test(t.textContent?.trim() ?? ""));
+    if (nameOver > 0) {
+      const v = Math.ceil(hcw + nameOver + 1);
+      out.push({ id: `overflow:${group}:names`, kind: "overflow", group, qid: group, path: node.path, basis: "computed", ...approx,
+        title: "Names are wider than the name column", detail: `The longest runs about ${Math.ceil(nameOver)} points into the first column${hcw > 0 ? `; the name column is ${hcw}` : ""}.`,
+        edits: hcw > 0 || minDx === 0
+          ? [{ op: "set", path: [...node.path, "geometry", "header_column_width"], value: v }]
+          : cells.map((c, k) => ({ op: "set", path: [...node.path, "cells", k, "dx"], value: Math.ceil(((isObj(c) ? num(c.dx) : 0) ?? 0) + nameOver + 1) })),
+        editLabel: hcw > 0 || minDx === 0 ? `${group}: name column ${v}` : `${group}: cells ${Math.ceil(nameOver + 1)} points right` });
+    }
+    // a temperature table whose numbers fit today: a winter value (a sign and two digits), in the same font at each
+    // number's own anchor, that would run into its neighbour
+    const numberCells = cells.filter((c) => isObj(c) && (c.type === undefined || c.type === "number"));
+    if (colOver === 0 && numberCells.length > 0 && numberCells.every((c) => isObj(c) && parameterClass(c.parameter) === "temperature")) {
+      const numeric = items.filter((x) => !x.name && NUMBER.test(x.t.textContent?.trim() ?? ""));
       const sample = numeric[0];
       if (sample) {
-        const minus = numeric.some((t) => (t.textContent ?? "").includes("\u2212")) ? "\u2212" : "-";
-        const plus = numeric.some((t) => (t.textContent ?? "").trim().startsWith("+"));
+        const minus = numeric.some((x) => (x.t.textContent ?? "").includes("\u2212")) ? "\u2212" : "-";
+        const plus = numeric.some((x) => (x.t.textContent ?? "").trim().startsWith("+"));
         const m = inp.measure ?? measureOnPage;
         const worst = `${minus}25`;
-        const w = Math.max(m(sample, worst) ?? 0, plus ? m(sample, "+25") ?? 0 : 0);
-        let reach = false;
-        if (w > 0) for (const t of numeric) {
-          const b = bbox(t);
-          if (!b) continue;
-          const anchor = t.getAttribute("text-anchor") ?? getComputedStyle(t).textAnchor;
-          const left = anchor === "middle" ? b.x + b.width / 2 - w / 2 : anchor === "end" ? b.x + b.width - w : b.x;
-          const cx = b.x + b.width / 2;
-          const col = Math.floor((cx - start) / cw);
-          const lo = start + col * cw, hi = lo + cw;
-          if (left < lo - 0.5 || left + w > hi + 0.5) reach = true;
+        const w = Math.max(m(sample.t, worst) ?? 0, plus ? m(sample.t, "+25") ?? 0 : 0);
+        let extra = 0;
+        if (w > 0) {
+          const wide = numeric.map((x) => ({ ...x, l: leftOf(x.t, { x: x.b.x, y: x.b.y, w: x.b.width, h: x.b.height }, w) }));
+          for (const p of wide) for (const q of wide) {
+            if (p === q || !sameRow(p, q) || q.b.x <= p.b.x) continue;
+            const over = into(p.l, w, q.l);
+            if (over > 0.5) extra = Math.max(extra, over);
+          }
         }
-        if (reach) {
-          const v = Math.ceil(w + 2);
+        if (extra > 0) {
+          const v = Math.ceil(cw + extra + 1);
           out.push({ id: `overflow:${group}:winter`, kind: "overflow", group, qid: group, path: node.path, basis: "computed", ...approx,
-            title: "Winter values would reach outside their columns",
-            detail: `A value like ${worst} needs about ${Math.ceil(w)} points; the columns are ${cw}: columns of ${v} hold it.`,
+            title: "Winter values would overlap their neighbours",
+            detail: `A value like ${worst} needs about ${Math.ceil(w)} points and would run ${Math.ceil(extra)} points into the next column; the columns are ${cw}: columns of ${v} hold it.`,
             edits: [{ op: "set", path: [...node.path, "geometry", "column_width"], value: v }], editLabel: `${group}: column width ${v}` });
         }
       }
-    }
-    if (needName > 0) {
-      const v = Math.ceil(needName + 2);
-      out.push({ id: `overflow:${group}:names`, kind: "overflow", group, qid: group, path: node.path, basis: "computed", ...approx,
-        title: "Names are wider than the name column", detail: `The longest needs about ${Math.ceil(needName)} points; the name column is ${hcw}.`,
-        edits: [{ op: "set", path: [...node.path, "geometry", "header_column_width"], value: v }], editLabel: `${group}: name column ${v}` });
     }
   }
 }

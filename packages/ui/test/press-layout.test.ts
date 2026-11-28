@@ -55,16 +55,34 @@ describe("layout analysis", () => {
     expect(s[0]!.detail).toMatch(/Helsinki and Espoo.*more important towns first/);
   });
 
-  it("a table: texts outside their columns and names wider than the name column", () => {
-    const root: JsonValue = { views: [{ layers: [{ qid: "t", layer_type: "table", x: 20, y: 0, times: { days: [0, 1] }, locations: [{ name: "Helsinki" }],
-      geometry: { column_width: 14, header_column_width: 30 }, cells: [{ type: "number", dx: 18 }] }] }] };
-    const svg = page(`<g data-qid="t"><text id="n">Helsinki</text><text id="a">-1</text><text id="b">-2</text></g>`, {},
-      { n: [20, 10, 44, 10], a: [68, 10, 12, 10], b: [82, 10, 12, 10] });
-    const s = run(svg, root);
-    expect(s.map((x) => [x.title, x.edits])).toEqual([
-      ["Texts reach outside their columns", [{ op: "set", path: ["views", 0, "layers", 0, "geometry", "column_width"], value: 31 }]],
-      ["Names are wider than the name column", [{ op: "set", path: ["views", 0, "layers", 0, "geometry", "header_column_width"], value: 46 }]],
-    ]);
+  it("a table: texts of neighbouring columns that collide, and names that run into the first column", () => {
+    const table = (cells: JsonValue): JsonValue => ({ views: [{ layers: [{ qid: "t", layer_type: "table", x: 20, y: 0, times: { days: [0, 1] }, locations: [{ name: "Helsinki" }],
+      geometry: { column_width: 14, header_column_width: 30 }, cells }] }] });
+    // "-12" of the first column runs 4 points into "-2" of the second
+    const cols = page(`<g data-qid="t"><text id="n">Oulu</text><text id="a">-12</text><text id="b">-2</text></g>`, {},
+      { n: [20, 10, 20, 10], a: [50, 10, 18, 10], b: [64, 10, 12, 10] });
+    expect(run(cols, table([{ type: "number" }])).map((x) => [x.title, x.edits])).toEqual([
+      ["Texts of neighbouring columns overlap", [{ op: "set", path: ["views", 0, "layers", 0, "geometry", "column_width"], value: 19 }]]]);
+    // a long name runs 4 points into the first cell
+    const names = page(`<g data-qid="t"><text id="n">Helsinki-Vantaa</text><text id="a">-1</text><text id="b">-2</text></g>`, {},
+      { n: [20, 10, 36, 10], a: [52, 10, 10, 10], b: [66, 10, 10, 10] });
+    expect(run(names, table([{ type: "number" }])).map((x) => [x.title, x.edits])).toEqual([
+      ["Names are wider than the name column", [{ op: "set", path: ["views", 0, "layers", 0, "geometry", "header_column_width"], value: 35 }]]]);
+  });
+
+  it("converted layouts are not flagged: cells placed with dx past the names, numbers centred on the column lines", () => {
+    // no name column: the cells are 57.5 and 74 points into each 32-point step, the names before them
+    const dx: JsonValue = { views: [{ layers: [{ qid: "t", layer_type: "table", x: 0, y: 0, times: { days: [1, 2] }, locations: [{ name: "Kiuruvesi" }],
+      geometry: { column_width: 32 }, cells: [{ type: "symbol", dx: 57.5 }, { type: "number", parameter: "Temperature", dx: 74 }] }] }] };
+    const p1 = page(`<g data-qid="t"><text id="n">Kiuruvesi</text><text id="a">-2</text><text id="b">-4</text></g>`, {},
+      { n: [0, 10, 45, 10], a: [70, 10, 10, 10], b: [102, 10, 10, 10] });
+    expect(run(p1, dx)).toEqual([]);
+    // the numbers centred on the column lines: 0, 113, 226
+    const lines: JsonValue = { views: [{ layers: [{ qid: "w", layer_type: "table", x: 0, y: 0, times: { days: [1, 1, 2] }, locations: [{ name: "x" }],
+      geometry: { column_width: 113 }, cells: [{ type: "number", parameter: "WindSpeedMS" }] }] }] };
+    const p2 = page(`<g data-qid="w"><text id="a">5</text><text id="b">7</text><text id="c">6</text></g>`, {},
+      { a: [-2.5, 10, 5, 10], b: [110.5, 10, 5, 10], c: [223.5, 10, 5, 10] });
+    expect(run(p2, lines)).toEqual([]);
   });
 
   it("a temperature table: a winter value (a sign and two digits) that would not fit its column", () => {
@@ -75,9 +93,9 @@ describe("layout analysis", () => {
       { a: [52, 10, 10, 10], b: [66, 10, 10, 10] });
     const measure = (_t: SVGTextElement, text: string) => 6 * text.length;
     const s = analyseLayout({ svg, root: table(14), index: qidIndex(pressTree(table(14))), approximateText: false, measure });
-    expect(s.map((x) => [x.title, x.detail, x.edits])).toEqual([["Winter values would reach outside their columns",
-      "A value like -25 needs about 18 points; the columns are 14: columns of 20 hold it.",
-      [{ op: "set", path: ["views", 0, "layers", 0, "geometry", "column_width"], value: 20 }]]]);
+    expect(s.map((x) => [x.title, x.detail, x.edits])).toEqual([["Winter values would overlap their neighbours",
+      "A value like -25 needs about 18 points and would run 4 points into the next column; the columns are 14: columns of 19 hold it.",
+      [{ op: "set", path: ["views", 0, "layers", 0, "geometry", "column_width"], value: 19 }]]]);
     // wide columns: no warning; a table of other values: not measured
     const svg24 = page(`<g data-qid="t"><text id="a" text-anchor="middle">+1</text><text id="b" text-anchor="middle">-2</text></g>`, {},
       { a: [57, 10, 10, 10], b: [81, 10, 10, 10] });
