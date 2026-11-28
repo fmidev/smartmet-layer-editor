@@ -432,6 +432,40 @@ describe("align and distribute", () => {
     ] }] });
   });
 
+  it("a drag snaps to the edges of the other items and of the page, with a guide; Alt drags freely", async () => {
+    await showA();
+    // a (10..30) dragged right by 38: its left edge 48 is 2 from b's left edge 50
+    fireEvent.pointerDown(el("a"), { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(el("a"), { clientX: 38, clientY: 0 });
+    expect(document.querySelectorAll(".press-overlay line.press-guide")).toHaveLength(1);
+    fireEvent.pointerUp(el("a"));
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Move a", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 0, "x"], value: 50 }] }] });
+    expect(document.querySelectorAll(".press-overlay line.press-guide")).toHaveLength(0);
+    fireEvent.pointerDown(el("a"), { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(el("a"), { clientX: 38, clientY: 0, altKey: true });
+    fireEvent.pointerUp(el("a"));
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 0, "x"], value: 48 }] }] });
+  });
+
+  it("a layer inside a group snaps to the items around its group too", async () => {
+    const gproduct: JsonValue = { views: [{ qid: "page", layers: [
+      { qid: "g", layer_type: "group", layers: [{ qid: "a", layer_type: "image", x: 10, y: 10 }] },
+      { qid: "b", layer_type: "image", x: 50, y: 30 },
+    ] }] };
+    getTextMock.mockResolvedValue({ ok: true, value: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><g data-qid="page">
+      <g data-qid="g"><rect data-qid="a" x="10" y="10" width="20" height="10"/></g><rect data-qid="b" x="50" y="30" width="40" height="20"/></g></svg>` });
+    render(<PressView file={F} hash="h0" root={gproduct} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Direct" }));
+    fireEvent.pointerDown(el("a"), { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(el("a"), { clientX: 38, clientY: 0 });
+    fireEvent.pointerUp(el("a"));
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Move a", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 0, "layers", 0, "x"], value: 50 }] }] });
+  });
+
   it("one item aligns to the page; distributing evens the gaps", async () => {
     await showA();
     pick("b");

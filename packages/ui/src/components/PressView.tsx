@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { alignDeltas, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { alignDeltas, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
@@ -51,7 +51,13 @@ export interface PressViewProps {
   notify: (n: { kind: "error" | "note"; text: string }) => void;
 }
 
-interface Drag { x: number; y: number; dx: number; dy: number; moved: boolean; els: { el: Element; base: string | null }[] }
+interface Drag {
+  x: number; y: number; dx: number; dy: number; moved: boolean; els: { el: Element; base: string | null }[];
+  /** what the drag snaps to, measured when it starts: the selection's box and the lines, in page units */
+  snap?: { box: { qid: string; x: number; y: number; w: number; h: number }; xs: number[]; ys: number[]; tol: number; m: DOMMatrix };
+}
+/** How near, in screen pixels, an edge or centre comes before it snaps. */
+const SNAP_PX = 4;
 
 const MARK = "[data-qid]";
 type Box = { qid: string; x: number; y: number; w: number; h: number; here?: boolean };
@@ -309,6 +315,38 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     return hitOfMarks(index, marks);
   };
 
+  /**
+   * What a drag of the selection snaps to: the edges and centres of the items beside the first selected one and
+   * beside each group it is in, and of the page, with the selection's box; all in page units.
+   */
+  const snapTargets = (sel: string[]): Drag["snap"] | undefined => {
+    const svg = svgRoot();
+    const m = svg && typeof svg.getScreenCTM === "function" ? svg.getScreenCTM() : null;
+    const first = sel.length > 0 ? index.get(sel[0]!.replace(/\/\d+$/, "")) : undefined;
+    if (!svg || !m || !first) return undefined;
+    const inv = m.inverse();
+    const union = (bs: Box[]) => {
+      if (bs.length === 0) return undefined;
+      const x = Math.min(...bs.map((b) => b.x)), y = Math.min(...bs.map((b) => b.y));
+      return { qid: "", x, y, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y };
+    };
+    const box = union(sel.flatMap((q) => outlines(q, inv)));
+    if (!box) return undefined;
+    const xs: number[] = [], ys: number[] = [];
+    const vb = svg.viewBox?.baseVal;
+    if (vb && vb.width > 0) { xs.push(vb.x, vb.x + vb.width / 2, vb.x + vb.width); ys.push(vb.y, vb.y + vb.height / 2, vb.y + vb.height); }
+    // the items beside it, and beside each group it is in (not those groups themselves: they hold it)
+    const around: PressNode[] = [];
+    for (let c: PressNode = first, p = first.parent; p; c = p, p = p.parent) around.push(...p.children.filter((n) => n !== c));
+    for (const n of around) {
+      if (n.qid === undefined || n.kind === "view" || sel.includes(n.qid)) continue;
+      const b = union(outlines(n.qid, inv));
+      if (b) { xs.push(b.x, b.x + b.w / 2, b.x + b.w); ys.push(b.y, b.y + b.h / 2, b.y + b.h); }
+    }
+    return { box, xs, ys, tol: SNAP_PX * Math.abs(inv.a || 1), m };
+  };
+  const [guides, setGuides] = useState<{ x?: number; y?: number }>({});
+
   /** What a click on the element selects: a qid, or with Direct a pointgrid station's own mark (<qid>/<i>). */
   const pickAt = (target: EventTarget | null): string | undefined => {
     const hit = hitNode(target);
@@ -330,7 +368,8 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     setSelected(next);
     if (!next.includes(q)) return;
     const els = next.flatMap((s) => elementsOf(s)).map((el) => ({ el, base: el.getAttribute("transform") }));
-    drag.current = { x: e.clientX, y: e.clientY, dx: 0, dy: 0, moved: false, els };
+    const snap = snapTargets(next);
+    drag.current = { x: e.clientX, y: e.clientY, dx: 0, dy: 0, moved: false, els, ...(snap ? { snap } : {}) };
     setHover(undefined);
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
@@ -344,9 +383,17 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       if (q !== hover) setHover(q);
       return;
     }
-    const sx = e.clientX - d.x, sy = e.clientY - d.y;
+    let sx = e.clientX - d.x, sy = e.clientY - d.y;
     if (!d.moved && Math.hypot(sx, sy) < 3) return;
     d.moved = true;
+    // snapped in page units (Alt: freely), then back to screen pixels
+    const sn = d.snap;
+    if (sn && !e.altKey) {
+      const inv = sn.m.inverse();
+      const r = snapDelta(sn.box, inv.a * sx + inv.c * sy, inv.b * sx + inv.d * sy, sn.xs, sn.ys, sn.tol);
+      sx = sn.m.a * r.dx + sn.m.c * r.dy; sy = sn.m.b * r.dx + sn.m.d * r.dy;
+      setGuides({ ...(r.gx !== undefined ? { x: r.gx } : {}), ...(r.gy !== undefined ? { y: r.gy } : {}) });
+    } else setGuides({});
     const first = d.els[0]?.el.parentElement as unknown as SVGGraphicsElement | undefined;
     [d.dx, d.dy] = first ? toUserVector(first, sx, sy) : [sx, sy];
     for (const { el, base } of d.els) {
@@ -360,6 +407,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   const onPointerUp = () => {
     const d = drag.current;
     drag.current = undefined;
+    setGuides({});
     if (!d?.moved) return;
     const dx = Math.round(d.dx * 10) / 10, dy = Math.round(d.dy * 10) / 10;
     void save(moveEdits(root ?? null, selected, dx, dy), selected.length === 1 ? `Move ${selected[0]}` : `Move ${selected.length} items`).then((ok) => {
@@ -803,7 +851,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
               onPointerCancel={onPointerUp} onPointerLeave={() => setHover(undefined)} onDoubleClick={onDoubleClick} tabIndex={-1}
               data-hover={shownHover} />
             <ReferenceImage ctl={reference} size={(() => { const r = svgRoot()?.getBoundingClientRect(); return r ? { width: r.width, height: r.height } : undefined; })()} />
-            <SelectionOverlay svg={svgRoot()} boxes={boxes} hover={shownHover !== undefined && hoverBoxes.length > 0 ? { boxes: hoverBoxes, label: hoverLabel(shownHover) } : undefined} {...(resizable ? { onResizeStart: startResize } : {})} extra={shapeEditor} />
+            <SelectionOverlay svg={svgRoot()} boxes={boxes} guides={guides} hover={shownHover !== undefined && hoverBoxes.length > 0 ? { boxes: hoverBoxes, label: hoverLabel(shownHover) } : undefined} {...(resizable ? { onResizeStart: startResize } : {})} extra={shapeEditor} />
           </div>
         </div>
         <aside className="press-side">
@@ -859,8 +907,10 @@ function useStoredField(key: string, invalid: (t: string) => string | undefined,
 }
 
 /** Rectangles over the page for the selected items, drawn in the page's coordinates. */
-function SelectionOverlay({ svg, boxes, hover, onResizeStart, extra }: {
+function SelectionOverlay({ svg, boxes, guides, hover, onResizeStart, extra }: {
   svg: SVGSVGElement | null; boxes: Box[];
+  /** the lines a drag snapped to, in page units */
+  guides?: { x?: number; y?: number };
   /** what a click at the pointer would select: its outlines and its name */
   hover?: { boxes: Box[]; label: string } | undefined;
   /** more handles, given the size of a 10 px handle in page units */
@@ -868,7 +918,8 @@ function SelectionOverlay({ svg, boxes, hover, onResizeStart, extra }: {
   /** given for one resizable selected layer: its corner handle starts a resize */
   onResizeStart?: (e: PointerEvent<SVGRectElement>, box: { x: number; y: number; w: number; h: number }) => void;
 }) {
-  if (!svg || (boxes.length === 0 && !extra && !hover)) return null;
+  const guided = guides !== undefined && (guides.x !== undefined || guides.y !== undefined);
+  if (!svg || (boxes.length === 0 && !extra && !hover && !guided)) return null;
   const vb = svg.viewBox?.baseVal;
   const r = svg.getBoundingClientRect();
   const w = vb && vb.width > 0 ? vb.width : r.width, h = vb && vb.height > 0 ? vb.height : r.height;
@@ -885,6 +936,8 @@ function SelectionOverlay({ svg, boxes, hover, onResizeStart, extra }: {
         return <text className="press-hover-label" x={Math.max(x0, b.x)} y={y} fontSize={11 * px} strokeWidth={3 * px}>{hover.label}</text>;
       })()}
       {boxes.map((b, i) => <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} vectorEffect="non-scaling-stroke" />)}
+      {guides?.x !== undefined && <line className="press-guide" x1={guides.x} x2={guides.x} y1={y0} y2={y0 + h} vectorEffect="non-scaling-stroke" />}
+      {guides?.y !== undefined && <line className="press-guide" y1={guides.y} y2={guides.y} x1={x0} x2={x0 + w} vectorEffect="non-scaling-stroke" />}
       {extra?.((w / Math.max(1, r.width)) * 10)}
       {onResizeStart && boxes.length === 1 && (() => {
         const b = boxes[0]!, k = (w / Math.max(1, r.width)) * 10; // a 10 px square at any zoom

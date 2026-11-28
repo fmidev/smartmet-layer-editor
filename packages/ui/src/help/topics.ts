@@ -79,7 +79,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Reference", "Lays the page the newspaper printed over the rendered one (when Slayer was started with --references <dir>): pick the date, set the opacity; Difference (at full strength) turns what matches black so only the differences stand out. Remembered per product in this browser"],
       ["Double-click a group", "Enters the group: clicks select its layers"],
       ["Esc", "Leaves the group; outside one, clears the selection"],
-      ["Drag", "Moves the selection"],
+      ["Drag", "Moves the selection. Its edges and centre snap to those of the other items beside it (and beside the groups it is in) and of the page, shown by a pink guide line; hold Alt to drag freely"],
       ["← → ↑ ↓", "Moves the selection by 1; with Shift by 10"],
       ["Ctrl-G, Shift-Ctrl-G", "Groups the selection; ungroups the selected group"],
       ["⇤ ⇹ ⇥ ⤒ ⇳ ⤓", "Align the selected items' left edges, centres, right edges, tops, middles or bottoms: several to their outer box, one to the page. One edit, undone at once"],

@@ -150,7 +150,7 @@ export { allowedValues, checkLayerSettings, checkProductSettings, commonSettings
 export { findNode, pressTree, walk as walkPress, type PressNode } from "./press/model.js";
 export { BLOCK_LAYERS, groupEdits, repeatEdits, makeShapeEdits, moveEdits, moveKind, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, ungroupEdits, XY_LAYERS, type PressEditResult } from "./press/edits.js";
 export { convertEntry, countFromTimesEdits, entryForm, firstInnerTime, formatRepeatTime, MAX_REPEAT_COPIES, repeatCopies, repeatCount, repeatProblems, repeatQidClashes, repeatSetPaths, repeatSetStart, repeatSetValue, repeatTimeKeys, repeatTimes, repeatZone, timesFromCountEdits, zoneEdits, type RepeatCopy, type RepeatEntryForm, type RepeatTime } from "./press/repeat.js";
-export { alignDeltas, type AlignBox, type AlignHow } from "./press/align.js";
+export { alignDeltas, snapDelta, type AlignBox, type AlignHow } from "./press/align.js";
 export { formatTransform, isPureTranslate, parseTranslate, withTranslate } from "./press/transform.js";
 export { enumValues, fieldKind, panelSettings, structSettings, type FieldKind } from "./press/fields.js";
 export { docAt, exposeEdits, isExposed, linkedEdits, templateFields, templateInfo, type TemplateField } from "./press/template.js";

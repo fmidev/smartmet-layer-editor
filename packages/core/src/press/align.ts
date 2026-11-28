@@ -43,3 +43,21 @@ export function alignDeltas(boxes: AlignBox[], how: AlignHow, page: { x: number;
   }
   return out;
 }
+
+/**
+ * A drag (dx, dy) of the moving box snapped: per axis, the edge or centre of the box nearest to one of the lines
+ * (xs vertical, ys horizontal) within tol moves onto it; gx, gy name the line snapped to (for a guide).
+ */
+export function snapDelta(box: AlignBox, dx: number, dy: number, xs: number[], ys: number[], tol: number): { dx: number; dy: number; gx?: number; gy?: number } {
+  const axis = (start: number, size: number, d: number, lines: number[]): { d: number; g?: number } => {
+    let best: { diff: number; g: number } | undefined;
+    for (const p of [start + d, start + size / 2 + d, start + size + d])
+      for (const g of lines) {
+        const diff = g - p;
+        if (Math.abs(diff) <= tol && (!best || Math.abs(diff) < Math.abs(best.diff))) best = { diff, g };
+      }
+    return best ? { d: d + best.diff, g: best.g } : { d };
+  };
+  const x = axis(box.x, box.w, dx, xs), y = axis(box.y, box.h, dy, ys);
+  return { dx: x.d, dy: y.d, ...(x.g !== undefined ? { gx: x.g } : {}), ...(y.g !== undefined ? { gy: y.g } : {}) };
+}

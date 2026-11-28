@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignDeltas, type AlignBox } from "../src/index.js";
+import { alignDeltas, snapDelta, type AlignBox } from "../src/index.js";
 
 const a: AlignBox = { qid: "a", x: 10, y: 10, w: 20, h: 10 };
 const b: AlignBox = { qid: "b", x: 50, y: 30, w: 40, h: 20 };
@@ -31,5 +31,20 @@ describe("align and distribute", () => {
   it("rounds to a tenth", () => {
     const d: AlignBox = { qid: "d", x: 0.333, y: 0, w: 1, h: 1 };
     expect(alignDeltas([d], "hcenter", { x: 0, y: 0, w: 10, h: 10 })).toEqual({ d: [4.2, 0] });
+  });
+});
+
+describe("snapping a drag", () => {
+  const moving: AlignBox = { qid: "m", x: 10, y: 10, w: 20, h: 10 };
+  it("the nearest of the moving box's edges and centre to a line within the tolerance snaps, per axis", () => {
+    // left edge 10 + 38 = 48 is 2 from the line 50: snaps by +2; vertically nothing within 3
+    expect(snapDelta(moving, 38, 7, [50, 120], [40], 3)).toEqual({ dx: 40, dy: 7, gx: 50 });
+    // the right edge (30 + 17 = 47) is 1 from 48, the centre (20 + 17 = 37) 3 from 40: the right edge wins
+    expect(snapDelta(moving, 17, 0, [48, 40], [], 3)).toEqual({ dx: 18, dy: 0, gx: 48 });
+    // vertically: the bottom 20 + 9 = 29 is 1 from 30
+    expect(snapDelta(moving, 0, 9, [], [30], 3)).toEqual({ dx: 0, dy: 10, gy: 30 });
+  });
+  it("nothing within the tolerance: the drag as it is", () => {
+    expect(snapDelta(moving, 5, 5, [100], [100], 3)).toEqual({ dx: 5, dy: 5 });
   });
 });

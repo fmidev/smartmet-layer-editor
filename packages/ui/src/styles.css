@@ -265,6 +265,7 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-reference { position: absolute; pointer-events: none; }
 .press-align { display: inline-flex; gap: 1px; margin: 0 4px; }
 .press-host { user-select: none; -webkit-user-select: none; }
+.press-overlay line.press-guide { stroke: #e0249a; stroke-width: 1; }
 .press-align button { min-width: 22px; padding: 0 3px; }
 .press-reference-ctl { display: inline-flex; gap: 4px; align-items: center; margin-left: 8px; }
 .press-reference-ctl input[type=range] { width: 70px; }
