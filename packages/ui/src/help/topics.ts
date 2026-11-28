@@ -78,6 +78,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["▾ ▸ in the layer list", "Folds a group's rows away, or shows them again; selecting a layer inside opens its group"],
       ["Pointing at a row of the layer list", "Tints that item on the page (every copy of a repeat's layer); pointing at the page tints the row of what a click would select"],
       ["Shift-click", "Adds to or removes from the selection"],
+      ["Customer settings: variables", "Limits the customer's symbol mappings use (\"$name\" in a rule): \"Used for\" names the parameter each one bounds and the symbols just below and from it, e.g. k between light and moderate rain"],
       ["Reference", "Lays the page the newspaper printed over the rendered one (when Slayer was started with --references <dir>): pick the date, set the opacity; Difference (at full strength) turns what matches black so only the differences stand out. Remembered per product in this browser"],
       ["Double-click a group", "Enters the group: clicks select its layers"],
       ["Esc", "Leaves the group; outside one, clears the selection"],

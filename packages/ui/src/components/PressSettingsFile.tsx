@@ -1,9 +1,9 @@
 // The customer settings file of a press product (press.settings, press-layers.md §9.6): its switches, which
 // conditions test, and its variables. Every change is one edit of that file; a missing file can be created.
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { parseJsonDoc, type JsonEdit, type JsonValue } from "@smartmet-layer-editor/core";
-import type { FileDto } from "@smartmet-layer-editor/server/dto";
+import type { FileDto, PressVariablesDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
 import { saveBatch } from "../edit/session";
 
@@ -29,6 +29,22 @@ export function PressSettingsFile({ productFile, setting, notify }: { productFil
   const [busy, setBusy] = useState(false);
   const [newSwitch, setNewSwitch] = useState("");
   const [newVar, setNewVar] = useState("");
+  // what each variable separates in the customer's symbol mappings
+  const customer = /^dali\/customers\/([^/]+)\//.exec(productFile)?.[1];
+  const [uses, setUses] = useState<PressVariablesDto["variables"]>();
+  useEffect(() => {
+    if (!customer) return;
+    let live = true;
+    api<PressVariablesDto>("/api/press/variables", { customer }).then((d) => { if (live) setUses(d && typeof d.variables === "object" ? d.variables : undefined); }, () => undefined);
+    return () => { live = false; };
+  }, [customer]);
+  const useText = (name: string): string => {
+    const list = uses?.[name];
+    if (!uses) return "";
+    if (!list || list.length === 0) return "not used in the customer's symbol mappings";
+    const few = (names: string[]) => names.slice(0, 3).join(", ") + (names.length > 3 ? "…" : "");
+    return list.map((u) => `${u.parameter}: ${[u.below.length ? `below ${few(u.below)}` : "", u.above.length ? `from it ${few(u.above)}` : ""].filter(Boolean).join("; ")} (${u.mappings} mapping${u.mappings === 1 ? "" : "s"})`).join(" · ");
+  };
 
   const load = useCallback(() => {
     if (!file) return;
@@ -103,16 +119,18 @@ export function PressSettingsFile({ productFile, setting, notify }: { productFil
         <button disabled={busy || newSwitch.trim() === "" || Object.hasOwn(switches, newSwitch.trim())}
           onClick={() => { const n = newSwitch.trim(); setNewSwitch(""); void setSwitch(n, { value: "default" }); }}>Add switch</button>
       </p>
+      <p className="note">Variables are limits that the symbol mappings use (<code>"$name"</code> in a rule&apos;s range): they decide which weather symbol is drawn, e.g. light or heavy rain.</p>
       <table className="press-variables">
         <thead><tr><th>Variable</th><th>Value</th><th /></tr></thead>
         <tbody>
-          {Object.entries(variables).map(([name, v]) => (
-            <tr key={name}>
+          {Object.entries(variables).map(([name, v]) => (<Fragment key={name}>
+            <tr>
               <td>{name}</td>
               <td><NumberField label={`Value of ${name}`} disabled={busy} value={typeof v === "number" ? v : undefined} onApply={(n) => { void edit("variables", name, n, `Variable ${name}`); }} /></td>
               <td><button className="link" disabled={busy} aria-label={`Remove variable ${name}`} onClick={() => { void edit("variables", name, undefined, `Remove variable ${name}`); }}>remove</button></td>
             </tr>
-          ))}
+            {uses && <tr className="press-variable-use-row"><td colSpan={3} className="note press-variable-use" aria-label={`Use of ${name}`}>{useText(name)}</td></tr>}
+          </Fragment>))}
         </tbody>
       </table>
       <p className="press-add">

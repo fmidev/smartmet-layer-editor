@@ -58,4 +58,16 @@ describe("press settings file", () => {
     await act(async () => {});
     expect(body().edits[0].json).toEqual([{ op: "set", path: ["variables", "rain"], value: 0.5 }]);
   });
+
+  it("says what each variable separates in the customer's symbol mappings", async () => {
+    const file = { file: S, kind: "json", hash: "h0", issues: [], text: JSON.stringify({ variables: { k: 0.4, x: 1 } }) };
+    const uses = { customer: "press", variables: { k: [{ parameter: "Precipitation1h", below: ["heikkovesisade", "heikkolumisade", "heikkoräntäsade", "heikko4"], above: ["vesisade"], mappings: 3 }] } };
+    apiMock.mockImplementation((path: string) => Promise.resolve(path === "/api/press/variables" ? uses : file));
+    show();
+    await act(async () => {});
+    expect(apiMock).toHaveBeenCalledWith("/api/press/variables", { customer: "press" });
+    expect(screen.getByRole("region", { name: "Customer settings" }).textContent).toMatch(/limits that the symbol mappings use/);
+    expect(screen.getByLabelText("Use of k").textContent).toBe("Precipitation1h: below heikkovesisade, heikkolumisade, heikkoräntäsade…; from it vesisade (3 mappings)");
+    expect(screen.getByLabelText("Use of x").textContent).toBe("not used in the customer's symbol mappings");
+  });
 });

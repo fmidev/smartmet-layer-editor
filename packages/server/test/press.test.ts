@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openCheckout } from "@smartmet-layer-editor/core";
 import { nodeFs } from "@smartmet-layer-editor/core/node";
-import { hasViewBox, pressBlocks, pressLocations, pressProducts, pressSymbols, pressSymbolText, pressTemplates } from "../src/press.js";
+import { hasViewBox, pressBlocks, pressLocations, pressProducts, pressSymbols, pressSymbolText, pressTemplates, pressVariables } from "../src/press.js";
 import { createApp } from "../src/app.js";
 import { newToken } from "../src/security.js";
 import { writeFixture } from "./fixture.js";
@@ -38,6 +38,10 @@ beforeAll(() => {
   fx.write("dali/customers/paper/products/a.json", JSON.stringify({ title: "A", press: { page: { width: 448, height: 425, unit: "pt" } }, views: [] }) + "\n");
   fx.write("dali/customers/paper/products/converted/b.json", JSON.stringify({ press: {}, template: { fields: [] }, views: [] }) + "\n");
   fx.write("dali/customers/paper/products/plain.json", JSON.stringify({ views: [] }) + "\n");
+  const rules = (sym: string, lo: number | string, hi: number | string) => ({ symbol: `converted/symbols/K/${sym}`, when: [null, [lo, hi]] });
+  fx.write("dali/customers/paper/mappings/converted/a.json", JSON.stringify({ parameters: ["PrecipitationForm", "Precipitation1h"], rules: [rules("heikkosade", 0, "$k"), rules("sade", "$k", 99)] }));
+  fx.write("dali/customers/paper/mappings/b.json", JSON.stringify({ parameters: ["PrecipitationForm", "Precipitation1h"], rules: [rules("heikkolumi", 0, "$k")] }));
+  fx.write("dali/customers/paper/mappings/broken.json", "{");
   fx.write("dali/customers/fmi/products/plain.json", JSON.stringify({ views: [{ layers: [table("Oulu")] }] }) + "\n");
 });
 afterAll(() => fx.cleanup());
@@ -140,5 +144,16 @@ describe("press products", () => {
       expect(ok.statusCode).toBe(200);
       expect(ok.json().products).toHaveLength(2);
     } finally { await app.close(); }
+  });
+});
+
+describe("press variables", () => {
+  it("what each variable separates in the customer's symbol mappings, merged per parameter", () => {
+    const co = openCheckout(nodeFs, fx.conf);
+    expect(pressVariables(co, "paper")).toEqual({ customer: "paper", variables: {
+      k: [{ parameter: "Precipitation1h", below: ["heikkolumi", "heikkosade"], above: ["sade"], mappings: 2 }],
+    } });
+    expect(pressVariables(co, "fmi")).toEqual({ customer: "fmi", variables: {} });
+    expect(pressVariables(co, "nobody")).toBeUndefined();
   });
 });

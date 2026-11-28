@@ -2,8 +2,8 @@
 
 import { areaShape } from "./areaBounds.js";
 import type { FastifyInstance } from "fastify";
-import { groupLocations, listCustomers, listProducts, parseJsonDoc, symbolRefs, templateInfo, type Checkout, type JsonValue } from "@smartmet-layer-editor/core";
-import type { PressBlocksDto, PressLocationsDto, PressProductsDto, PressSymbolsDto, PressTemplatesDto, SuperblockParameterDto } from "./dto.js";
+import { groupLocations, listCustomers, listProducts, parseJsonDoc, symbolRefs, templateInfo, variableUses, type Checkout, type JsonValue } from "@smartmet-layer-editor/core";
+import type { PressBlocksDto, PressLocationsDto, PressProductsDto, PressSymbolsDto, PressTemplatesDto, PressVariablesDto, SuperblockParameterDto } from "./dto.js";
 import { toAbs, toRel } from "./paths.js";
 import { sha256 } from "./write.js";
 
@@ -267,6 +267,45 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
   return { customer, areas, symbolSets, isobands, shapes, superblocks, tableStylesheet };
 }
 
+/**
+ * What each settings variable separates in the customer's multisymbol mappings (mappings/**.json): the parameter
+ * it bounds and the symbols just below and above it, merged per parameter over the mappings, in file order.
+ */
+export function pressVariables(co: Checkout, customer: string): PressVariablesDto | undefined {
+  if (!co.roots.includes("dali") || !listCustomers(co, "dali").includes(customer)) return undefined;
+  const files: string[] = [];
+  const walk = (abs: string, depth: number) => {
+    if (depth > 6) return;
+    for (const e of co.fs.list(abs)) {
+      if (e.isSymlink || e.name.startsWith(".")) continue;
+      if (e.isDir) walk(`${abs}/${e.name}`, depth + 1);
+      else if (e.name.endsWith(".json")) files.push(`${abs}/${e.name}`);
+    }
+  };
+  const base = toAbs(co, `dali/customers/${customer}/mappings`);
+  if (base !== undefined && co.fs.isDir(base)) walk(base, 0);
+  const variables: PressVariablesDto["variables"] = {};
+  for (const f of files.sort()) {
+    const bytes = co.fs.readBytes?.(f);
+    if (bytes === undefined) continue;
+    let text: string;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { continue; }
+    const value = parseJsonDoc(text).value;
+    if (value === undefined) continue;
+    for (const [name, uses] of Object.entries(variableUses(value))) {
+      const list = (variables[name] ??= []);
+      for (const u of uses) {
+        let m = list.find((x) => x.parameter === u.parameter);
+        if (!m) { m = { parameter: u.parameter, below: [], above: [], mappings: 0 }; list.push(m); }
+        m.mappings++;
+        for (const s of u.below) if (!m.below.includes(s)) m.below.push(s);
+        for (const s of u.above) if (!m.above.includes(s)) m.above.push(s);
+      }
+    }
+  }
+  return { customer, variables };
+}
+
 export function registerPressApi(app: FastifyInstance, co: Checkout): void {
   app.get("/api/press/locations", async (request, reply) => {
     const q = request.query as Record<string, unknown>;
@@ -298,6 +337,12 @@ export function registerPressApi(app: FastifyInstance, co: Checkout): void {
     const customer = typeof q.customer === "string" ? q.customer : "";
     if (!/^[\w.-]+$/.test(customer)) return reply.code(400).send({ error: "customer is required" });
     return pressBlocks(co, customer) ?? reply.code(404).send({ error: "No such Dali customer" });
+  });
+  app.get("/api/press/variables", async (request, reply) => {
+    const q = request.query as Record<string, unknown>;
+    const customer = typeof q.customer === "string" ? q.customer : "";
+    if (!/^[\w.-]+$/.test(customer) || /^\.+$/.test(customer)) return reply.code(400).send({ error: "customer is required" });
+    return pressVariables(co, customer) ?? reply.code(404).send({ error: "No such Dali customer" });
   });
   app.get("/api/press/symbol", async (request, reply) => {
     const q = request.query as Record<string, unknown>;

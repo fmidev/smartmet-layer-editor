@@ -541,3 +541,9 @@ export interface FontFacesDto {
   faces: { family: string; weight: "normal" | "bold"; style: "normal" | "italic"; id: string; file: string; substitute?: string }[];
   unresolved: string[];
 }
+
+/** GET /api/press/variables: what each settings variable separates in the customer's symbol mappings. */
+export interface PressVariablesDto {
+  customer: string;
+  variables: Record<string, { parameter: string; below: string[]; above: string[]; mappings: number }[]>;
+}
