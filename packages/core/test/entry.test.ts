@@ -219,6 +219,7 @@ describe("package entries", () => {
         "addLayerEdits",
         "duplicateEdits",
         "BLOCK_LAYERS",
+        "alignDeltas",
         "makeShapeEdits",
         "addBlockEdits",
         "insertLayerEdits",

@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { alignDeltas, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
@@ -394,6 +394,51 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       if (q) setSelected([q]);
     });
   };
+  // Align and distribute: each item's box on the page (all its copies together); the page's move of each item in its
+  // parent's units; one edit for all.
+  const align = (how: AlignHow, what: string) => {
+    const svg = svgRoot();
+    const rootM = svg && typeof svg.getScreenCTM === "function" ? svg.getScreenCTM() : null;
+    if (!svg || !rootM || selected.length === 0) return;
+    const inv = rootM.inverse();
+    const items = selected.map((q) => {
+      const bs = outlines(q, inv);
+      if (bs.length === 0) return undefined;
+      const x = Math.min(...bs.map((b) => b.x)), y = Math.min(...bs.map((b) => b.y));
+      return { qid: q, x, y, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y };
+    });
+    const missing = selected.filter((_, i) => !items[i]);
+    if (missing.length) { notify({ kind: "error", text: `${missing.join(", ")} is not drawn on the page: nothing to align` }); return; }
+    const vb = svg.viewBox?.baseVal;
+    const page = vb && vb.width > 0 ? { x: vb.x, y: vb.y, w: vb.width, h: vb.height } : { x: 0, y: 0, w: natural, h: natural };
+    const d = alignDeltas(items as { qid: string; x: number; y: number; w: number; h: number }[], how, page);
+    const edits: JsonEdit[] = [];
+    const shown: [Element, number, number][] = [];
+    for (const q of selected) {
+      const [px, py] = d[q] ?? [0, 0];
+      if (px === 0 && py === 0) continue;
+      const els = elementsOf(q);
+      // the page vector on screen, then in the user units of the item's parent
+      const sx = rootM.a * px + rootM.c * py, sy = rootM.b * px + rootM.d * py;
+      const parent = els[0]?.parentElement as unknown as SVGGraphicsElement | null;
+      const [ux, uy] = parent ? toUserVector(parent, sx, sy) : [px, py];
+      const r = moveEdits(root ?? null, [q], Math.round(ux * 10) / 10, Math.round(uy * 10) / 10);
+      if (!r.ok) { notify({ kind: "error", text: r.reason }); return; }
+      edits.push(...r.edits);
+      for (const el of els) shown.push([el, ux, uy]);
+    }
+    if (edits.length === 0) { notify({ kind: "note", text: "Already in place" }); return; }
+    // shown at once; the page is rendered again once the server has the file
+    for (const [el, ux, uy] of shown) el.setAttribute("transform", `translate(${ux},${uy})${el.getAttribute("transform") ? ` ${el.getAttribute("transform")}` : ""}`);
+    measure();
+    void save({ ok: true, edits }, what);
+  };
+  const ALIGN: [AlignHow, string][] = [
+    ["left", "Align left"], ["hcenter", "Align centres"], ["right", "Align right"],
+    ["top", "Align top"], ["vcenter", "Align middles"], ["bottom", "Align bottom"],
+    ["hdistribute", "Distribute horizontally"], ["vdistribute", "Distribute vertically"],
+  ];
+
   const ungroup = () => {
     const g = selected.length === 1 ? index.get(selected[0]!) : undefined;
     if (!g?.group) { notify({ kind: "note", text: "Select one group to ungroup" }); return; }
@@ -708,6 +753,13 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
         <button disabled={busy || selected.length === 0} title="Group (Ctrl-G)" onClick={group}>Group</button>
         <button disabled={busy || selNodes.length !== 1 || !selNodes[0]!.group} title="Ungroup (Shift-Ctrl-G)" onClick={ungroup}>Ungroup</button>
         <button disabled={busy || selected.length === 0} title="Repeat: the selection drawn once per time or position, written once (its times, grid and copies in the form)" onClick={repeat}>Repeat</button>
+        <span className="press-align" role="group" aria-label="Align">
+          {ALIGN.map(([how, what]) => (
+            <button key={how} aria-label={what} disabled={busy || selected.length < (how.endsWith("distribute") ? 3 : 1)}
+              title={`${what}${how.endsWith("distribute") ? ": equal gaps, the outermost stay" : selected.length === 1 ? " (to the page)" : " (to the selection)"}`}
+              onClick={() => align(how, what)}><AlignIcon how={how} /></button>
+          ))}
+        </span>
         <button disabled={busy || !customerOf(file)} title="Ready-made tables, maps and texts of the customer: one click inserts one" onClick={() => setCataloguing(true)}>Catalogue…</button>
         <button disabled={busy || !customerOf(file)} title="Adds a weather map, a contour map or a superblock of the customer" onClick={() => setAddingBlock(true)}>Add block…</button>
         <select aria-label="Add layer" disabled={busy} value="" title="Adds a layer: into the group being edited, else after the selected layer, else on top of the page"
@@ -763,6 +815,25 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       </div>
       <p className="note">Click selects a group, Shift-click adds, double-click enters a group (Esc leaves). Drag or arrow keys move (Shift: 10). Add layer puts a new layer after the selected one (inside the group being edited). A shaped text block: drag a corner, drag an edge's middle dot to add a corner, Alt-click a corner to remove it.</p>
     </div>
+  );
+}
+
+/** A 14 px icon of an align or distribute button: the edge or centre line and two bars (three for distributing). */
+function AlignIcon({ how }: { how: AlignHow }) {
+  // drawn for the horizontal case (x along the line's normal), turned for the vertical ones
+  const flip = how === "top" || how === "vcenter" || how === "bottom" || how === "vdistribute";
+  const h = flip ? ({ top: "left", vcenter: "hcenter", bottom: "right", vdistribute: "hdistribute" } as Record<string, AlignHow>)[how]! : how;
+  const parts: [number, number, number, number][] = h === "hdistribute"
+    ? [[1, 3, 3, 8], [5.5, 3, 3, 8], [10, 3, 3, 8]]
+    : h === "left" ? [[1, 1, 1, 12], [3, 3, 9, 3], [3, 8, 5, 3]]
+    : h === "right" ? [[12, 1, 1, 12], [2, 3, 9, 3], [6, 8, 5, 3]]
+    : [[6.5, 1, 1, 12], [2.5, 3, 9, 3], [4.5, 8, 5, 3]];
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style={{ verticalAlign: "-2px" }}>
+      <g fill="currentColor" transform={flip ? "matrix(0 1 1 0 0 0)" : undefined}>
+        {parts.map(([x, y, w, hh], i) => <rect key={i} x={x} y={y} width={w} height={hh} opacity={i === 0 && h !== "hdistribute" ? 1 : 0.75} />)}
+      </g>
+    </svg>
   );
 }
 

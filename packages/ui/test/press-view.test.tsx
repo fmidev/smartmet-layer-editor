@@ -377,6 +377,74 @@ describe("shaped textblock", () => {
   });
 });
 
+describe("align and distribute", () => {
+  // jsdom has no SVG geometry: a box from each element's x, y, width, height, and translations only
+  class M {
+    constructor(public a = 1, public b = 0, public c = 0, public d = 1, public e = 0, public f = 0) {}
+    inverse() { return new M(1, 0, 0, 1, -this.e, -this.f); }
+    multiply(o: M) { return new M(1, 0, 0, 1, this.e + o.e, this.f + o.f); }
+  }
+  class P { constructor(public x = 0, public y = 0) {} matrixTransform(m: M) { return new P(this.x + m.e, this.y + m.f); } }
+  const proto = SVGElement.prototype as unknown as Record<string, unknown>;
+  const saved = { bbox: proto.getBBox, ctm: proto.getScreenCTM, M: (globalThis as Record<string, unknown>).DOMMatrix, P: (globalThis as Record<string, unknown>).DOMPoint };
+  beforeEach(() => {
+    (globalThis as Record<string, unknown>).DOMMatrix = M;
+    (globalThis as Record<string, unknown>).DOMPoint = P;
+    proto.getBBox = function (this: Element) { const n = (k: string) => Number(this.getAttribute(k) ?? 0); return { x: n("x"), y: n("y"), width: n("width"), height: n("height") }; };
+    proto.getScreenCTM = function () { return new M(); };
+  });
+  afterEach(() => {
+    proto.getBBox = saved.bbox; proto.getScreenCTM = saved.ctm;
+    (globalThis as Record<string, unknown>).DOMMatrix = saved.M; (globalThis as Record<string, unknown>).DOMPoint = saved.P;
+  });
+  const aproduct: JsonValue = { views: [{ qid: "page", layers: [
+    { qid: "a", layer_type: "image", x: 10, y: 10 },
+    { qid: "b", layer_type: "image", x: 50, y: 30 },
+    { qid: "c", layer_type: "image", x: 100, y: 5 },
+  ] }] };
+  const ASVG = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><g data-qid="page">
+    <rect data-qid="a" x="10" y="10" width="20" height="10"/><rect data-qid="b" x="50" y="30" width="40" height="20"/><rect data-qid="c" x="100" y="5" width="10" height="40"/></g></svg>`;
+  const showA = async () => {
+    getTextMock.mockResolvedValue({ ok: true, value: ASVG });
+    render(<PressView file={F} hash="h0" root={aproduct} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+  };
+  const pick = (...qs: string[]) => qs.forEach((q, i) => { fireEvent.pointerDown(el(q), { button: 0, shiftKey: i > 0 }); fireEvent.pointerUp(el(q)); });
+
+  it("the buttons wait for a selection; distributing for three items", async () => {
+    await showA();
+    expect((screen.getByRole("button", { name: "Align left" }) as HTMLButtonElement).disabled).toBe(true);
+    pick("a", "b");
+    expect((screen.getByRole("button", { name: "Align left" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Distribute horizontally" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.pointerDown(el("c"), { button: 0, shiftKey: true }); fireEvent.pointerUp(el("c"));
+    expect((screen.getByRole("button", { name: "Distribute horizontally" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("aligns the selection to its outer box as one edit", async () => {
+    await showA();
+    pick("a", "b", "c");
+    fireEvent.click(screen.getByRole("button", { name: "Align left" }));
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Align left", edits: [{ json: [
+      { op: "set", path: ["views", 0, "layers", 1, "x"], value: 10 },
+      { op: "set", path: ["views", 0, "layers", 2, "x"], value: 10 },
+    ] }] });
+  });
+
+  it("one item aligns to the page; distributing evens the gaps", async () => {
+    await showA();
+    pick("b");
+    fireEvent.click(screen.getByRole("button", { name: "Align bottom" }));
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Align bottom", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 1, "y"], value: 80 }] }] });
+    pick("a", "b", "c");
+    fireEvent.click(screen.getByRole("button", { name: "Distribute horizontally" }));
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Distribute horizontally", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 1, "x"], value: 45 }] }] });
+  });
+});
+
 describe("add layer", () => {
   const add = (kind: string) => fireEvent.change(screen.getByLabelText("Add layer"), { target: { value: kind } });
 

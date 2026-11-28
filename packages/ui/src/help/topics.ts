@@ -82,6 +82,8 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Drag", "Moves the selection"],
       ["← → ↑ ↓", "Moves the selection by 1; with Shift by 10"],
       ["Ctrl-G, Shift-Ctrl-G", "Groups the selection; ungroups the selected group"],
+      ["⇤ ⇹ ⇥ ⤒ ⇳ ⤓", "Align the selected items' left edges, centres, right edges, tops, middles or bottoms: several to their outer box, one to the page. One edit, undone at once"],
+      ["⋯ ⋮", "Distribute three or more items horizontally or vertically: equal gaps between neighbours, the outermost stay where they are"],
       ["Repeat", "Turns the selection into a repeat: drawn twice side by side, written once; its form sets the times, the grid and single copies. Inside a repeat it makes a nested repeat (a row of days, each a column of hours)"],
       ["A click on a repeat's copy", "Selects the repeat; with the Direct tool the inner layer, outlined in every copy; moving it moves all copies"],
       ["Ctrl-D, or Duplicate", "A copy of the selected layer or block beside it (new qids), selected"],
