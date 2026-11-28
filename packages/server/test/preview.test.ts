@@ -197,6 +197,15 @@ describe("preview map", () => {
     expect((await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", dayshift: "1" })}`)).status).toBe(400);
   });
 
+  it("dali pdf: the print file as the server makes it; not for wms", async () => {
+    answer = (_s, reply) => reply.code(200).type("application/pdf").send(Buffer.from("%PDF-1.4"));
+    const r = await get(`/api/preview/map?${q({ product: "dali/customers/fmi/products/sub/e.json", format: "pdf", time: "2008-08-05T12:00:00Z" })}`);
+    expect(r.status).toBe(200);
+    expect(r.type).toBe("application/pdf");
+    expect(renders()[0].query).toEqual({ customer: "fmi", product: "sub/e", type: "pdf", time: "200808051200" });
+    expect((await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", format: "pdf" })}`)).status).toBe(400);
+  });
+
   it("qid marking is refused for png and wms", async () => {
     let r = await get(`/api/preview/map?${q({ product: "dali/customers/fmi/products/sub/e.json", qid: "1" })}`);
     expect(r.status).toBe(400);

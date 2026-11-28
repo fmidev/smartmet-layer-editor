@@ -393,13 +393,13 @@ export function registerPreviewApi(
       const t = target(query, reply);
       if ("sent" in t) return t.sent;
       const format = one(query, "format") ?? "png";
-      if (format !== "png" && format !== "svg") throw new BadParam("format must be png or svg");
+      if (format !== "png" && format !== "svg" && format !== "pdf") throw new BadParam("format must be png, svg or pdf");
       const width = intParam(query, "width", DEFAULT_WIDTH);
       const height = intParam(query, "height", DEFAULT_HEIGHT);
       const time = timeParam(query);
       const elevation = one(query, "elevation");
       if (elevation !== undefined && elevation !== "" && !(/^-?\d{1,7}(\.\d{1,6})?$/.test(elevation))) throw new BadParam("elevation must be a number");
-      const mime = format === "png" ? "image/png" : "image/svg+xml";
+      const mime = format === "png" ? "image/png" : format === "pdf" ? "application/pdf" : "image/svg+xml";
       // qid=1: Dali marks each element with its layer's qid (data-qid) for the press canvas.
       const qid = one(query, "qid");
       if (qid !== undefined && qid !== "" && qid !== "0" && qid !== "1") throw new BadParam("qid must be 0 or 1");
@@ -410,6 +410,8 @@ export function registerPreviewApi(
       if (dayshift !== undefined && dayshift !== "" && !/^-?\d{1,3}$/.test(dayshift)) throw new BadParam("dayshift must be an integer");
       if ((runtime !== undefined || (dayshift ?? "") !== "") && t.p.root !== "dali") throw new BadParam("runtime and dayshift are for Dali products");
       if (marked && (format !== "svg" || t.p.root !== "dali")) throw new BadParam("qid marking is available for Dali SVG only");
+      // the print file of a press product, as the server makes it (Dali only; WMS GetMap has no PDF)
+      if (format === "pdf" && t.p.root !== "dali") throw new BadParam("PDF is available for Dali products only");
       // Probe renders (editor suggestions B): Dali substitutions <qid>.<member>=<JSON>, a temporary variant that is never saved.
       const subst = substitutions(one(query, "subst"));
       if (subst.length > 0 && t.p.root !== "dali") throw new BadParam("subst is for Dali products");

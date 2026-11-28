@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { applyJsonEdits, pasteLayers, walkPress, alignDeltas, renameEdits, stackEdits, type StackHow, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
-import { getText } from "../api";
+import { getText, getBlob } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
 import { Field, PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
@@ -598,6 +598,25 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     if (await save({ ok: true, edits }, `Paste ${qids.length === 1 ? qids[0] : `${qids.length} layers`}`)) setSelected(qids);
   };
 
+  // The print file as the server makes it, at the canvas's times. The tab is opened at the click (no popup block).
+  const printProof = async () => {
+    const tab = window.open("", "_blank");
+    const iso = (t: string) => t.replace(/T(\d{2}:\d{2})Z$/, "T$1:00Z");
+    const params: Record<string, string> = { product: file, format: "pdf" };
+    if (time !== "") params.time = iso(time);
+    if (runtimeF.value !== "") params.runtime = iso(runtimeF.value);
+    if (dayshiftF.value !== "") params.dayshift = dayshiftF.value;
+    const r = await getBlob("/api/preview/map", params).catch((e: unknown) => ({ ok: false as const, status: 0, body: { text: e instanceof Error ? e.message : String(e) } }));
+    if (!r.ok) {
+      tab?.close();
+      const b = r.body as { error?: string; text?: string } | undefined;
+      notify({ kind: "error", text: `The print file could not be made: ${b?.text ?? b?.error ?? r.status}` });
+      return;
+    }
+    if (!tab) { notify({ kind: "note", text: "The browser blocked the new tab: allow pop-ups for Slayer to see the print file" }); return; }
+    tab.location.href = URL.createObjectURL(r.value);
+  };
+
   const ungroup = () => {
     const g = selected.length === 1 ? index.get(selected[0]!) : undefined;
     if (!g?.group) { notify({ kind: "note", text: "Select one group to ungroup" }); return; }
@@ -971,6 +990,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
           <button aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(0.25, (z === "fit" ? currentScale() : z) / 1.25))}>−</button>
           <button aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(16, (z === "fit" ? currentScale() : z) * 1.25))}>+</button>
         </span>
+        <button title="The PDF the server makes for print, at the time above, in a new tab" onClick={() => { void printProof(); }}>Print proof</button>
         <ReferenceControl ctl={reference} />
         {isolation !== undefined && <span className="press-iso">Inside {isolation} <button onClick={() => setIsolation(undefined)} title="Leave the group (Esc)">Leave</button></span>}
       </div>

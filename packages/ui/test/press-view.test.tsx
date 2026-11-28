@@ -5,8 +5,10 @@ import type { JsonValue } from "@smartmet-layer-editor/core";
 const postMock = vi.fn();
 const getTextMock = vi.fn();
 const apiMock = vi.fn();
+const getBlobMock = vi.fn();
 vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()),
-  post: (...a: unknown[]) => postMock(...a), getText: (...a: unknown[]) => getTextMock(...a), api: (...a: unknown[]) => apiMock(...a) }));
+  post: (...a: unknown[]) => postMock(...a), getText: (...a: unknown[]) => getTextMock(...a), api: (...a: unknown[]) => apiMock(...a),
+  getBlob: (...a: unknown[]) => getBlobMock(...a) }));
 const { PressView } = await import("../src/components/PressView");
 
 const F = "dali/customers/press/products/p.json";
@@ -218,6 +220,28 @@ describe("press view", () => {
     fireEvent.keyDown(page(), { key: "v", ctrlKey: true });
     await act(async () => {});
     expect(lastEdit()).toMatchObject({ label: "Paste title", edits: [{ json: [{ op: "insert", value: { qid: "title", x: 40, y: 8 } }] }] });
+  });
+
+  it("Print proof opens the PDF the server makes, at the canvas time, in a new tab", async () => {
+    localStorage.setItem(`slayer.press.time:${F}`, "2026-11-21T06:00Z");
+    const tab = { location: { href: "" }, close: vi.fn() };
+    const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    URL.createObjectURL = vi.fn(() => "blob:proof");
+    getBlobMock.mockResolvedValue({ ok: true, value: new Blob(["%PDF"], { type: "application/pdf" }) });
+    show();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Print proof" }));
+    await act(async () => {});
+    expect(open).toHaveBeenCalledWith("", "_blank");
+    expect(getBlobMock).toHaveBeenCalledWith("/api/preview/map", { product: F, format: "pdf", time: "2026-11-21T06:00:00Z" });
+    expect(tab.location.href).toBe("blob:proof");
+    getBlobMock.mockResolvedValue({ ok: false, status: 502, body: { error: "upstream", text: "No data" } });
+    fireEvent.click(screen.getByRole("button", { name: "Print proof" }));
+    await act(async () => {});
+    expect(tab.close).toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith({ kind: "error", text: "The print file could not be made: No data" });
+    open.mockRestore();
+    localStorage.clear();
   });
 
   it("shows the server's error text", async () => {
