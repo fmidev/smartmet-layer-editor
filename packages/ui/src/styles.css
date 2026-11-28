@@ -266,6 +266,7 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-align { display: inline-flex; gap: 1px; margin: 0 4px; }
 .press-host { user-select: none; -webkit-user-select: none; }
 .press-overlay line.press-guide { stroke: #e0249a; stroke-width: 1; }
+.press-overlay rect.press-marquee { fill: var(--accent); fill-opacity: 0.08; stroke-width: 1; stroke-dasharray: 3 2; }
 .press-filter { width: 100%; box-sizing: border-box; margin-bottom: 4px; }
 .press-tree .press-fold { width: 14px; padding: 0; }
 .press-tree .press-fold-space { display: inline-block; width: 14px; }

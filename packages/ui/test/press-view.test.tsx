@@ -517,6 +517,25 @@ describe("align and distribute", () => {
     expect(lastEdit()).toMatchObject({ label: "Move a", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 0, "layers", 0, "x"], value: 50 }] }] });
   });
 
+  it("a drag on empty page selects the items its rectangle touches; Shift adds", async () => {
+    await showA();
+    const svg = page().querySelector("svg")!;
+    fireEvent.pointerDown(svg, { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(svg, { clientX: 60, clientY: 40 });
+    expect(document.querySelectorAll(".press-overlay rect.press-marquee")).toHaveLength(1);
+    fireEvent.pointerUp(svg, { clientX: 60, clientY: 40 });
+    expect(document.querySelectorAll(".press-overlay rect.press-marquee")).toHaveLength(0);
+    expect(screen.getByText("2 items selected")).toBeTruthy();
+    fireEvent.pointerDown(svg, { button: 0, clientX: 95, clientY: 0, shiftKey: true });
+    fireEvent.pointerMove(svg, { clientX: 120, clientY: 20, shiftKey: true });
+    fireEvent.pointerUp(svg, { clientX: 120, clientY: 20, shiftKey: true });
+    expect(screen.getByText("3 items selected")).toBeTruthy();
+    // a click on empty page still clears
+    fireEvent.pointerDown(svg, { button: 0, clientX: 150, clientY: 90 });
+    fireEvent.pointerUp(svg, { clientX: 150, clientY: 90 });
+    expect(screen.queryByText(/items selected/)).toBeNull();
+  });
+
   it("one item aligns to the page; distributing evens the gaps", async () => {
     await showA();
     pick("b");

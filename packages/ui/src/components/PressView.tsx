@@ -379,11 +379,41 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     return station ?? pick.qid;
   };
 
+  // Marquee: a drag on empty page selects what its rectangle touches (what a click there would select).
+  const marquee = useRef<{ x0: number; y0: number; base: string[]; moved: boolean } | undefined>(undefined);
+  const [marqueeBox, setMarqueeBox] = useState<{ x: number; y: number; w: number; h: number }>();
+  const pageRect = (x0: number, y0: number, x1: number, y1: number) => {
+    const m = svgRoot()?.getScreenCTM?.();
+    if (!m) return undefined;
+    const inv = m.inverse();
+    const a = new DOMPoint(x0, y0).matrixTransform(inv), b = new DOMPoint(x1, y1).matrixTransform(inv);
+    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+  };
+  const marqueePicks = (r: { x: number; y: number; w: number; h: number }): string[] => {
+    const svg = svgRoot();
+    const m = svg?.getScreenCTM?.();
+    if (!svg || !m) return [];
+    const inv = m.inverse();
+    const candidates = new Set<string>();
+    for (const el of Array.from(svg.querySelectorAll(MARK))) {
+      const n = nodeOfMark(index, el.getAttribute("data-qid")!);
+      const pick = n ? pickTarget(n, tool, isoNode, lockedNodes) : undefined;
+      if (pick?.qid !== undefined) candidates.add(pick.qid);
+    }
+    return [...candidates].filter((q) => outlines(q, inv).some((b) => b.x <= r.x + r.w && b.x + b.w >= r.x && b.y <= r.y + r.h && b.y + b.h >= r.y));
+  };
+
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (busy || e.button !== 0) return;
     host.current?.focus();
     const q = pickAt(e.target);
-    if (q === undefined) { if (!e.shiftKey) setSelected([]); return; }
+    if (q === undefined) {
+      if (!e.shiftKey) setSelected([]);
+      marquee.current = { x0: e.clientX, y0: e.clientY, base: e.shiftKey ? selectedRef.current : [], moved: false };
+      setHover(undefined);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      return;
+    }
     const cur = selectedRef.current;
     let next = cur;
     if (e.shiftKey) next = cur.includes(q) ? cur.filter((s) => s !== q) : [...cur, q];
@@ -398,6 +428,13 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const mq = marquee.current;
+    if (mq) {
+      if (!mq.moved && Math.hypot(e.clientX - mq.x0, e.clientY - mq.y0) < 3) return;
+      mq.moved = true;
+      setMarqueeBox(pageRect(mq.x0, mq.y0, e.clientX, e.clientY));
+      return;
+    }
     const d = drag.current;
     if (!d) {
       const q = pickAt(e.target);
@@ -427,7 +464,15 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     setBoxes([]);
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (e?: PointerEvent<HTMLDivElement>) => {
+    const mq = marquee.current;
+    if (mq) {
+      marquee.current = undefined;
+      setMarqueeBox(undefined);
+      const r = mq.moved && e ? pageRect(mq.x0, mq.y0, e.clientX, e.clientY) : undefined;
+      if (r) setSelected([...new Set([...mq.base, ...marqueePicks(r)])]);
+      return;
+    }
     const d = drag.current;
     drag.current = undefined;
     setGuides({});
@@ -915,7 +960,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
               onPointerCancel={onPointerUp} onPointerLeave={() => setHover(undefined)} onDoubleClick={onDoubleClick} tabIndex={-1}
               data-hover={shownHover} />
             <ReferenceImage ctl={reference} size={(() => { const r = svgRoot()?.getBoundingClientRect(); return r ? { width: r.width, height: r.height } : undefined; })()} />
-            <SelectionOverlay svg={svgRoot()} boxes={boxes} guides={guides} hover={shownHover !== undefined && hoverBoxes.length > 0 ? { boxes: hoverBoxes, label: hoverLabel(shownHover) } : undefined} {...(resizable ? { onResizeStart: startResize } : {})} extra={shapeEditor} />
+            <SelectionOverlay svg={svgRoot()} boxes={boxes} guides={guides} marquee={marqueeBox} hover={shownHover !== undefined && hoverBoxes.length > 0 ? { boxes: hoverBoxes, label: hoverLabel(shownHover) } : undefined} {...(resizable ? { onResizeStart: startResize } : {})} extra={shapeEditor} />
           </div>
         </div>
         <aside className="press-side">
@@ -982,8 +1027,10 @@ function useStoredField(key: string, invalid: (t: string) => string | undefined,
 }
 
 /** Rectangles over the page for the selected items, drawn in the page's coordinates. */
-function SelectionOverlay({ svg, boxes, guides, hover, onResizeStart, extra }: {
+function SelectionOverlay({ svg, boxes, guides, marquee, hover, onResizeStart, extra }: {
   svg: SVGSVGElement | null; boxes: Box[];
+  /** the rectangle of a marquee drag, in page units */
+  marquee?: { x: number; y: number; w: number; h: number } | undefined;
   /** the lines a drag snapped to, in page units */
   guides?: { x?: number; y?: number };
   /** what a click at the pointer would select: its outlines and its name */
@@ -994,7 +1041,7 @@ function SelectionOverlay({ svg, boxes, guides, hover, onResizeStart, extra }: {
   onResizeStart?: (e: PointerEvent<SVGRectElement>, box: { x: number; y: number; w: number; h: number }) => void;
 }) {
   const guided = guides !== undefined && (guides.x !== undefined || guides.y !== undefined);
-  if (!svg || (boxes.length === 0 && !extra && !hover && !guided)) return null;
+  if (!svg || (boxes.length === 0 && !extra && !hover && !guided && !marquee)) return null;
   const vb = svg.viewBox?.baseVal;
   const r = svg.getBoundingClientRect();
   const w = vb && vb.width > 0 ? vb.width : r.width, h = vb && vb.height > 0 ? vb.height : r.height;
@@ -1011,6 +1058,7 @@ function SelectionOverlay({ svg, boxes, guides, hover, onResizeStart, extra }: {
         return <text className="press-hover-label" x={Math.max(x0, b.x)} y={y} fontSize={11 * px} strokeWidth={3 * px}>{hover.label}</text>;
       })()}
       {boxes.map((b, i) => <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} vectorEffect="non-scaling-stroke" />)}
+      {marquee && <rect className="press-marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} vectorEffect="non-scaling-stroke" />}
       {guides?.x !== undefined && <line className="press-guide" x1={guides.x} x2={guides.x} y1={y0} y2={y0 + h} vectorEffect="non-scaling-stroke" />}
       {guides?.y !== undefined && <line className="press-guide" y1={guides.y} y2={guides.y} x1={x0} x2={x0 + w} vectorEffect="non-scaling-stroke" />}
       {extra?.((w / Math.max(1, r.width)) * 10)}
