@@ -260,6 +260,127 @@ function overflow(inp: LayoutInput, out: EditorSuggestion[]): void {
   }
 }
 
+/** A weather map or point grid that draws temperatures as numbers. */
+function drawsTemperature(v: JsonValue | undefined, kind: string): boolean {
+  if (!isObj(v)) return false;
+  const numberOf = (x: JsonValue) => isObj(x) && (x.type === undefined || x.type === "number") && parameterClass(x.parameter) === "temperature";
+  if (kind === "pointgrid") return Array.isArray(v.cells) && v.cells.some(numberOf);
+  if (Array.isArray(v.items)) return v.items.some(numberOf);
+  return !Array.isArray(v.show) || v.show.includes("temperature");
+}
+
+/** The width of the text drawn as el (page units), from its measure in its own units. */
+function pageWidth(inp: LayoutInput, el: SVGTextElement, text: string, box: Box): number | undefined {
+  const w = (inp.measure ?? measureOnPage)(el, text);
+  if (w === undefined) return undefined;
+  let own = box.w;
+  try { const b = el.getBBox(); if (b.width > 0) own = b.width; } catch { /* the page box then */ }
+  return w * (box.w / own);
+}
+const leftOf = (el: Element, box: Box, w: number) => {
+  const anchor = el.getAttribute("text-anchor") ?? getComputedStyle(el).textAnchor;
+  return anchor === "middle" ? box.x + box.w / 2 - w / 2 : anchor === "end" ? box.x + box.w - w : box.x;
+};
+const NUMBER = /^[+\-\u2212]?\d{1,2}([.,]\d)?$/;
+
+/** Map temperatures at neighbouring towns: a winter value (a sign and two digits) that would overlap its neighbour. */
+function winterOverlaps(inp: LayoutInput, out: EditorSuggestion[]): void {
+  const { svg, root, index } = inp;
+  type It = { el: SVGTextElement; mark: string; node: PressNode; box: Box; wide: Box };
+  const byLayer = new Map<string, It[]>();
+  for (const el of svg.querySelectorAll("text")) {
+    if (el.closest(DEFINITIONS) || !NUMBER.test(el.textContent?.trim() ?? "")) continue;
+    const markEl = el.closest("[data-qid]");
+    const mark = markEl?.getAttribute("data-qid") ?? "";
+    if (!/\/\d+$/.test(mark)) continue;
+    const node = nodeOfMark(index, mark);
+    if (!node || (node.kind !== "pointgrid" && node.kind !== "weathermap") || !drawsTemperature(valueAt(root, node.path), node.kind)) continue;
+    const box = pageBox(svg, el);
+    if (!box) continue;
+    const minus = (el.textContent ?? "").includes("\u2212") ? "\u2212" : "-";
+    const w = Math.max(pageWidth(inp, el, `${minus}25`, box) ?? 0, (el.textContent ?? "").trim().startsWith("+") ? pageWidth(inp, el, "+25", box) ?? 0 : 0);
+    if (!(w > 0)) continue;
+    const it: It = { el, mark, node, box, wide: { x: leftOf(el, box, w), y: box.y, w, h: box.h } };
+    const key = node.qid ?? mark.replace(/\/\d+$/, "");
+    byLayer.set(key, [...(byLayer.get(key) ?? []), it]);
+  }
+  const hit = (p: Box, q: Box) => Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x) > 0.5 && Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y) > 0.5;
+  for (const [group, items] of byLayer) {
+    const pairs: string[] = [];
+    let widest = 0;
+    for (let i = 0; i < items.length; i++)
+      for (let j = i + 1; j < items.length; j++) {
+        const p = items[i]!, q = items[j]!;
+        if (p.mark === q.mark || hit(p.box, q.box) || !hit(p.wide, q.wide)) continue;
+        widest = Math.max(widest, p.wide.w, q.wide.w);
+        const pair = `${nameOf(root, p.node, p.mark, p.el)} and ${nameOf(root, q.node, q.mark, q.el)}`;
+        if (!pairs.includes(pair)) pairs.push(pair);
+      }
+    if (pairs.length === 0) continue;
+    const node = items[0]!.node;
+    out.push({ id: `winter-overlap:${group}`, kind: "overlap", group, ...(node.qid ? { qid: node.qid } : {}), path: node.path, basis: "computed",
+      ...(inp.approximateText ? { approximate: true } : {}), title: "Winter values would overlap",
+      detail: `At ${pairs.slice(0, 3).join("; ")}${pairs.length > 3 ? "; …" : ""} a value like -25 (about ${Math.ceil(widest)} points) would overlap its neighbour. Use a smaller font or symbol scale, or move one town with dx/dy.` });
+  }
+}
+
+/** Full weekday names by language: the time text's longest is measured. */
+const WEEKDAYS: Record<string, string[]> = {
+  fi: ["maanantai", "tiistai", "keskiviikko", "torstai", "perjantai", "lauantai", "sunnuntai"],
+  sv: ["måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag"],
+  en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+};
+
+/** A time text of full weekday names (%A): the longest of its language that would run into its neighbour. */
+function weekdays(inp: LayoutInput, out: EditorSuggestion[]): void {
+  const { svg, root, index } = inp;
+  const others = [...svg.querySelectorAll("use, image, text")].filter((el) => !el.closest(DEFINITIONS));
+  for (const node of index.values()) {
+    const qid = node.qid;
+    if (node.kind !== "timetext" || !qid) continue;
+    const v = valueAt(root, node.path);
+    if (!isObj(v) || typeof v.format !== "string" || !v.format.includes("%A")) continue;
+    const lang = (typeof v.language === "string" ? v.language : isObj(root) && typeof root.language === "string" ? root.language : "fi").slice(0, 2);
+    const names = WEEKDAYS[lang];
+    if (!names) continue;
+    const marks = [...svg.querySelectorAll("[data-qid]")].filter((e) => e.getAttribute("data-qid") === qid || new RegExp(`(^|\\.)${qid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.\\d+$`).test(e.getAttribute("data-qid")!));
+    for (const markEl of marks) {
+      const texts = markEl.tagName.toLowerCase() === "text" ? [markEl as SVGTextElement] : [...markEl.querySelectorAll("text")];
+      for (const el of texts) {
+        const text = el.textContent ?? "";
+        const day = names.find((d) => text.toLowerCase().includes(d.toLowerCase()));
+        const box = pageBox(svg, el);
+        if (!day || !box) continue;
+        const at = text.toLowerCase().indexOf(day.toLowerCase());
+        const cased = (d: string) => (text[at] === text[at]!.toUpperCase() ? d[0]!.toUpperCase() + d.slice(1) : d.toLowerCase());
+        let worst = "", w = 0;
+        for (const d of names) {
+          const t = text.slice(0, at) + cased(d) + text.slice(at + day.length);
+          const tw = pageWidth(inp, el, t, box) ?? 0;
+          if (tw > w) { w = tw; worst = t; }
+        }
+        if (!(w > box.w + 0.5)) continue;
+        const wide: Box = { x: leftOf(el, box, w), y: box.y, w, h: box.h };
+        for (const o of others) {
+          if (markEl.contains(o) || o.contains(markEl)) continue;
+          const ob = pageBox(svg, o);
+          if (!ob) continue;
+          const over = (p: Box) => Math.min(p.x + p.w, ob.x + ob.w) - Math.max(p.x, ob.x) > 0.5 && Math.min(p.y + p.h, ob.y + ob.h) - Math.max(p.y, ob.y) > 0.5;
+          if (over(box) || !over(wide)) continue;
+          const om = o.closest("[data-qid]")?.getAttribute("data-qid") ?? "";
+          const nb = nodeOfMark(index, om)?.qid ?? om;
+          out.push({ id: `weekday:${qid}`, kind: "overflow", group: qid, qid, path: node.path, basis: "computed",
+            ...(inp.approximateText ? { approximate: true } : {}), title: `The longest weekday would run into ${nb}`,
+            detail: `"${worst}" needs about ${Math.ceil(w)} points from where the text starts. Move ${nb}, or the text, or use a shorter format (%a).` });
+          break;
+        }
+        if (out.some((x) => x.id === `weekday:${node.qid}`)) break;
+      }
+      if (out.some((x) => x.id === `weekday:${node.qid}`)) break;
+    }
+  }
+}
+
 /** The contour layer of a mark: an isoband/isoline layer, or a weathermap contour part (`<map>.<contour>.isobands`). */
 function contourOf(root: JsonValue, index: Map<string, PressNode>, mark: string): { node: PressNode; layer: Obj; path: (string | number)[]; weathermap: boolean } | undefined {
   const node = nodeOfMark(index, mark);
@@ -331,7 +452,7 @@ function contours(inp: LayoutInput, out: EditorSuggestion[]): void {
 /** The A suggestions of the page as drawn now. */
 export function analyseLayout(inp: LayoutInput): EditorSuggestion[] {
   const out: EditorSuggestion[] = [];
-  for (const f of [overlaps, overflow, contours]) {
+  for (const f of [overlaps, overflow, winterOverlaps, weekdays, contours]) {
     try { f(inp, out); } catch { /* an analysis that cannot run on this page is skipped */ }
   }
   return out;

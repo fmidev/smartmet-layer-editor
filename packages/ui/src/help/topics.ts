@@ -315,6 +315,8 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["approximate", "Text measured with the browser's fonts, which may differ from the server's (the press canvas loads the server's fonts when the editor runs on the same machine)"],
       ["Overlaps", "Symbols and numbers of different towns or layers drawn over each other on the press page; a pointgrid can thin by distance (the earlier locations stay)"],
       ["Texts reach outside their columns, Names are wider…", "Table texts beyond their cells: a wider column or name column"],
+      ["Winter values would overlap", "A weather map or point grid of temperatures: at neighbouring towns a value like -25 (measured in the same font) would overlap the other, though today's do not"],
+      ["The longest weekday would run into …", "A time text of full weekday names (%A): the longest of its language (keskiviikko, torsdag, Wednesday) would reach the next thing on the page"],
       ["Winter values would reach outside their columns", "A temperature table whose numbers fit today: a value like -25 (a sign and two digits) is measured in the same font and would not; a wider column holds it"],
       ["Lines are wider than the text box, run outside the shape", "A smaller font; for Finnish and Swedish long words, qdpress hyphenation"],
       ["Jagged contours", "Contours of straight segments that look unsmoothed (calibrated on the converted maps): the Bezier filter"],

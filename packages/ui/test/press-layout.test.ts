@@ -85,6 +85,31 @@ describe("layout analysis", () => {
     expect(wide).toEqual([]);
   });
 
+  it("map temperatures: winter values (-25) at neighbouring towns that would overlap", () => {
+    const root: JsonValue = { views: [{ layers: [{ qid: "m", layer_type: "weathermap", towns: [{ name: "Iisalmi" }, { name: "Kuopio" }] }] }] };
+    // today: "+1" and "-2" side by side, apart; a winter value is 18 wide, centred on each
+    const svg = page(`<g data-qid="m"><g data-qid="m.towns1"><g data-qid="m.towns1/0"><text id="a" text-anchor="middle">+1</text></g>
+      <g data-qid="m.towns1/1"><text id="b" text-anchor="middle">-2</text></g></g></g>`, { a: [10, 10, 12, 8], b: [26, 10, 12, 8] });
+    const measure = (_t: SVGTextElement, text: string) => 6 * text.length;
+    const s = analyseLayout({ svg, root, index: qidIndex(pressTree(root)), approximateText: false, measure });
+    expect(s.map((x) => [x.title, x.detail])).toEqual([["Winter values would overlap",
+      "At Iisalmi and Kuopio a value like -25 (about 18 points) would overlap its neighbour. Use a smaller font or symbol scale, or move one town with dx/dy."]]);
+    // far enough apart: nothing
+    const apart = page(`<g data-qid="m"><g data-qid="m.towns1"><g data-qid="m.towns1/0"><text id="a" text-anchor="middle">+1</text></g>
+      <g data-qid="m.towns1/1"><text id="b" text-anchor="middle">-2</text></g></g></g>`, { a: [10, 10, 12, 8], b: [40, 10, 12, 8] });
+    expect(analyseLayout({ svg: apart, root, index: qidIndex(pressTree(root)), approximateText: false, measure })).toEqual([]);
+  });
+
+  it("a time text of full weekday names: the longest of the language that would run into its neighbour", () => {
+    const root: JsonValue = { language: "fi", views: [{ layers: [{ qid: "day", layer_type: "timetext", format: "%A %-d.%-m.", x: 10, y: 40 },
+      { qid: "logo", layer_type: "image", x: 80, y: 40 }] }] };
+    const svg = page(`<text id="t" data-qid="day">sunnuntai 29.11.</text><use id="l" data-qid="logo"/>`, { t: [10, 40, 60, 8], l: [80, 40, 10, 8] });
+    const measure = (_t: SVGTextElement, text: string) => 6 * text.length;
+    const s = analyseLayout({ svg, root, index: qidIndex(pressTree(root)), approximateText: false, measure });
+    expect(s.map((x) => [x.title, x.detail])).toEqual([["The longest weekday would run into logo",
+      "\"keskiviikko 29.11.\" needs about 108 points from where the text starts. Move logo, or the text, or use a shorter format (%a)."]]);
+  });
+
   it("a text block: lines wider than the box get a smaller font; long words hyphenation", () => {
     const root: JsonValue = { language: "fi", views: [{ layers: [{ qid: "tx", layer_type: "textblock", x: 10, y: 10, width: 100, attributes: { "font-size": "12px" } }] }] };
     const svg = page(`<g data-qid="tx"><text id="l1">Sääennuste</text><text id="l2">lyhyt rivi</text></g>`, {}, { l1: [10, 10, 125, 12], l2: [10, 24, 60, 12] });
