@@ -165,6 +165,24 @@ describe("press view", () => {
     expect(lastEdit()).toMatchObject({ label: "Rename logo to fmi_logo", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 1, "qid"], value: "fmi_logo" }] }] });
   });
 
+  it("the layer list: a filter keeps the matches and their groups; groups fold; a selection inside opens its group", async () => {
+    show();
+    await act(async () => {});
+    const names = () => Array.from(document.querySelectorAll(".press-tree .press-name")).map((b) => b.textContent);
+    expect(names()).toEqual(["page", "panel", "t", "box", "logo"]);
+    fireEvent.change(screen.getByLabelText("Filter layers"), { target: { value: "BOX" } });
+    expect(names()).toEqual(["page", "panel", "box"]);
+    fireEvent.change(screen.getByLabelText("Filter layers"), { target: { value: "textblock" } });
+    expect(names()).toEqual(["page", "panel", "t"]);
+    fireEvent.change(screen.getByLabelText("Filter layers"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fold panel" }));
+    expect(names()).toEqual(["page", "panel", "logo"]);
+    fireEvent.click(screen.getByRole("button", { name: "Direct" }));
+    fireEvent.pointerDown(el("t"), { button: 0 }); fireEvent.pointerUp(el("t"));
+    expect(names()).toEqual(["page", "panel", "t", "box", "logo"]);
+    expect(screen.getByRole("button", { name: "Fold panel" })).toBeTruthy();
+  });
+
   it("shows the server's error text", async () => {
     getTextMock.mockResolvedValue({ ok: false, status: 502, body: { error: "upstream", text: "Unknown layer_type" } });
     show();

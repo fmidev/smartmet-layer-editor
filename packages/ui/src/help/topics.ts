@@ -74,6 +74,8 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["V, or the Select tool", "A click selects a whole group"],
       ["A, or the Direct tool", "A click selects one layer inside a group, or one station of a point grid"],
       ["Pointing at the page", "Tints and names what a click there would select (with the current tool, inside the group entered; every copy of a repeat's layer); nothing for locked items"],
+      ["Filter layers", "Keeps the rows whose name or type contains the text, with the groups they are in"],
+      ["▾ ▸ in the layer list", "Folds a group's rows away, or shows them again; selecting a layer inside opens its group"],
       ["Pointing at a row of the layer list", "Tints that item on the page (every copy of a repeat's layer); pointing at the page tints the row of what a click would select"],
       ["Shift-click", "Adds to or removes from the selection"],
       ["Reference", "Lays the page the newspaper printed over the rendered one (when Slayer was started with --references <dir>): pick the date, set the opacity; Difference (at full strength) turns what matches black so only the differences stand out. Remembered per product in this browser"],

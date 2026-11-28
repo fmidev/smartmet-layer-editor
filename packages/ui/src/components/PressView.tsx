@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { alignDeltas, renameEdits, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { walkPress, alignDeltas, renameEdits, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
@@ -90,6 +90,19 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   useHelpTopic("press-canvas");
   const tree = useMemo(() => pressTree(root ?? null), [root]);
   const reference = useReference(file);
+  // the layer list: a filter of names and types, and folded groups (this session)
+  const [filter, setFilter] = useState("");
+  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const shownRows = useMemo(() => {
+    const f = filter.trim().toLowerCase();
+    if (f === "") return undefined;
+    const out = new Set<PressNode>();
+    for (const n of walkPress(tree)) {
+      if (!(n.qid ?? "").toLowerCase().includes(f) && !n.kind.toLowerCase().includes(f)) continue;
+      for (let p: PressNode | undefined = n; p && !out.has(p); p = p.parent) out.add(p);
+    }
+    return out;
+  }, [filter, tree]);
   const index = useMemo(() => qidIndex(tree), [tree]);
   const [svgText, setSvgText] = useState<string>();
   const [problem, setProblem] = useState<string>();
@@ -178,6 +191,16 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     }
     return () => timers.forEach(clearTimeout);
   }, [file, hash, refresh, time, runtimeF.value, dayshiftF.value, again]);
+
+  // A selection inside a folded group opens it.
+  useEffect(() => {
+    setFolded((f) => {
+      if (f.size === 0) return f;
+      const open = new Set(f);
+      for (const q of selected) for (let p = index.get(q.replace(/\/\d+$/, ""))?.parent; p; p = p.parent) if (p.qid !== undefined) open.delete(p.qid);
+      return open.size === f.size ? f : open;
+    });
+  }, [selected, index]);
 
   // Selection that no longer exists (after an undo, ungroup, edit elsewhere) is dropped.
   useEffect(() => {
@@ -857,7 +880,9 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       {unmarked && <p className="note">No layer has a qid: add qids to the layers to select them on the page.</p>}
       <div className="press-body">
         <aside className="press-layers" aria-label="Layers">
+          <input className="press-filter" type="search" aria-label="Filter layers" placeholder="Filter layers by name or type" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <PressLayers nodes={tree} selected={selected} hidden={hidden} locked={locked} isolation={isolation}
+            shown={shownRows} folded={folded} onFold={(q) => toggle(folded, q, setFolded)}
             hovered={shownHover?.replace(/\/\d+$/, "")}
             onPick={selectFromList} onHide={(q) => toggle(hidden, q, setHidden)} onLock={(q) => toggle(locked, q, setLocked)}
             onHover={(q) => { hoverAt.current = undefined; setHoverMark(undefined); setHover(q); }} />
@@ -965,21 +990,30 @@ function SelectionOverlay({ svg, boxes, guides, hover, onResizeStart, extra }: {
   );
 }
 
-function PressLayers({ nodes, selected, hidden, locked, isolation, hovered, onPick, onHide, onLock, onHover }: {
+function PressLayers({ nodes, selected, hidden, locked, isolation, hovered, shown, folded, onFold, onPick, onHide, onLock, onHover }: {
   nodes: PressNode[]; selected: string[]; hidden: Set<string>; locked: Set<string>; isolation: string | undefined;
+  /** the rows a filter keeps (undefined: no filter) */
+  shown: Set<PressNode> | undefined;
+  /** groups whose rows are folded away (ignored while filtering) */
+  folded: Set<string>; onFold: (q: string) => void;
   /** the qid a click on the page would select now: its row is tinted */
   hovered: string | undefined;
   onPick: (n: PressNode, extend: boolean) => void; onHide: (q: string) => void; onLock: (q: string) => void;
   /** the pointer entered (a qid) or left (undefined) a row */
   onHover: (q: string | undefined) => void;
 }) {
-  if (nodes.length === 0) return null;
+  const rows = shown ? nodes.filter((n) => shown.has(n)) : nodes;
+  if (rows.length === 0) return null;
   return (
     <ul className="press-tree">
-      {nodes.map((n, i) => (
+      {rows.map((n, i) => (
         <li key={i} className={[n.qid !== undefined && selected.includes(n.qid) ? "sel" : "", n.qid === isolation ? "iso" : ""].join(" ").trim() || undefined}>
           <span className={n.qid !== undefined && n.qid === hovered ? "press-row hov" : "press-row"}
             onMouseEnter={() => { if (n.qid !== undefined && n.kind !== "view") onHover(n.qid); }} onMouseLeave={() => onHover(undefined)}>
+            {n.children.length > 0 && n.qid !== undefined && !shown
+              ? <button className="icon press-fold" aria-label={`${folded.has(n.qid) ? "Unfold" : "Fold"} ${n.qid}`} title={folded.has(n.qid) ? "Show its layers" : "Hide its layers in this list"}
+                  onClick={() => onFold(n.qid!)}>{folded.has(n.qid) ? "▸" : "▾"}</button>
+              : <span className="press-fold-space" />}
             {n.qid !== undefined && n.kind !== "view" && <>
               <button className="icon" aria-pressed={hidden.has(n.qid)} aria-label={`${hidden.has(n.qid) ? "Show" : "Hide"} ${n.qid}`} title="Hide on the page (not saved)" onClick={() => onHide(n.qid!)}>{hidden.has(n.qid) ? "◌" : "●"}</button>
               <button className="icon" aria-pressed={locked.has(n.qid)} aria-label={`${locked.has(n.qid) ? "Unlock" : "Lock"} ${n.qid}`} title="Lock: not selectable on the page (not saved)" onClick={() => onLock(n.qid!)}>{locked.has(n.qid) ? "🔒" : "·"}</button>
@@ -989,7 +1023,8 @@ function PressLayers({ nodes, selected, hidden, locked, isolation, hovered, onPi
             </button>
             <span className="note" title={n.layersFrom ? `Its layers come from ${n.layersFrom}; they are edited there` : undefined}> {n.kind}{n.group ? " group" : ""}{n.layersFrom ? `, layers from ${n.layersFrom.replace(/^(ref|json):/, "")}` : ""}</span>
           </span>
-          {n.children.length > 0 && <PressLayers nodes={n.children} selected={selected} hidden={hidden} locked={locked} isolation={isolation} hovered={hovered} onPick={onPick} onHide={onHide} onLock={onLock} onHover={onHover} />}
+          {n.children.length > 0 && (shown || n.qid === undefined || !folded.has(n.qid)) && <PressLayers nodes={n.children} selected={selected} hidden={hidden} locked={locked} isolation={isolation} hovered={hovered}
+            shown={shown} folded={folded} onFold={onFold} onPick={onPick} onHide={onHide} onLock={onLock} onHover={onHover} />}
         </li>
       ))}
     </ul>
