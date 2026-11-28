@@ -287,7 +287,9 @@ function MapTime({ obj, path, onEdit }: { obj: Obj; path: JsonPath; onEdit: Edit
   );
 }
 
-export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: JsonPath; blocks: PressBlocksDto | undefined; onEdit: Edit }) {
+export function WeathermapForm({ obj, path, blocks, onEdit, onRegion }: { obj: Obj; path: JsonPath; blocks: PressBlocksDto | undefined; onEdit: Edit;
+  /** opens the region picker (a group of municipalities as the map's fill, lines and mask) */
+  onRegion?: () => void }) {
   useHelpTopic("press-block");
   const scales = blocks?.isobands ?? [];
   const shapes = blocks?.shapes ?? [];
@@ -315,6 +317,11 @@ export function WeathermapForm({ obj, path, blocks, onEdit }: { obj: Obj; path: 
         <AreaLink area={obj.area} blocks={blocks} />
       </div>
       {contours.length > 0 && !obj.area && <p className="note">Contours need an area.</p>}
+      {onRegion && <div className="press-block-row">
+        <button title="A group of municipalities (or other areas) as the map's fill, lines and mask, simplified together" onClick={onRegion}>Region…</button>
+        {isObj(obj.background) && typeof obj.background.map === "string" && obj.background.map.startsWith("json:shapes/region-")
+          && <span className="note">{obj.background.map.replace(/^json:shapes\/|\.json$/g, "")}</span>}
+      </div>}
       <MapTime obj={obj} path={path} onEdit={onEdit} />
       <div className="press-block-row">
         <span className="note">Mask</span>

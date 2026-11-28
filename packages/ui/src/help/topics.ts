@@ -168,11 +168,26 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: "press-region", title: "Region of a weather map", category: "Press", level: 3,
+    intro: "A group of municipalities (or other areas of a GIS table) as the map's fill, lines and mask, simplified together on the server so that neighbours keep one border. Needs Slayer started with --gis user@host:port/database (the password in ~/.pgpass).",
+    rows: [
+      ["Areas", "Tick municipalities, or a group's box for all of it (a maakunta); Search narrows the list"],
+      ["Region name", "The file: layers/shapes/region-<name>.json of the customer"],
+      ["Simplification (px)", "How much the outline and the lines are simplified, in pixels of the page; one value for all the customer's regional maps (it starts from theirs)"],
+      ["Smallest island (km²)", "Islands smaller than this are left out"],
+      ["Apply to all regional maps", "Gives every region of the customer this simplification and smallest island, in one change"],
+      ["The page", "Shows the region while you choose; nothing is saved before Save region"],
+      ["Fitted to the towns", "The map's area is chosen so that its hand-placed towns stay where they are; the distance says how well the old map fits"],
+      ["Not in the table", "Chosen areas the table no longer has (merged municipalities)"],
+    ],
+  },
+  {
     id: "press-block", title: "Press block", category: "Press", level: 3,
     intro: "A block is one layer in the file that the server draws as many parts: a weather map (contours under symbols and temperatures at towns, either part optional) or a superblock made from a definition of the customer. A click on any part selects the block.",
     rows: [
       ["When: Day, Hour, local time or UTC", "The time the map shows (its at): days from the product day; empty is the product time"],
       ["Drag the block, or ← → ↑ ↓", "Moves it (its x, y)"],
+      ["Region…", "A group of municipalities as the weather map's fill, lines and mask, simplified together (see its own help)"],
       ["Drag the corner handle", "Resizes a weather map (its width, height)"],
       ["Area, Symbols, Colours", "The customer's area presets, symbol sets with a mapping and isoband scales"],
       ["Contours: Add contours, ×", "Adds or removes a contoured parameter; contours are drawn under the towns, in order"],

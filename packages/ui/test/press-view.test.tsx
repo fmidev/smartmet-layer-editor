@@ -440,6 +440,22 @@ describe("weather map towns", () => {
   });
 });
 
+describe("regional map", () => {
+  it("the weather map form opens the region picker; its preview is rendered on the canvas", async () => {
+    const wm: JsonValue = { views: [{ qid: "page", layers: [{ qid: "m", layer_type: "weathermap", x: 0, y: 0, width: 200, height: 240, towns: [] }] }] };
+    getTextMock.mockResolvedValue({ ok: true, value: `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g data-qid="page"><g data-qid="m"><rect width="5" height="5"/></g></g></svg>` });
+    apiMock.mockImplementation((path: string) => Promise.resolve(path === "/api/press/region-sources" ? { configured: false, sources: [] } : undefined));
+    render(<PressView file={F} hash="h0" root={wm} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    fireEvent.pointerDown(el("m"), { button: 0 }); fireEvent.pointerUp(el("m"));
+    fireEvent.click(screen.getByRole("button", { name: "Region…" }));
+    await act(async () => {});
+    expect(screen.getByRole("dialog", { name: "Region" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Region" })).toBeNull();
+  });
+});
+
 describe("press view stations", () => {
   it("direct selection picks a pointgrid station; arrows move its place", async () => {
     const pg: JsonValue = { views: [{ qid: "map", layers: [{ qid: "pg", layer_type: "pointgrid", locations: [

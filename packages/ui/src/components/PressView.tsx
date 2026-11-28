@@ -35,6 +35,7 @@ import { PressPalette } from "./PressPalette";
 import { PressSettingsFile } from "./PressSettingsFile";
 import { PressShape, type Pt } from "./PressShape";
 import { ReferenceControl, ReferenceImage, useReference } from "./PressReference";
+import { RegionPicker, type RegionSave } from "./PressRegion";
 import { useHelpTopic } from "../help/Help";
 
 export interface PressViewProps {
@@ -99,6 +100,9 @@ function toUserVector(el: SVGGraphicsElement, dx: number, dy: number): [number, 
 export function PressView({ file, hash, root, resolved, refresh, onSaved, notify }: PressViewProps) {
   const tree = useMemo(() => pressTree(root ?? null), [root]);
   const reference = useReference(file);
+  // the region picker of a weather map, and the substitutions that preview its region on the canvas
+  const [regionFor, setRegionFor] = useState<string>();
+  const [previewSubst, setPreviewSubst] = useState<{ [k: string]: JsonValue }>();
   // Simple (the default): the basic tools, and of a layer its template fields; Advanced: everything. Per browser.
   const MODE = "slayer.press.mode";
   const [advanced, setAdvancedState] = useState(() => { try { return localStorage.getItem(MODE) === "advanced"; } catch { return false; } });
@@ -182,6 +186,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     if (time !== "") params.time = iso(time);
     if (runtimeF.value !== "") params.runtime = iso(runtimeF.value);
     if (dayshiftF.value !== "") params.dayshift = dayshiftF.value;
+    if (previewSubst) params.subst = JSON.stringify(previewSubst);
     // the same page at the same times: only the file has changed since
     const key = JSON.stringify(params);
     shownKey.current = key;
@@ -208,7 +213,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       void fetchPage();
     }
     return () => timers.forEach(clearTimeout);
-  }, [file, hash, refresh, time, runtimeF.value, dayshiftF.value, again]);
+  }, [file, hash, refresh, time, runtimeF.value, dayshiftF.value, again, JSON.stringify(previewSubst)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A selection inside a folded group opens it.
   useEffect(() => {
@@ -642,6 +647,24 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     tab.location.href = URL.createObjectURL(r.value);
   };
 
+  // A region and the map's edits in one save (press regional maps design)
+  const saveRegion = async (s: RegionSave): Promise<boolean> => {
+    setBusy(true);
+    try {
+      const edits = [...s.files, ...(s.product.length ? [{ file, baseHash: hashRef.current, json: s.product }] : [])];
+      const out = await saveBatch({ edits, label: s.label });
+      if (out.kind === "saved") {
+        const h = out.response.files.find((f) => f.file === file)?.hash;
+        if (h) hashRef.current = h;
+        await onSaved();
+        return true;
+      }
+      notify({ kind: "error", text: out.kind === "conflict" ? "A file changed meanwhile; it was read again, try once more." : out.kind === "refused" ? out.reason : out.message });
+      if (out.kind === "conflict") await onSaved();
+      return false;
+    } finally { setBusy(false); }
+  };
+
   const ungroup = () => {
     const g = selected.length === 1 ? index.get(selected[0]!) : undefined;
     if (!g?.group) { notify({ kind: "note", text: "Select one group to ungroup" }); return; }
@@ -912,7 +935,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     }
     // A block: its form first, then all its settings.
     const dto = typeof blocks === "object" ? blocks : undefined;
-    const form = !obj ? undefined : type === MAP_BLOCK_TYPE ? <WeathermapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
+    const form = !obj ? undefined : type === MAP_BLOCK_TYPE ? <WeathermapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} {...(customerOf(file) ? { onRegion: () => setRegionFor(n.qid) } : {})} />
       : type === "superblock" ? <SuperblockForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
       : type === "table" ? <TableForm obj={obj} path={n.path} blocks={dto} onEdit={edit}
         onCreate={(f, text, edits, label) => { void save({ ok: true, edits }, label, { file: f, text }); }} />
@@ -1054,6 +1077,14 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
         })()}
       </div>
       {addingBlock && customerOf(file) && <PressAddBlock customer={customerOf(file)!} blocks={blocks} onCancel={() => setAddingBlock(false)} onAdd={(c) => { void addBlock(c); }} />}
+      {regionFor !== undefined && customerOf(file) && index.get(regionFor) && (() => {
+        const rn = index.get(regionFor)!;
+        const rv = valueOf(rn);
+        return rv !== null && typeof rv === "object" && !Array.isArray(rv)
+          ? <RegionPicker customer={customerOf(file)!} map={rv} mapPath={rn.path} shapes={typeof blocks === "object" ? blocks.shapes : []}
+              onPreview={setPreviewSubst} onSave={saveRegion} onClose={() => { setRegionFor(undefined); setPreviewSubst(undefined); }} />
+          : null;
+      })()}
       {cataloguing && customerOf(file) && <PressCatalogue customer={customerOf(file)!} blocks={blocks} onCancel={() => setCataloguing(false)} onPick={(i) => { void addFromCatalogue(i); }} />}
       {picking && customerOf(file) && <PressImagePicker customer={customerOf(file)!} onCancel={() => setPicking(false)} onPick={(sym) => { setPicking(false); void addLayer("image", sym); }} />}
       {problem && <p className="error" role="alert">{problem}</p>}
