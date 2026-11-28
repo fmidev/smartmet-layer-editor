@@ -2,11 +2,11 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { timesToRepeatEdits, templateFields, applyJsonEdits, pasteLayers, walkPress, alignDeltas, renameEdits, stackEdits, type StackHow, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { moveArea, timesToRepeatEdits, templateFields, applyJsonEdits, pasteLayers, walkPress, alignDeltas, renameEdits, stackEdits, type StackHow, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText, getBlob } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
-import { Field, PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
+import { areaOf, Field, PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
 import { DataRow, FontRow, TableForm } from "./PressTable";
 import { ChartForm } from "./PressChart";
 import { RepeatForm } from "./PressRepeat";
@@ -103,6 +103,9 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   const reference = useReference(file);
   // the region picker of a weather map
   const [regionFor, setRegionFor] = useState<string>();
+  // Move content: a drag on this weather map pans its area instead of moving the map
+  const [contentFor, setContentFor] = useState<string>();
+  const pan = useRef<{ x: number; y: number; moved: boolean; els: { el: Element; base: string | null }[] } | undefined>(undefined);
   // Simple (the default): the basic tools, and of a layer its template fields; Advanced: everything. Per browser.
   const MODE = "slayer.press.mode";
   const [advanced, setAdvancedState] = useState(() => { try { return localStorage.getItem(MODE) === "advanced"; } catch { return false; } });
@@ -435,6 +438,17 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (busy || e.button !== 0) return;
     host.current?.focus();
+    // Move content: a drag on the map pans its parts (background, contours, overlays, towns), saved as its area
+    const contentNode = contentFor !== undefined ? index.get(contentFor) : undefined;
+    const hitN = contentNode ? hitNode(e.target) : undefined;
+    if (contentNode && hitN && (hitN === contentNode || within(hitN, new Set([contentNode])))) {
+      const re = new RegExp(`(^|\\.)${contentFor!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\.\\d+)?\\.`);
+      const els = Array.from(host.current?.querySelectorAll(MARK) ?? []).filter((el) => re.test(el.getAttribute("data-qid")!)).map((el) => ({ el, base: el.getAttribute("transform") }));
+      pan.current = { x: e.clientX, y: e.clientY, moved: false, els };
+      setHover(undefined);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      return;
+    }
     const q = pickAt(e.target);
     if (q === undefined) {
       if (!e.shiftKey) setSelected([]);
@@ -457,6 +471,18 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const pc = pan.current;
+    if (pc) {
+      const sx = e.clientX - pc.x, sy = e.clientY - pc.y;
+      if (!pc.moved && Math.hypot(sx, sy) < 3) return;
+      pc.moved = true;
+      for (const { el, base } of pc.els) {
+        const p = el.parentElement as unknown as SVGGraphicsElement | null;
+        const [ux, uy] = p ? toUserVector(p, sx, sy) : [sx, sy];
+        el.setAttribute("transform", `translate(${ux},${uy})${base ? ` ${base}` : ""}`);
+      }
+      return;
+    }
     const mq = marquee.current;
     if (mq) {
       if (!mq.moved && Math.hypot(e.clientX - mq.x0, e.clientY - mq.y0) < 3) return;
@@ -494,6 +520,25 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   };
 
   const onPointerUp = (e?: PointerEvent<HTMLDivElement>) => {
+    const pc = pan.current;
+    if (pc) {
+      pan.current = undefined;
+      const n = contentFor !== undefined ? index.get(contentFor) : undefined;
+      const v = n ? valueOf(n) : undefined;
+      if (!pc.moved || !e || !n || v === null || typeof v !== "object" || Array.isArray(v)) return;
+      // the drag in the map's own units (the block's coordinates)
+      const blockEl = Array.from(host.current?.querySelectorAll(MARK) ?? []).find((el) => el.getAttribute("data-qid") === contentFor) as SVGGraphicsElement | undefined;
+      const [ux, uy] = blockEl ? toUserVector(blockEl, e.clientX - pc.x, e.clientY - pc.y) : [e.clientX - pc.x, e.clientY - pc.y];
+      const area = areaOf(v, typeof blocks === "object" ? blocks : undefined);
+      const r = area ? moveArea(area, { pan: [ux, uy] }, typeof v.width === "number" ? v.width : 0, typeof v.height === "number" ? v.height : 0) : { problem: "The map has no area to move" };
+      if (typeof r.problem === "string") {
+        for (const { el, base } of pc.els) { if (base === null) el.removeAttribute("transform"); else el.setAttribute("transform", base); }
+        notify({ kind: "error", text: r.problem });
+        return;
+      }
+      void save({ ok: true, edits: [{ op: "set", path: [...n.path, "area"], value: r }] }, `Move the content of ${contentFor}`);
+      return;
+    }
     const mq = marquee.current;
     if (mq) {
       marquee.current = undefined;
@@ -935,7 +980,8 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     }
     // A block: its form first, then all its settings.
     const dto = typeof blocks === "object" ? blocks : undefined;
-    const form = !obj ? undefined : type === MAP_BLOCK_TYPE ? <WeathermapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} {...(customerOf(file) ? { onRegion: () => setRegionFor(n.qid) } : {})} />
+    const form = !obj ? undefined : type === MAP_BLOCK_TYPE ? <WeathermapForm obj={obj} path={n.path} blocks={dto} onEdit={edit} {...(customerOf(file) ? { onRegion: () => setRegionFor(n.qid) } : {})}
+        {...(n.qid !== undefined ? { content: { on: contentFor === n.qid, toggle: () => setContentFor((c) => (c === n.qid ? undefined : n.qid)) } } : {})} />
       : type === "superblock" ? <SuperblockForm obj={obj} path={n.path} blocks={dto} onEdit={edit} />
       : type === "table" ? <TableForm obj={obj} path={n.path} blocks={dto} onEdit={edit}
         onCreate={(f, text, edits, label) => { void save({ ok: true, edits }, label, { file: f, text }); }} />

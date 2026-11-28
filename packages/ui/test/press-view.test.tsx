@@ -657,6 +657,28 @@ describe("align and distribute", () => {
     expect(screen.getByLabelText("Selection size").textContent).toBe("x 10 y 10 · 80 × 40 pt (28.2 × 14.1 mm)");
   });
 
+  it("Move content: a drag pans the selected map's area; the zoom buttons scale it", async () => {
+    const area = { projection: { crs: "EPSG:3067", x1: 400000, y1: 6800000, x2: 600000, y2: 7100000 } };
+    const mp: JsonValue = { views: [{ qid: "page", layers: [{ qid: "m", layer_type: "weathermap", x: 0, y: 0, width: 200, height: 300, area }] }] };
+    getTextMock.mockResolvedValue({ ok: true, value: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300" viewBox="0 0 200 300"><g data-qid="page">
+      <g data-qid="m"><rect data-qid="m.background" x="0" y="0" width="200" height="300"/></g></g></svg>` });
+    render(<PressView file={F} hash="h0" root={mp} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    fireEvent.pointerDown(el("m.background"), { button: 0, clientX: 0, clientY: 0 }); fireEvent.pointerUp(el("m.background"));
+    fireEvent.click(screen.getByRole("button", { name: "Move content" }));
+    expect(screen.getByRole("button", { name: "Move content" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.pointerDown(el("m.background"), { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(el("m.background"), { clientX: 10, clientY: 20 });
+    fireEvent.pointerUp(el("m.background"), { clientX: 10, clientY: 20 });
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Move the content of m", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 0, "area"],
+      value: { projection: { crs: "EPSG:3067", x1: 390000, x2: 590000, y1: 6820000, y2: 7120000 } } }] }] });
+    fireEvent.click(screen.getByRole("button", { name: "Zoom content in" }));
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Zoom the content of m in", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 0, "area"],
+      value: { projection: { x1: 420000, x2: 580000, y1: 6830000, y2: 7070000 } } }] }] });
+  });
+
   it("one item aligns to the page; distributing evens the gaps", async () => {
     await showA();
     pick("b");

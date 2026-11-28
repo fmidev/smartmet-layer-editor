@@ -3,7 +3,7 @@
 // isoband scales, superblock definitions — comes from /api/press/blocks.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { conditionOf, intersectOf, itemsOfShow, MAP_SHOW, MAP_TOWNS, parseParameter, superblockProblems, type JsonEdit, type JsonPath, type JsonValue, type SuperblockParameter } from "@smartmet-layer-editor/core";
+import { conditionOf, intersectOf, itemsOfShow, MAP_SHOW, MAP_TOWNS, parseParameter, superblockProblems, type JsonEdit, type JsonPath, type JsonValue, type SuperblockParameter, moveArea } from "@smartmet-layer-editor/core";
 import type { PressBlocksDto } from "@smartmet-layer-editor/server/dto";
 import { api } from "../api";
 import { formatRoute } from "../route";
@@ -287,7 +287,18 @@ function MapTime({ obj, path, onEdit }: { obj: Obj; path: JsonPath; onEdit: Edit
   );
 }
 
-export function WeathermapForm({ obj, path, blocks, onEdit, onRegion }: { obj: Obj; path: JsonPath; blocks: PressBlocksDto | undefined; onEdit: Edit;
+/** The map's area as an object: an inline area, or a preset's projection (and grid) when the map names one. */
+export function areaOf(obj: Obj, blocks: PressBlocksDto | undefined): Obj | undefined {
+  if (isObj(obj.area)) return obj.area;
+  if (typeof obj.area !== "string") return undefined;
+  const a = blocks?.areas.find((x) => x.name === obj.area);
+  if (!a?.projection) return undefined;
+  return { projection: a.projection, ...(a.gridProducer !== undefined && a.cellM !== undefined ? { grid: { producer: a.gridProducer, cell_m: a.cellM } } : {}) };
+}
+
+export function WeathermapForm({ obj, path, blocks, onEdit, onRegion, content }: { obj: Obj; path: JsonPath; blocks: PressBlocksDto | undefined; onEdit: Edit;
+  /** the canvas mode in which a drag pans the map's area (its content) instead of moving the map */
+  content?: { on: boolean; toggle: () => void };
   /** opens the region picker (a group of municipalities as the map's fill, lines and mask) */
   onRegion?: () => void }) {
   useHelpTopic("press-block");
@@ -322,6 +333,25 @@ export function WeathermapForm({ obj, path, blocks, onEdit, onRegion }: { obj: O
         {isObj(obj.background) && typeof obj.background.map === "string" && obj.background.map.startsWith("json:shapes/region-")
           && <span className="note">{obj.background.map.replace(/^json:shapes\/|\.json$/g, "")}</span>}
       </div>}
+      {(() => {
+        // the map's content: its area panned on the canvas, or zoomed about its centre
+        const area = areaOf(obj, blocks);
+        const w = typeof obj.width === "number" ? obj.width : 0, h = typeof obj.height === "number" ? obj.height : 0;
+        if (!area || !(w > 0 && h > 0)) return null;
+        const zoom = (f: number) => {
+          const r = moveArea(area, { zoom: f }, w, h);
+          if (!("problem" in r)) onEdit([{ op: "set", path: [...path, "area"], value: r }], `Zoom the content of ${typeof obj.qid === "string" ? obj.qid : "the map"} ${f > 1 ? "in" : "out"}`);
+        };
+        return (
+          <div className="press-block-row">
+            <span className="note">Content</span>
+            {content && <button aria-pressed={content.on} onClick={content.toggle} title="While on, a drag on the map moves its geography (its area) instead of the map; towns placed by hand stay">Move content</button>}
+            <button aria-label="Zoom content out" title="Shows more ground (the area 25 % larger)" onClick={() => zoom(1 / 1.25)}>−</button>
+            <button aria-label="Zoom content in" title="Shows less ground (the area 20 % smaller)" onClick={() => zoom(1.25)}>+</button>
+            {typeof obj.area === "string" && <span className="note">(changes make the preset {obj.area} an inline area of this map)</span>}
+          </div>
+        );
+      })()}
       <MapTime obj={obj} path={path} onEdit={onEdit} />
       <div className="press-block-row">
         <span className="note">Mask</span>

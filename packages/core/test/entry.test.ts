@@ -168,6 +168,7 @@ describe("package entries", () => {
         "walkPress",
         "groupEdits",
         "moveEdits",
+        "moveArea",
         "moveKind",
         "ungroupEdits",
         "repeatEdits",

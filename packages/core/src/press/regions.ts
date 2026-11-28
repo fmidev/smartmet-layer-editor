@@ -95,3 +95,29 @@ export function timesToRepeatEdits(product: JsonValue, qid: string): PressEditRe
   const index = node.path[node.path.length - 1] as number;
   return { ok: true, edits: [{ op: "remove", path: node.path }, { op: "insert", path: list, index, value: repeat }] };
 }
+
+/**
+ * A weather map's area moved on the page: `pan` drags the content by (dx, dy) page units (right, down), `zoom`
+ * shows the content `zoom` times larger about the centre. The area is an inline `{projection: {x1, y1, x2, y2,
+ * ...}, ...}`; its other keys stay. An area by its centre (cx, cy, resolution) is not moved here.
+ */
+export function moveArea(area: JsonValue | undefined, op: { pan: [number, number] } | { zoom: number }, width: number, height: number): Obj | { problem: string } {
+  if (!(width > 0 && height > 0)) return { problem: "The map has no width and height" };
+  const p = isObj(area) && isObj(area.projection) ? area.projection : undefined;
+  if (!p) return { problem: "The map has no area to move" };
+  const { x1, y1, x2, y2 } = p;
+  if (typeof x1 !== "number" || typeof y1 !== "number" || typeof x2 !== "number" || typeof y2 !== "number")
+    return { problem: "The area is given by its centre and resolution: change cx, cy and resolution in its settings" };
+  const r = (v: number) => Math.round(v * 1000) / 1000;
+  let box: { x1: number; y1: number; x2: number; y2: number };
+  if ("pan" in op) {
+    const ex = (x2 - x1) / width, ey = (y2 - y1) / height;
+    const [dx, dy] = op.pan;
+    box = { x1: r(x1 - dx * ex), x2: r(x2 - dx * ex), y1: r(y1 + dy * ey), y2: r(y2 + dy * ey) };
+  } else {
+    if (!(op.zoom > 0)) return { problem: "The zoom must be more than 0" };
+    const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, hw = (x2 - x1) / 2 / op.zoom, hh = (y2 - y1) / 2 / op.zoom;
+    box = { x1: r(cx - hw), x2: r(cx + hw), y1: r(cy - hh), y2: r(cy + hh) };
+  }
+  return { ...(area as Obj), projection: { ...p, ...box } };
+}

@@ -192,6 +192,8 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["When: Day, Hour, local time or UTC", "The time the map shows (its at): days from the product day; empty is the product time"],
       ["Drag the block, or ← → ↑ ↓", "Moves it (its x, y)"],
       ["Region…", "A group of municipalities as the weather map's fill, lines and mask, simplified together (see its own help)"],
+      ["Content: Move content", "While on, a drag on the map moves its geography (its area) instead of the map; towns placed by hand stay where they are. A map with an area preset gets an inline copy of it, moved"],
+      ["Content: − +", "Shows more or less ground, about the map's centre"],
       ["Drag the corner handle", "Resizes a weather map (its width, height)"],
       ["Area, Symbols, Colours", "The customer's area presets, symbol sets with a mapping and isoband scales"],
       ["Contours: Add contours, ×", "Adds or removes a contoured parameter; contours are drawn under the towns, in order"],
