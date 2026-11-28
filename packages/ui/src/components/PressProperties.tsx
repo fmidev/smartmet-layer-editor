@@ -3,6 +3,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { fieldKind, panelSettings, structSettings, type JsonEdit, type JsonPath, type JsonValue, type SettingDoc } from "@smartmet-layer-editor/core";
+import { Fold } from "./Fold";
 
 type Obj = { [k: string]: JsonValue };
 const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -22,16 +23,25 @@ export interface PressPropertiesProps {
   readOnly?: string;
   /** only the settings given: no fields for the other keys of the value (the simple mode's template fields) */
   only?: boolean;
+  /** collapsible under its title: the section's id and whether it starts open */
+  fold?: { id: string; defaultOpen: boolean };
   onEdit: (edits: JsonEdit[], label: string) => void;
 }
 
-export function PressProperties({ title, value, path, settings, readOnly, only, onEdit }: PressPropertiesProps) {
+export function PressProperties({ title, value, path, settings, readOnly, only, fold, onEdit }: PressPropertiesProps) {
   const obj = isObj(value) ? value : {};
   return (
     <section className="press-props" aria-label={`Properties of ${title}`}>
-      <h3>{title}</h3>
-      {readOnly && <p className="note">{readOnly}</p>}
-      <Fields obj={obj} exists={isObj(value)} path={path} settings={settings} disabled={!!readOnly} onEdit={onEdit} only={only === true} />
+      {fold
+        ? <Fold id={fold.id} defaultOpen={fold.defaultOpen} title={title}>
+            {readOnly && <p className="note">{readOnly}</p>}
+            <Fields obj={obj} exists={isObj(value)} path={path} settings={settings} disabled={!!readOnly} onEdit={onEdit} only={only === true} />
+          </Fold>
+        : <>
+            <h3>{title}</h3>
+            {readOnly && <p className="note">{readOnly}</p>}
+            <Fields obj={obj} exists={isObj(value)} path={path} settings={settings} disabled={!!readOnly} onEdit={onEdit} only={only === true} />
+          </>}
     </section>
   );
 }

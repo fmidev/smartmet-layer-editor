@@ -15,16 +15,17 @@ const LIST = { available: true, producers: [
   { name: "pal_skandinavia", aliases: ["pal"], files: 1 }, { name: "kriging_suomi_snow", aliases: [], files: 0 },
 ] };
 const onPick = vi.fn();
-beforeEach(() => { apiMock.mockReset(); onPick.mockReset(); apiMock.mockResolvedValue(LIST); });
+beforeEach(() => { localStorage.clear(); apiMock.mockReset(); onPick.mockReset(); apiMock.mockResolvedValue(LIST); });
 afterEach(cleanup);
 
 describe("data sources of a product", () => {
-  it("each producer: data or not, and the layers using it; opened when one lacks data", async () => {
+  it("each producer: data or not, and the layers using it; folded, the heading counting those without data", async () => {
     render(<DataSources root={product} onPick={onPick} />);
     await act(async () => {});
     expect(apiMock).toHaveBeenCalledWith("/api/smartmet/producers");
-    const fold = screen.getByText(/Data sources \(3, 1 without data\)/).closest("details")!;
-    expect(fold.open).toBe(true);
+    const fold = screen.getByText(/Data sources/).closest("details")!;
+    expect(fold.querySelector("summary")!.textContent).toBe("Data sources (3, 1 without data)");
+    expect(fold.open).toBe(false);
     const row = (p: string) => screen.getByRole("row", { name: new RegExp(`^${p}`) });
     expect(within(row("kriging_suomi_snow")).getByText("no data")).toBeTruthy();
     expect(within(row("pal_skandinavia")).getByText("data")).toBeTruthy();
@@ -48,7 +49,7 @@ describe("data sources of a product", () => {
     apiMock.mockResolvedValue({ available: true, producers: [{ name: "pal_skandinavia", aliases: [], files: 1 }] });
     render(<DataSources root={product} failing="kriging_suomi_snow" onPick={onPick} />);
     await act(async () => {});
-    expect(screen.getByText(/Data sources \(3, 1 without data\)/).closest("details")!.open).toBe(true);
+    expect(screen.getByText(/Data sources/).closest("details")!.querySelector("summary")!.textContent).toBe("Data sources (3, 1 without data)");
     expect(within(screen.getByRole("row", { name: /^kriging_suomi_snow/ })).getByText("no data: the page fails for it")).toBeTruthy();
   });
 

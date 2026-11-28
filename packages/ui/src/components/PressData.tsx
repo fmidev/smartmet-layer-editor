@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { producerUses, type JsonValue } from "@smartmet-layer-editor/core";
 import { api } from "../api";
+import { Fold } from "./Fold";
 
 interface ProducersDto { available: boolean; reason?: string; producers?: { name: string; aliases: string[]; files: number }[] }
 
@@ -39,8 +40,8 @@ export function DataSources({ root, failing, onPick }: { root: JsonValue | null 
   };
   const missing = uses.filter((u) => statusOf(u.producer) === "no data").length;
   return (
-    <details className="press-data" open={missing > 0}>
-      <summary>Data sources ({uses.length}{missing > 0 ? `, ${missing} without data` : ""})</summary>
+    <Fold id="data-sources" className="press-data" defaultOpen={false}
+      title={<>Data sources ({uses.length}{missing > 0 ? <>, <span className="press-data-missing">{missing} without data</span></> : ""})</>}>
       {dto && !dto.available && <p className="note">{dto.reason}</p>}
       <table>
         <tbody>
@@ -56,7 +57,7 @@ export function DataSources({ root, failing, onPick }: { root: JsonValue | null 
           })}
         </tbody>
       </table>
-    </details>
+    </Fold>
   );
 }
 

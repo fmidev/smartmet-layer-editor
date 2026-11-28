@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { templateFields, templateInfo, type JsonEdit, type JsonValue } from "@smartmet-layer-editor/core";
+import { Fold } from "./Fold";
 
 export function PressTemplate({ root, onEdit }: { root: JsonValue | undefined; onEdit: (edits: JsonEdit[], label: string) => void }) {
   const info = templateInfo(root ?? null);
@@ -18,7 +19,7 @@ export function PressTemplate({ root, onEdit }: { root: JsonValue | undefined; o
   };
   return (
     <section className="press-template" aria-label="Template">
-      <h3>Template</h3>
+      <Fold id="template" defaultOpen title="Template">
       <dl className="press-fields">
         <dt><label htmlFor="pt-title">Title</label></dt>
         <dd><Text id="pt-title" value={info?.title ?? ""} onApply={(v) => setTop("title", v)} /></dd>
@@ -43,6 +44,7 @@ export function PressTemplate({ root, onEdit }: { root: JsonValue | undefined; o
             ))}
           </ol>
         )}
+      </Fold>
     </section>
   );
 }

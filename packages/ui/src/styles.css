@@ -424,3 +424,8 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-data table { border-collapse: collapse; margin: 4px 0; font-size: 12px; }
 .press-data th, .press-data td { text-align: left; padding: 1px 6px 1px 0; vertical-align: top; }
 .press-data tr.missing th, .press-data tr.missing td:nth-child(2) { color: var(--error, #c0392b); font-weight: 600; }
+/* collapsible sections of the side panel (Fold) */
+details.fold { margin: 6px 0; }
+details.fold > summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 2px 0; }
+details.fold > summary .note { font-weight: normal; }
+.press-data-missing { color: var(--error, #c0392b); }

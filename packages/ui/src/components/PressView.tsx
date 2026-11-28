@@ -930,7 +930,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       return (
         <>
           <DataSources root={resolved ?? root} failing={problem ? /producer '([^']+)'/.exec(problem)?.[1] : undefined} onPick={(q) => setSelected([q])} />
-          {advanced && <PressProperties title="Press settings" value={press} path={["press"]} settings={pressBlockSettings()} onEdit={edit} />}
+          {advanced && <PressProperties title="Press settings" value={press} path={["press"]} settings={pressBlockSettings()} fold={{ id: "press-settings", defaultOpen: false }} onEdit={edit} />}
           {settingsFile !== undefined
             ? <PressSettingsFile productFile={file} setting={settingsFile} notify={notify} />
             : advanced && <p className="note">Set <code>settings</code> above (e.g. press/settings.json) to keep customer switches such as snow_season.</p>}

@@ -6,6 +6,7 @@ import { parseJsonDoc, type JsonEdit, type JsonValue } from "@smartmet-layer-edi
 import type { FileDto, PressVariablesDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
 import { saveBatch } from "../edit/session";
+import { Fold } from "./Fold";
 
 type Obj = { [k: string]: JsonValue };
 const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -84,7 +85,7 @@ export function PressSettingsFile({ productFile, setting, notify }: { productFil
 
   return (
     <section className="press-settings" aria-label="Customer settings">
-      <h3>Customer settings <span className="note">{where}{missing ? " (not created yet: all switches use their defaults)" : ""}</span></h3>
+      <Fold id="customer-settings" defaultOpen title={<>Customer settings <span className="note">{where}{missing ? " (not created yet: all switches use their defaults)" : ""}</span></>}>
       <table className="press-switches">
         <thead><tr><th>Switch</th><th>Value</th><th>Default dates (ddmm-ddmm)</th><th /></tr></thead>
         <tbody>
@@ -119,8 +120,7 @@ export function PressSettingsFile({ productFile, setting, notify }: { productFil
         <button disabled={busy || newSwitch.trim() === "" || Object.hasOwn(switches, newSwitch.trim())}
           onClick={() => { const n = newSwitch.trim(); setNewSwitch(""); void setSwitch(n, { value: "default" }); }}>Add switch</button>
       </p>
-      <details className="press-variables-fold">
-      <summary>Variables ({Object.keys(variables).length})</summary>
+      <Fold id="variables" className="press-variables-fold" defaultOpen={false} title={`Variables (${Object.keys(variables).length})`}>
       <p className="note">Variables are limits that the symbol mappings use (<code>"$name"</code> in a rule&apos;s range): they decide which weather symbol is drawn, e.g. light or heavy rain.</p>
       <table className="press-variables">
         <thead><tr><th>Variable</th><th>Value</th><th /></tr></thead>
@@ -140,7 +140,8 @@ export function PressSettingsFile({ productFile, setting, notify }: { productFil
         <button disabled={busy || newVar.trim() === "" || Object.hasOwn(variables, newVar.trim())}
           onClick={() => { const n = newVar.trim(); setNewVar(""); void edit("variables", n, 0, `Variable ${n}`); }}>Add variable</button>
       </p>
-      </details>
+      </Fold>
+      </Fold>
     </section>
   );
 }

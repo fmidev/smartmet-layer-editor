@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { customerFilePath, useCustomerFile } from "../press/customerFile";
+import { Fold } from "./Fold";
 
 const HEX = /^#[0-9a-f]{6}$/;
 const INKS = ["C", "M", "Y", "K"] as const;
@@ -47,7 +48,7 @@ export function PressPalette({ productFile, palette, svgText, notify }: {
 
   return (
     <section className="press-palette" aria-label="CMYK palette">
-      <h3>CMYK palette <span className="note">{where}{file.state === "missing" ? " (not created yet)" : ""}</span></h3>
+      <Fold id="palette" defaultOpen title={<>CMYK palette <span className="note">{where}{file.state === "missing" ? " (not created yet)" : ""}</span></>}>
       {dupes.length > 0 && <p className="error">The same colour twice (keys are not case sensitive): {[...new Set(dupes)].join(", ")}</p>}
       <table className="press-palette-table">
         <thead><tr><th /><th>RGB</th>{INKS.map((i) => <th key={i}>{i}</th>)}<th /></tr></thead>
@@ -82,6 +83,7 @@ export function PressPalette({ productFile, palette, svgText, notify }: {
           ))}
         </div>
       )}
+      </Fold>
     </section>
   );
 }
