@@ -242,6 +242,7 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-row { display: flex; gap: 2px; align-items: baseline; white-space: nowrap; }
 .press-tree li.sel > .press-row { background: var(--sel); }
 .press-tree li.iso > .press-row { border-left: 3px solid var(--accent); }
+.press-tree .press-row.hov { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .press-tree .icon { border: none; background: none; color: var(--muted); cursor: pointer; width: 18px; padding: 0; }
 /* layer names as plain list text, not buttons */
 .press-tree .press-name { border: none; background: none; color: var(--fg); font: inherit; padding: 0 3px; cursor: pointer; text-align: left; border-radius: 3px; }

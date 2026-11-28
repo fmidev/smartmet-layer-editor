@@ -738,7 +738,9 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       <div className="press-body">
         <aside className="press-layers" aria-label="Layers">
           <PressLayers nodes={tree} selected={selected} hidden={hidden} locked={locked} isolation={isolation}
-            onPick={selectFromList} onHide={(q) => toggle(hidden, q, setHidden)} onLock={(q) => toggle(locked, q, setLocked)} />
+            hovered={shownHover?.replace(/\/\d+$/, "")}
+            onPick={selectFromList} onHide={(q) => toggle(hidden, q, setHidden)} onLock={(q) => toggle(locked, q, setLocked)}
+            onHover={(q) => { hoverAt.current = undefined; setHoverMark(undefined); setHover(q); }} />
         </aside>
         <div className="press-canvas" tabIndex={0} aria-label="Page" onKeyDown={onKeyDown}>
           <div className="press-stage">
@@ -818,16 +820,21 @@ function SelectionOverlay({ svg, boxes, hover, onResizeStart, extra }: {
   );
 }
 
-function PressLayers({ nodes, selected, hidden, locked, isolation, onPick, onHide, onLock }: {
+function PressLayers({ nodes, selected, hidden, locked, isolation, hovered, onPick, onHide, onLock, onHover }: {
   nodes: PressNode[]; selected: string[]; hidden: Set<string>; locked: Set<string>; isolation: string | undefined;
+  /** the qid a click on the page would select now: its row is tinted */
+  hovered: string | undefined;
   onPick: (n: PressNode, extend: boolean) => void; onHide: (q: string) => void; onLock: (q: string) => void;
+  /** the pointer entered (a qid) or left (undefined) a row */
+  onHover: (q: string | undefined) => void;
 }) {
   if (nodes.length === 0) return null;
   return (
     <ul className="press-tree">
       {nodes.map((n, i) => (
         <li key={i} className={[n.qid !== undefined && selected.includes(n.qid) ? "sel" : "", n.qid === isolation ? "iso" : ""].join(" ").trim() || undefined}>
-          <span className="press-row">
+          <span className={n.qid !== undefined && n.qid === hovered ? "press-row hov" : "press-row"}
+            onMouseEnter={() => { if (n.qid !== undefined && n.kind !== "view") onHover(n.qid); }} onMouseLeave={() => onHover(undefined)}>
             {n.qid !== undefined && n.kind !== "view" && <>
               <button className="icon" aria-pressed={hidden.has(n.qid)} aria-label={`${hidden.has(n.qid) ? "Show" : "Hide"} ${n.qid}`} title="Hide on the page (not saved)" onClick={() => onHide(n.qid!)}>{hidden.has(n.qid) ? "◌" : "●"}</button>
               <button className="icon" aria-pressed={locked.has(n.qid)} aria-label={`${locked.has(n.qid) ? "Unlock" : "Lock"} ${n.qid}`} title="Lock: not selectable on the page (not saved)" onClick={() => onLock(n.qid!)}>{locked.has(n.qid) ? "🔒" : "·"}</button>
@@ -837,7 +844,7 @@ function PressLayers({ nodes, selected, hidden, locked, isolation, onPick, onHid
             </button>
             <span className="note" title={n.layersFrom ? `Its layers come from ${n.layersFrom}; they are edited there` : undefined}> {n.kind}{n.group ? " group" : ""}{n.layersFrom ? `, layers from ${n.layersFrom.replace(/^(ref|json):/, "")}` : ""}</span>
           </span>
-          {n.children.length > 0 && <PressLayers nodes={n.children} selected={selected} hidden={hidden} locked={locked} isolation={isolation} onPick={onPick} onHide={onHide} onLock={onLock} />}
+          {n.children.length > 0 && <PressLayers nodes={n.children} selected={selected} hidden={hidden} locked={locked} isolation={isolation} hovered={hovered} onPick={onPick} onHide={onHide} onLock={onLock} onHover={onHover} />}
         </li>
       ))}
     </ul>

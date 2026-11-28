@@ -16,7 +16,7 @@ pointer, not the group or layer a click selects, and cannot cover all copies of 
   small label `<qid> · <kind>` at the outline's top-left corner.
 - No hover while dragging, over an item already selected, or once the pointer leaves the page.
 - Recomputed only when the target under the pointer changes.
-- The canvas help gets a row for it. Hovering rows of the layer list is left out.
+- The canvas help gets a row for it. Pointing at a row of the layer list tints its item on the page (whatever the tool), and the row of the hovered item is tinted (added on request the same day).
 
 **Left to the builder.** The label's size (constant on screen at any zoom), the test hook (`data-hover` on the
 page host, since jsdom has no SVG geometry).

@@ -132,6 +132,23 @@ describe("press view", () => {
     expect(host().getAttribute("data-hover")).toBe("logo");
   });
 
+  it("hovering a row of the layer list shows its item on the page; hovering the page marks the row", async () => {
+    show();
+    await act(async () => {});
+    const host = () => page().querySelector(".press-host")!;
+    const row = (q: string) => screen.getByRole("button", { name: q }).closest("li")!.querySelector(".press-row")!;
+    // the row names the item itself, whatever the tool
+    fireEvent.mouseEnter(row("t"));
+    expect(host().getAttribute("data-hover")).toBe("t");
+    fireEvent.mouseLeave(row("t"));
+    expect(host().getAttribute("data-hover")).toBeNull();
+    fireEvent.pointerMove(el("t"));
+    expect(row("panel").classList.contains("hov")).toBe(true);
+    expect(row("t").classList.contains("hov")).toBe(false);
+    fireEvent.pointerLeave(host());
+    expect(row("panel").classList.contains("hov")).toBe(false);
+  });
+
   it("shows the server's error text", async () => {
     getTextMock.mockResolvedValue({ ok: false, status: 502, body: { error: "upstream", text: "Unknown layer_type" } });
     show();
