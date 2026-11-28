@@ -199,6 +199,7 @@ describe("package entries", () => {
         "renameEdits",
         "RESIZABLE",
         "shapeOf",
+        "stackEdits",
         "snapDelta",
         "shapeEdits",
         "docAt",

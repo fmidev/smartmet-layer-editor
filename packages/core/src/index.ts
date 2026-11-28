@@ -152,6 +152,7 @@ export { BLOCK_LAYERS, groupEdits, repeatEdits, makeShapeEdits, moveEdits, moveK
 export { convertEntry, countFromTimesEdits, entryForm, firstInnerTime, formatRepeatTime, MAX_REPEAT_COPIES, repeatCopies, repeatCount, repeatProblems, repeatQidClashes, repeatSetPaths, repeatSetStart, repeatSetValue, repeatTimeKeys, repeatTimes, repeatZone, timesFromCountEdits, zoneEdits, type RepeatCopy, type RepeatEntryForm, type RepeatTime } from "./press/repeat.js";
 export { alignDeltas, snapDelta, type AlignBox, type AlignHow } from "./press/align.js";
 export { renameEdits } from "./press/rename.js";
+export { stackEdits, type StackHow } from "./press/stack.js";
 export { formatTransform, isPureTranslate, parseTranslate, withTranslate } from "./press/transform.js";
 export { enumValues, fieldKind, panelSettings, structSettings, type FieldKind } from "./press/fields.js";
 export { docAt, exposeEdits, isExposed, linkedEdits, templateFields, templateInfo, type TemplateField } from "./press/template.js";

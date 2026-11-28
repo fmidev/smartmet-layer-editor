@@ -2,7 +2,7 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { walkPress, alignDeltas, renameEdits, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { walkPress, alignDeltas, renameEdits, stackEdits, type StackHow, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
@@ -510,6 +510,17 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     ["hdistribute", "Distribute horizontally"], ["vdistribute", "Distribute vertically"],
   ];
 
+  // The stacking order: later layers are drawn on top.
+  const ARRANGE: [StackHow, string][] = [["front", "Bring to front"], ["forward", "Bring forward"], ["backward", "Send backward"], ["back", "Send to back"]];
+  const arrange = (how: StackHow) => {
+    if (selected.length === 0) return;
+    const r = stackEdits(root ?? null, [...new Set(selected.map((q) => q.replace(/\/\d+$/, "")))], how);
+    if (!r.ok) { notify({ kind: "error", text: r.reason }); return; }
+    if (r.edits.length === 0) { notify({ kind: "note", text: "Already there" }); return; }
+    const who = selected.length === 1 ? selected[0] : `${selected.length} items`;
+    void save(r, { front: `Bring ${who} to front`, forward: `Bring ${who} forward`, backward: `Send ${who} backward`, back: `Send ${who} to back` }[how]);
+  };
+
   const ungroup = () => {
     const g = selected.length === 1 ? index.get(selected[0]!) : undefined;
     if (!g?.group) { notify({ kind: "note", text: "Select one group to ungroup" }); return; }
@@ -528,6 +539,10 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       const r = moveEdits(root ?? null, selected, ax * k, ay * k);
       if (r.ok) for (const q of selected) for (const el of elementsOf(q)) el.setAttribute("transform", `translate(${ax * k},${ay * k})${el.getAttribute("transform") ? ` ${el.getAttribute("transform")}` : ""}`);
       void save(r, `Move ${selected.length === 1 ? selected[0] : `${selected.length} items`}`);
+    } else if (mod && (e.code === "BracketRight" || e.code === "BracketLeft" || "[]{}".includes(e.key) && e.key !== "")) {
+      e.preventDefault();
+      const fwd = e.code === "BracketRight" || e.key === "]" || e.key === "}";
+      arrange(fwd ? (e.shiftKey ? "front" : "forward") : (e.shiftKey ? "back" : "backward"));
     } else if (mod && e.key.toLowerCase() === "d") {
       e.preventDefault();
       void duplicate();
@@ -841,6 +856,13 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
         <button disabled={busy || selected.length === 0} title="Group (Ctrl-G)" onClick={group}>Group</button>
         <button disabled={busy || selNodes.length !== 1 || !selNodes[0]!.group} title="Ungroup (Shift-Ctrl-G)" onClick={ungroup}>Ungroup</button>
         <button disabled={busy || selected.length === 0} title="Repeat: the selection drawn once per time or position, written once (its times, grid and copies in the form)" onClick={repeat}>Repeat</button>
+        <span className="press-align" role="group" aria-label="Arrange">
+          {ARRANGE.map(([how, what]) => (
+            <button key={how} aria-label={what} disabled={busy || selected.length === 0}
+              title={`${what} (${how === "front" ? "Shift-Ctrl-]" : how === "forward" ? "Ctrl-]" : how === "backward" ? "Ctrl-[" : "Shift-Ctrl-["}): later layers are drawn on top`}
+              onClick={() => arrange(how)}><StackIcon how={how} /></button>
+          ))}
+        </span>
         <span className="press-align" role="group" aria-label="Align">
           {ALIGN.map(([how, what]) => (
             <button key={how} aria-label={what} disabled={busy || selected.length < (how.endsWith("distribute") ? 3 : 1)}
@@ -905,6 +927,17 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       </div>
       <p className="note">Click selects a group, Shift-click adds, double-click enters a group (Esc leaves). Drag or arrow keys move (Shift: 10). Add layer puts a new layer after the selected one (inside the group being edited). A shaped text block: drag a corner, drag an edge's middle dot to add a corner, Alt-click a corner to remove it.</p>
     </div>
+  );
+}
+
+/** A 14 px icon of an arrange button: two squares, the moved one solid, an arrow for one step. */
+function StackIcon({ how }: { how: StackHow }) {
+  const up = how === "front" || how === "forward";
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style={{ verticalAlign: "-2px" }}>
+      <rect x={up ? 1 : 5} y={up ? 1 : 5} width="8" height="8" fill="none" stroke="currentColor" opacity="0.6" />
+      <rect x={up ? 5 : 1} y={up ? 5 : 1} width="8" height="8" fill="currentColor" opacity={how === "forward" || how === "backward" ? 0.55 : 1} />
+    </svg>
   );
 }
 

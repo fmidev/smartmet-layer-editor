@@ -183,6 +183,23 @@ describe("press view", () => {
     expect(screen.getByRole("button", { name: "Fold panel" })).toBeTruthy();
   });
 
+  it("arranges the stacking order: buttons and Ctrl-[ ] (with Shift to the back or front)", async () => {
+    show();
+    await act(async () => {});
+    fireEvent.pointerDown(el("logo"), { button: 0 }); fireEvent.pointerUp(el("logo"));
+    fireEvent.keyDown(page(), { key: "[", ctrlKey: true, shiftKey: true });
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Send logo to back", edits: [{ json: [
+      { op: "remove", path: ["views", 0, "layers", 1] },
+      { op: "insert", path: ["views", 0, "layers"], index: 0, value: { qid: "logo" } },
+    ] }] });
+    fireEvent.click(screen.getByRole("button", { name: "Bring to front" }));
+    expect(notify).toHaveBeenCalledWith({ kind: "note", text: "Already there" });
+    fireEvent.click(screen.getByRole("button", { name: "Send backward" }));
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Send logo backward" });
+  });
+
   it("shows the server's error text", async () => {
     getTextMock.mockResolvedValue({ ok: false, status: 502, body: { error: "upstream", text: "Unknown layer_type" } });
     show();

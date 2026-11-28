@@ -84,6 +84,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Drag", "Moves the selection. Its edges and centre snap to those of the other items beside it (and beside the groups it is in) and of the page, shown by a pink guide line; hold Alt to drag freely"],
       ["← → ↑ ↓", "Moves the selection by 1; with Shift by 10"],
       ["Ctrl-G, Shift-Ctrl-G", "Groups the selection; ungroups the selected group"],
+      ["Ctrl-] Ctrl-[, with Shift", "Brings the selection forward or sends it backward one step; with Shift to the front or back of its group (later layers are drawn on top). Also the four square buttons"],
       ["Name, above the settings", "Renames the selected layer (its qid): letters, digits, _ and -. The template fields and the settings of repeat copies naming it follow; a name in use is refused"],
       ["⇤ ⇹ ⇥ ⤒ ⇳ ⤓", "Align the selected items' left edges, centres, right edges, tops, middles or bottoms: several to their outer box, one to the page. One edit, undone at once"],
       ["⋯ ⋮", "Distribute three or more items horizontally or vertically: equal gaps between neighbours, the outermost stay where they are"],
