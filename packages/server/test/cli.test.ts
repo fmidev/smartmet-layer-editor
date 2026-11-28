@@ -63,6 +63,17 @@ describe("smartmet-layer-editor CLI", () => {
     }
   });
 
+  it("rejects a --references that is not a directory", () => {
+    const fx = writeFixture();
+    try {
+      const r = spawnSync("node", [cli, "--conf", fx.conf, "--no-watch", "--no-smartmet", "--references", path.join(fx.tmp, "nope")], { encoding: "utf8" });
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("--references");
+    } finally {
+      fx.cleanup();
+    }
+  });
+
   it("rejects a conf without roots", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-empty-"));
     try {

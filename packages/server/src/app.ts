@@ -12,6 +12,7 @@ import { lintFiles } from "./lint.js";
 import type { PreviewOptions } from "./preview.js";
 import type { RefactorOptions } from "./refactor.js";
 import { confinedFs } from "./confine.js";
+import { registerReferenceApi } from "./references.js";
 import { securityHook } from "./security.js";
 import { SmartmetManager } from "./smartmetd.js";
 import { CheckoutState } from "./state.js";
@@ -44,6 +45,8 @@ export interface AppOptions {
   refactor?: RefactorOptions;
   /** how long after the last change a background analysis waits (default 10 s; state.ts) */
   analysisDebounceMs?: number;
+  /** the published pages of press products: <dir>/<product name>/<PDFs and images> (references.ts) */
+  references?: string;
 }
 
 export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstance; state: CheckoutState; git: GitService }> {
@@ -84,6 +87,7 @@ export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstanc
   });
   const smartmet = opts.smartmet ?? new SmartmetManager({ mode: "off", reason: "not configured" });
   registerApi(app, co, state, editor, smartmet, git, opts.preview, opts.refactor);
+  registerReferenceApi(app, opts.references);
   if (opts.uiDir !== undefined) await app.register(fastifyStatic, { root: path.resolve(opts.uiDir), prefix: "/" });
   app.addHook("onClose", async () => {
     state.close();

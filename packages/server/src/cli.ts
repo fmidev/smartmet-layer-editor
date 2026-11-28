@@ -11,7 +11,7 @@ import { ROOTS_NOT_VERIFIED, SmartmetManager, type SmartmetConfig } from "./smar
 import { defaultServer, userConfigFile } from "./userconfig.js";
 
 const USAGE =
-  "Usage: smartmet-layer-editor --conf <dir> [--port <n>] [--no-watch] " +
+  "Usage: smartmet-layer-editor --conf <dir> [--port <n>] [--no-watch] [--references <dir>] " +
   "[--smartmet <url> | --no-smartmet | --managed-smartmet [--smartmetd <path>] [--smartmet-engines <dir>]]";
 
 function fail(code: number, message: string): never {
@@ -32,6 +32,7 @@ function parse() {
         "managed-smartmet": { type: "boolean", default: false },
         smartmetd: { type: "string" },
         "smartmet-engines": { type: "string" },
+        references: { type: "string" },
       },
       allowNegative: true,
       strict: true,
@@ -137,12 +138,22 @@ const smartmet = new SmartmetManager(smartmetCfg);
 process.on("exit", () => smartmet.killSync());
 
 const watch = values.watch && !values["no-watch"];
+// The published pages of press products, laid over the rendered page (references.ts).
+let references: string | undefined;
+if (values.references !== undefined) {
+  try {
+    references = fs.realpathSync.native(values.references);
+    if (!fs.statSync(references).isDirectory()) throw new Error();
+  } catch {
+    fail(2, `--references ${values.references} is not a directory`);
+  }
+}
 const token = newToken();
 let listening = port;
 const uiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../ui/dist");
 const hasUi = fs.existsSync(path.join(uiDir, "index.html"));
 
-const { app, state } = await createApp({ conf, token, port: () => listening, watch, smartmet, ...(hasUi ? { uiDir } : {}) });
+const { app, state } = await createApp({ conf, token, port: () => listening, watch, smartmet, ...(references ? { references } : {}), ...(hasUi ? { uiDir } : {}) });
 
 const startedAt = Date.now();
 

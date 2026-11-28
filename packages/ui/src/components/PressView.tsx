@@ -34,6 +34,7 @@ import { PressTemplate } from "./PressTemplate";
 import { PressPalette } from "./PressPalette";
 import { PressSettingsFile } from "./PressSettingsFile";
 import { PressShape, type Pt } from "./PressShape";
+import { ReferenceControl, ReferenceImage, useReference } from "./PressReference";
 import { useHelpTopic } from "../help/Help";
 
 export interface PressViewProps {
@@ -82,6 +83,7 @@ function toUserVector(el: SVGGraphicsElement, dx: number, dy: number): [number, 
 export function PressView({ file, hash, root, resolved, refresh, onSaved, notify }: PressViewProps) {
   useHelpTopic("press-canvas");
   const tree = useMemo(() => pressTree(root ?? null), [root]);
+  const reference = useReference(file);
   const index = useMemo(() => qidIndex(tree), [tree]);
   const [svgText, setSvgText] = useState<string>();
   const [problem, setProblem] = useState<string>();
@@ -724,6 +726,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
           <button aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(0.25, (z === "fit" ? currentScale() : z) / 1.25))}>−</button>
           <button aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(16, (z === "fit" ? currentScale() : z) * 1.25))}>+</button>
         </span>
+        <ReferenceControl ctl={reference} />
         {isolation !== undefined && <span className="press-iso">Inside {isolation} <button onClick={() => setIsolation(undefined)} title="Leave the group (Esc)">Leave</button></span>}
       </div>
       <div className="press-status">
@@ -747,6 +750,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
             <div ref={host} className="press-host" data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp} onPointerLeave={() => setHover(undefined)} onDoubleClick={onDoubleClick} tabIndex={-1}
               data-hover={shownHover} />
+            <ReferenceImage ctl={reference} size={(() => { const r = svgRoot()?.getBoundingClientRect(); return r ? { width: r.width, height: r.height } : undefined; })()} />
             <SelectionOverlay svg={svgRoot()} boxes={boxes} hover={shownHover !== undefined && hoverBoxes.length > 0 ? { boxes: hoverBoxes, label: hoverLabel(shownHover) } : undefined} {...(resizable ? { onResizeStart: startResize } : {})} extra={shapeEditor} />
           </div>
         </div>
