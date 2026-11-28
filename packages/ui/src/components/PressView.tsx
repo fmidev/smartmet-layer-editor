@@ -879,7 +879,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       const settingsFile = press !== null && typeof press === "object" && !Array.isArray(press) && typeof press.settings === "string" ? press.settings : undefined;
       return (
         <>
-          <DataSources root={resolved ?? root} onPick={(q) => setSelected([q])} />
+          <DataSources root={resolved ?? root} failing={problem ? /producer '([^']+)'/.exec(problem)?.[1] : undefined} onPick={(q) => setSelected([q])} />
           {advanced && <PressProperties title="Press settings" value={press} path={["press"]} settings={pressBlockSettings()} onEdit={edit} />}
           {settingsFile !== undefined
             ? <PressSettingsFile productFile={file} setting={settingsFile} notify={notify} />

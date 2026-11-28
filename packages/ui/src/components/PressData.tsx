@@ -16,7 +16,10 @@ function Users({ qids, onPick }: { qids: string[]; onPick: (qid: string) => void
 }
 
 /** The producers of the product, each with its status on the server and its layers (a click selects one). */
-export function DataSources({ root, onPick }: { root: JsonValue | null | undefined; onPick: (qid: string) => void }) {
+export function DataSources({ root, failing, onPick }: { root: JsonValue | null | undefined;
+  /** the producer the page fails for ("No data available for producer ..."): no data, whatever the list says */
+  failing?: string | undefined;
+  onPick: (qid: string) => void }) {
   const [dto, setDto] = useState<ProducersDto>();
   useEffect(() => {
     let live = true;
@@ -29,6 +32,7 @@ export function DataSources({ root, onPick }: { root: JsonValue | null | undefin
   if (uses.length === 0) return null;
   const known = dto?.available ? dto.producers ?? [] : undefined;
   const statusOf = (name: string): "data" | "no data" | "not listed" | undefined => {
+    if (name === failing) return "no data";
     if (!known) return undefined;
     const p = known.find((x) => x.name === name || x.aliases.includes(name));
     return !p ? "not listed" : p.files > 0 ? "data" : "no data";
@@ -45,7 +49,7 @@ export function DataSources({ root, onPick }: { root: JsonValue | null | undefin
             return (
               <tr key={u.producer} className={st === "no data" ? "missing" : undefined}>
                 <th scope="row">{u.producer}</th>
-                <td>{st === "not listed" ? <span className="note" title="Observations or grid data are not in the querydata list">not in the querydata list</span> : st ?? ""}</td>
+                <td>{u.producer === failing ? "no data: the page fails for it" : st === "not listed" ? <span className="note" title="Observations or grid data are not in the querydata list">not in the querydata list</span> : st ?? ""}</td>
                 <td><Users qids={[...new Set(u.uses.map((x) => x.qid ?? "(the product's default)"))]} onPick={onPick} /></td>
               </tr>
             );

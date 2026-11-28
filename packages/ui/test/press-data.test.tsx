@@ -44,6 +44,14 @@ describe("data sources of a product", () => {
     expect(screen.getByText(/does not list its producers/)).toBeTruthy();
   });
 
+  it("the producer the page fails for is marked without data, even when the server does not list it", async () => {
+    apiMock.mockResolvedValue({ available: true, producers: [{ name: "pal_skandinavia", aliases: [], files: 1 }] });
+    render(<DataSources root={product} failing="kriging_suomi_snow" onPick={onPick} />);
+    await act(async () => {});
+    expect(screen.getByText(/Data sources \(3, 1 without data\)/).closest("details")!.open).toBe(true);
+    expect(within(screen.getByRole("row", { name: /^kriging_suomi_snow/ })).getByText("no data: the page fails for it")).toBeTruthy();
+  });
+
   it("a page failing for a producer names the layers that use it", () => {
     render(<ProducerUsers root={product} problem="Repository get: No data available for producer 'kriging_suomi_snow'!" onPick={onPick} />);
     expect(screen.getByText(/kriging_suomi_snow is used by/)).toBeTruthy();
