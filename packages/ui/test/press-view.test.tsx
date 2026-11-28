@@ -556,6 +556,14 @@ describe("align and distribute", () => {
     expect(screen.queryByText(/items selected/)).toBeNull();
   });
 
+  it("the status line gives the selection's place and size, also in millimetres", async () => {
+    await showA();
+    pick("b");
+    expect(screen.getByLabelText("Selection size").textContent).toBe("x 50 y 30 · 40 × 20 pt (14.1 × 7.1 mm)");
+    pick("a", "b");
+    expect(screen.getByLabelText("Selection size").textContent).toBe("x 10 y 10 · 80 × 40 pt (28.2 × 14.1 mm)");
+  });
+
   it("one item aligns to the page; distributing evens the gaps", async () => {
     await showA();
     pick("b");

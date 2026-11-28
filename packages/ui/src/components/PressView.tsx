@@ -977,6 +977,18 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       <div className="press-status">
         {updating ? <span className="note" role="status">Saved; the server shows the change in about 10 s…</span> : loading && <span className="note">Rendering…</span>}
         {selNodes.length > 0 && <span className="note">{selNodes.map(label).join(", ")}{unmovable.length > 0 ? ` — ${unmovable.map(label).join(", ")} cannot be moved; group to move` : ""}</span>}
+        {boxes.length > 0 && (() => {
+          // the selection's outer box in the page's units, and in millimetres
+          const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+          const w = Math.max(...boxes.map((b) => b.x + b.w)) - x, h = Math.max(...boxes.map((b) => b.y + b.h)) - y;
+          const press = root !== null && typeof root === "object" && !Array.isArray(root) ? root.press : undefined;
+          const page = press !== null && typeof press === "object" && !Array.isArray(press) ? press.page : undefined;
+          const unit = page !== null && typeof page === "object" && !Array.isArray(page) && typeof page.unit === "string" ? page.unit : "pt";
+          const toMm = unit === "mm" ? 1 : unit === "px" ? 25.4 / 96 : 25.4 / 72;
+          const r1 = (v: number) => Math.round(v * 10) / 10;
+          const mm = unit === "mm" ? "" : ` (${r1(w * toMm)} × ${r1(h * toMm)} mm)`;
+          return <span className="note press-size" aria-label="Selection size">{`x ${r1(x)} y ${r1(y)} · ${r1(w)} × ${r1(h)} ${unit}${mm}`}</span>;
+        })()}
       </div>
       {addingBlock && customerOf(file) && <PressAddBlock customer={customerOf(file)!} blocks={blocks} onCancel={() => setAddingBlock(false)} onAdd={(c) => { void addBlock(c); }} />}
       {cataloguing && customerOf(file) && <PressCatalogue customer={customerOf(file)!} blocks={blocks} onCancel={() => setCataloguing(false)} onPick={(i) => { void addFromCatalogue(i); }} />}
