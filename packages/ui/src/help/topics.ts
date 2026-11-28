@@ -73,6 +73,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     rows: [
       ["V, or the Select tool", "A click selects a whole group"],
       ["A, or the Direct tool", "A click selects one layer inside a group, or one station of a point grid"],
+      ["Pointing at the page", "Tints and names what a click there would select (with the current tool, inside the group entered; every copy of a repeat's layer); nothing for locked items"],
       ["Shift-click", "Adds to or removes from the selection"],
       ["Double-click a group", "Enters the group: clicks select its layers"],
       ["Esc", "Leaves the group; outside one, clears the selection"],

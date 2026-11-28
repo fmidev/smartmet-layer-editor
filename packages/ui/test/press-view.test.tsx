@@ -110,6 +110,28 @@ describe("press view", () => {
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ kind: "error", text: expect.stringContaining("group it") }));
   });
 
+  it("hovering shows what a click would select: the group, directly the layer; not locked, selected or after leaving", async () => {
+    show();
+    await act(async () => {});
+    const host = () => page().querySelector(".press-host")!;
+    fireEvent.pointerMove(el("t"));
+    expect(host().getAttribute("data-hover")).toBe("panel");
+    fireEvent.click(screen.getByRole("button", { name: "Direct" }));
+    fireEvent.pointerMove(el("box"));
+    expect(host().getAttribute("data-hover")).toBe("box");
+    fireEvent.pointerLeave(host());
+    expect(host().getAttribute("data-hover")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Lock panel" }));
+    fireEvent.pointerMove(el("t"));
+    expect(host().getAttribute("data-hover")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Unlock panel" }));
+    fireEvent.pointerDown(el("t"), { button: 0 }); fireEvent.pointerUp(el("t"));
+    fireEvent.pointerMove(el("t"));
+    expect(host().getAttribute("data-hover")).toBeNull();
+    fireEvent.pointerMove(el("logo"));
+    expect(host().getAttribute("data-hover")).toBe("logo");
+  });
+
   it("shows the server's error text", async () => {
     getTextMock.mockResolvedValue({ ok: false, status: 502, body: { error: "upstream", text: "Unknown layer_type" } });
     show();
@@ -474,6 +496,18 @@ describe("repeat in the press view", () => {
     fireEvent.keyDown(page(), { key: "ArrowDown" });
     await act(async () => {});
     expect(lastEdit()).toMatchObject({ label: "Move day", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 0, "layers", 0, "y"], value: 6 }] }] });
+  });
+
+  it("hovering a copy shows the repeat, directly its inner layer", async () => {
+    getTextMock.mockResolvedValue({ ok: true, value: RSVG });
+    showR();
+    await act(async () => {});
+    const host = () => page().querySelector(".press-host")!;
+    fireEvent.pointerMove(el("days.day.1"));
+    expect(host().getAttribute("data-hover")).toBe("days");
+    fireEvent.click(screen.getByRole("button", { name: /^Direct/ }));
+    fireEvent.pointerMove(el("days.day.1"));
+    expect(host().getAttribute("data-hover")).toBe("day");
   });
 
   it("Repeat wraps the selected layer into a repeat of two copies", async () => {

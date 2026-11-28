@@ -262,6 +262,8 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-time { display: inline-flex; gap: 8px; }
 .press-overlay { position: absolute; pointer-events: none; overflow: visible; }
 .press-overlay rect { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 2; }
+.press-overlay rect.press-hover { fill: var(--accent); fill-opacity: 0.12; stroke-width: 1; stroke-dasharray: none; }
+.press-overlay .press-hover-label { fill: var(--accent); stroke: #fff; paint-order: stroke; font-family: system-ui, sans-serif; font-weight: 600; }
 .press-side { width: 300px; overflow: auto; border-left: 1px solid var(--border); padding-left: 6px; }
 .press-props h3 { margin: 0 0 4px; font-size: 13px; }
 .press-fields { display: grid; grid-template-columns: max-content 1fr; gap: 2px 6px; margin: 0; align-items: start; }

@@ -53,6 +53,7 @@ export interface PressViewProps {
 interface Drag { x: number; y: number; dx: number; dy: number; moved: boolean; els: { el: Element; base: string | null }[] }
 
 const MARK = "[data-qid]";
+type Box = { qid: string; x: number; y: number; w: number; h: number; here?: boolean };
 const isObjValue = (v: JsonValue | undefined): v is { [k: string]: JsonValue } => typeof v === "object" && v !== null && !Array.isArray(v);
 const valueAtPath = (root: JsonValue, path: (string | number)[]): JsonValue | undefined =>
   path.reduce<JsonValue | undefined>((c, k) => (Array.isArray(c) ? c[k as number] : isObjValue(c) ? c[k as string] : undefined), root);
@@ -109,7 +110,12 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
   const runtimeF = useStoredField(`slayer.press.runtime:${file}`, (t) => (UTC.test(t) ? undefined : "Run time must be UTC like 2026-11-22T13:00Z"), notify);
   const dayshiftF = useStoredField(`slayer.press.dayshift:${file}`, (t) => (/^-?\d{1,3}$/.test(t) ? undefined : "Day shift must be a whole number of days"), notify);
   const time = timeF.value;
-  const [boxes, setBoxes] = useState<{ qid: string; x: number; y: number; w: number; h: number }[]>([]);
+  const [boxes, setBoxes] = useState<Box[]>([]);
+  // what a click at the pointer would select (a qid, or a station mark <qid>/<i>), and its outlines
+  const [hover, setHover] = useState<string>();
+  const [hoverBoxes, setHoverBoxes] = useState<Box[]>([]);
+  const hoverAt = useRef<Element | undefined>(undefined); // the element under the pointer: the label goes on its copy
+  const [hoverMark, setHoverMark] = useState<string>(); // its nearest mark: another copy moves the label
   // the coordinate frame of the one selected shaped textblock: its layer coordinates (those of the parent element)
   const [shapeFrame, setShapeFrame] = useState<{ qid: string; toPage: DOMMatrix; parent: SVGGraphicsElement }>();
   const host = useRef<HTMLDivElement>(null);
@@ -224,24 +230,40 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     const parent = one && shapeOf(valueOf(one)) ? elementsOf(one.qid!)[0]?.parentElement as unknown as SVGGraphicsElement | null : null;
     const pm = parent && typeof parent.getScreenCTM === "function" ? parent.getScreenCTM() : null;
     if (one && parent && pm) setShapeFrame({ qid: one.qid!, toPage: inv.multiply(pm), parent });
-    const out: typeof boxes = [];
-    for (const q of selected) {
-      for (const el of elementsOf(q)) {
-        const g = el as SVGGraphicsElement;
-        if (typeof g.getBBox !== "function" || typeof g.getScreenCTM !== "function") continue;
-        let b: DOMRect;
-        try { b = g.getBBox(); } catch { continue; }
-        const m = g.getScreenCTM();
-        if (!m) continue;
-        const t = inv.multiply(m);
-        const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(t));
-        const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
-        out.push({ qid: q, x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) });
-      }
-    }
-    setBoxes(out);
+    setBoxes(selected.flatMap((q) => outlines(q, inv)));
   }, [selected, hidden, index, svgText, root]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { measure(); }, [measure]);
+
+  /** The boxes of all elements of a qid (every copy inside a repeat), in the page's coordinates (inv: page from screen). */
+  const outlines = (q: string, inv: DOMMatrix, at?: Element): Box[] => {
+    const out: Box[] = [];
+    for (const el of elementsOf(q)) {
+      const g = el as SVGGraphicsElement;
+      if (typeof g.getBBox !== "function" || typeof g.getScreenCTM !== "function") continue;
+      let b: DOMRect;
+      try { b = g.getBBox(); } catch { continue; }
+      const m = g.getScreenCTM();
+      if (!m) continue;
+      const t = inv.multiply(m);
+      const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(t));
+      const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+      out.push({ qid: q, x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), ...(at && el.contains(at) ? { here: true } : {}) });
+    }
+    return out;
+  };
+
+  // The hover outline: not over an item already selected (its selection box shows it).
+  const shownHover = hover !== undefined && !selected.includes(hover) ? hover : undefined;
+  useEffect(() => {
+    const svg = svgRoot();
+    const rootM = shownHover !== undefined && svg && typeof svg.getScreenCTM === "function" ? svg.getScreenCTM() : null;
+    setHoverBoxes(rootM ? outlines(shownHover!, rootM.inverse(), hoverAt.current) : []);
+  }, [shownHover, hoverMark, hidden, index, svgText, root]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hoverLabel = (q: string): string => {
+    const n = index.get(q);
+    if (n) return `${q} · ${n.kind}`;
+    return `${q} · station`;
+  };
 
   const lockedNodes = useMemo(() => new Set([...locked].map((q) => index.get(q)).filter((n): n is PressNode => n !== undefined)), [locked, index]);
   const isoNode = isolation === undefined ? undefined : index.get(isolation);
@@ -285,15 +307,20 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     return hitOfMarks(index, marks);
   };
 
+  /** What a click on the element selects: a qid, or with Direct a pointgrid station's own mark (<qid>/<i>). */
+  const pickAt = (target: EventTarget | null): string | undefined => {
+    const hit = hitNode(target);
+    const pick = hit ? pickTarget(hit, tool, isoNode, lockedNodes) : undefined;
+    if (!pick?.qid) return undefined;
+    const station = tool === "direct" && pick.kind === "pointgrid" && target instanceof Element ? stationMark(target, pick.qid) : undefined;
+    return station ?? pick.qid;
+  };
+
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (busy || e.button !== 0) return;
     host.current?.focus();
-    const hit = hitNode(e.target);
-    const pick = hit ? pickTarget(hit, tool, isoNode, lockedNodes) : undefined;
-    if (!pick?.qid) { if (!e.shiftKey) setSelected([]); return; }
-    // Direct selection of a pointgrid station: its own mark (<qid>/<i>).
-    const station = tool === "direct" && pick.kind === "pointgrid" && e.target instanceof Element ? stationMark(e.target, pick.qid) : undefined;
-    const q = station ?? pick.qid;
+    const q = pickAt(e.target);
+    if (q === undefined) { if (!e.shiftKey) setSelected([]); return; }
     const cur = selectedRef.current;
     let next = cur;
     if (e.shiftKey) next = cur.includes(q) ? cur.filter((s) => s !== q) : [...cur, q];
@@ -302,12 +329,19 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     if (!next.includes(q)) return;
     const els = next.flatMap((s) => elementsOf(s)).map((el) => ({ el, base: el.getAttribute("transform") }));
     drag.current = { x: e.clientX, y: e.clientY, dx: 0, dy: 0, moved: false, els };
+    setHover(undefined);
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
-    if (!d) return;
+    if (!d) {
+      const q = pickAt(e.target);
+      hoverAt.current = e.target instanceof Element ? e.target : undefined;
+      setHoverMark(q === undefined ? undefined : (e.target instanceof Element ? e.target.closest(MARK)?.getAttribute("data-qid") ?? undefined : undefined));
+      if (q !== hover) setHover(q);
+      return;
+    }
     const sx = e.clientX - d.x, sy = e.clientY - d.y;
     if (!d.moved && Math.hypot(sx, sy) < 3) return;
     d.moved = true;
@@ -709,8 +743,9 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
         <div className="press-canvas" tabIndex={0} aria-label="Page" onKeyDown={onKeyDown}>
           <div className="press-stage">
             <div ref={host} className="press-host" data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick} tabIndex={-1} />
-            <SelectionOverlay svg={svgRoot()} boxes={boxes} {...(resizable ? { onResizeStart: startResize } : {})} extra={shapeEditor} />
+              onPointerCancel={onPointerUp} onPointerLeave={() => setHover(undefined)} onDoubleClick={onDoubleClick} tabIndex={-1}
+              data-hover={shownHover} />
+            <SelectionOverlay svg={svgRoot()} boxes={boxes} hover={shownHover !== undefined && hoverBoxes.length > 0 ? { boxes: hoverBoxes, label: hoverLabel(shownHover) } : undefined} {...(resizable ? { onResizeStart: startResize } : {})} extra={shapeEditor} />
           </div>
         </div>
         <aside className="press-side">
@@ -747,14 +782,16 @@ function useStoredField(key: string, invalid: (t: string) => string | undefined,
 }
 
 /** Rectangles over the page for the selected items, drawn in the page's coordinates. */
-function SelectionOverlay({ svg, boxes, onResizeStart, extra }: {
-  svg: SVGSVGElement | null; boxes: { qid: string; x: number; y: number; w: number; h: number }[];
+function SelectionOverlay({ svg, boxes, hover, onResizeStart, extra }: {
+  svg: SVGSVGElement | null; boxes: Box[];
+  /** what a click at the pointer would select: its outlines and its name */
+  hover?: { boxes: Box[]; label: string } | undefined;
   /** more handles, given the size of a 10 px handle in page units */
   extra?: ((handle: number) => ReactNode) | undefined;
   /** given for one resizable selected layer: its corner handle starts a resize */
   onResizeStart?: (e: PointerEvent<SVGRectElement>, box: { x: number; y: number; w: number; h: number }) => void;
 }) {
-  if (!svg || (boxes.length === 0 && !extra)) return null;
+  if (!svg || (boxes.length === 0 && !extra && !hover)) return null;
   const vb = svg.viewBox?.baseVal;
   const r = svg.getBoundingClientRect();
   const w = vb && vb.width > 0 ? vb.width : r.width, h = vb && vb.height > 0 ? vb.height : r.height;
@@ -762,6 +799,14 @@ function SelectionOverlay({ svg, boxes, onResizeStart, extra }: {
   return (
     <svg className="press-overlay" style={{ left: 0, top: 0, width: r.width, height: r.height }}
       viewBox={`${x0} ${y0} ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      {hover?.boxes.map((b, i) => <rect key={`h${i}`} className="press-hover" x={b.x} y={b.y} width={b.w} height={b.h} vectorEffect="non-scaling-stroke" />)}
+      {hover && (() => {
+        const px = w / Math.max(1, r.width); // one screen pixel in page units: the label keeps its size at any zoom
+        const b = hover.boxes.find((x) => x.here) ?? hover.boxes[0]!;
+        // above the box, or below it when the box starts at the top of the page
+        const y = b.y - 14 * px < y0 ? b.y + b.h + 12 * px : b.y - 3 * px;
+        return <text className="press-hover-label" x={Math.max(x0, b.x)} y={y} fontSize={11 * px} strokeWidth={3 * px}>{hover.label}</text>;
+      })()}
       {boxes.map((b, i) => <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} vectorEffect="non-scaling-stroke" />)}
       {extra?.((w / Math.max(1, r.width)) * 10)}
       {onResizeStart && boxes.length === 1 && (() => {
