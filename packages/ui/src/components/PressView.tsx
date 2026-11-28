@@ -441,7 +441,12 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     // Move content: a drag on the map pans its parts (background, contours, overlays, towns), saved as its area
     const contentNode = contentFor !== undefined ? index.get(contentFor) : undefined;
     const hitN = contentNode ? hitNode(e.target) : undefined;
-    if (contentNode && hitN && (hitN === contentNode || within(hitN, new Set([contentNode])))) {
+    // inside the map's drawn box (any copy), also where another layer lies on top of it
+    const insideMap = contentNode !== undefined && elementsOf(contentFor!).some((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    });
+    if (contentNode && (insideMap || hitN && (hitN === contentNode || within(hitN, new Set([contentNode]))))) {
       const re = new RegExp(`(^|\\.)${contentFor!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\.\\d+)?\\.`);
       const els = Array.from(host.current?.querySelectorAll(MARK) ?? []).filter((el) => re.test(el.getAttribute("data-qid")!)).map((el) => ({ el, base: el.getAttribute("transform") }));
       pan.current = { x: e.clientX, y: e.clientY, moved: false, els };

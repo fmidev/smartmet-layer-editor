@@ -679,6 +679,24 @@ describe("align and distribute", () => {
       value: { projection: { x1: 420000, x2: 580000, y1: 6830000, y2: 7070000 } } }] }] });
   });
 
+  it("Move content: a drag inside the map pans it even where another layer lies on top", async () => {
+    const area = { projection: { crs: "EPSG:3067", x1: 400000, y1: 6800000, x2: 600000, y2: 7100000 } };
+    const mp: JsonValue = { views: [{ qid: "page", layers: [{ qid: "m", layer_type: "weathermap", x: 0, y: 0, width: 200, height: 300, area },
+      { qid: "logo", layer_type: "image", x: 40, y: 40 }] }] };
+    getTextMock.mockResolvedValue({ ok: true, value: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300" viewBox="0 0 200 300"><g data-qid="page">
+      <g data-qid="m"><rect data-qid="m.background" x="0" y="0" width="200" height="300"/></g><rect data-qid="logo" x="40" y="40" width="20" height="20"/></g></svg>` });
+    render(<PressView file={F} hash="h0" root={mp} refresh={0} notify={notify} onSaved={onSaved} />);
+    await act(async () => {});
+    el("m").getBoundingClientRect = () => ({ left: 0, top: 0, right: 200, bottom: 300, width: 200, height: 300, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    fireEvent.pointerDown(el("m.background"), { button: 0, clientX: 0, clientY: 0 }); fireEvent.pointerUp(el("m.background"));
+    fireEvent.click(screen.getByRole("button", { name: "Move content" }));
+    fireEvent.pointerDown(el("logo"), { button: 0, clientX: 50, clientY: 50 });
+    fireEvent.pointerMove(el("logo"), { clientX: 60, clientY: 70 });
+    fireEvent.pointerUp(el("logo"), { clientX: 60, clientY: 70 });
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Move the content of m" });
+  });
+
   it("one item aligns to the page; distributing evens the gaps", async () => {
     await showA();
     pick("b");
