@@ -176,7 +176,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Simplification (px)", "How much the outline and the lines are simplified, in pixels of the page; one value for all the customer's regional maps (it starts from theirs)"],
       ["Smallest island (km²)", "Islands smaller than this are left out"],
       ["Apply to all regional maps", "Gives every region of the customer this simplification and smallest island, in one change"],
-      ["The page", "Shows the region while you choose; nothing is saved before Save region"],
+      ["Save region", "Writes the region and points the map at it; the picker stays open: the page shows it in about 10 s, so change the areas or the simplification and save again to compare (Undo takes a save back)"],
       ["Fitted to the towns", "The map's area is chosen so that its hand-placed towns stay where they are; the distance says how well the old map fits"],
       ["Not in the table", "Chosen areas the table no longer has (merged municipalities)"],
     ],

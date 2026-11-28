@@ -39,10 +39,10 @@ function keysOf(where: JsonValue | undefined): (number | string)[] {
 
 export interface RegionSave { files: EditRequest[]; product: JsonEdit[]; label: string }
 
-export function RegionPicker({ customer, map, mapPath, shapes, onPreview, onSave, onClose }: {
+export function RegionPicker({ customer, map, mapPath, shapes, onSave, onClose }: {
   customer: string; map: Obj; mapPath: JsonPath; shapes: { name: string; value: string; file: string }[];
-  /** the Dali substitutions that draw the region on the canvas while choosing; undefined: none */
-  onPreview: (subst: Obj | undefined) => void;
+  /** saves; the picker stays open, so a region is tried by saving it (Dali does not take a region's query in an
+   * override: the database keys are refused there) and looking at the page */
   onSave: (s: RegionSave) => Promise<boolean>;
   onClose: () => void;
 }) {
@@ -59,6 +59,7 @@ export function RegionPicker({ customer, map, mapPath, shapes, onPreview, onSave
   const [fit, setFit] = useState<AreaFit>();
   const [regionFiles, setRegionFiles] = useState<RegionFile[]>([]);
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
   const qid = typeof map.qid === "string" ? map.qid : undefined;
   const width = typeof map.width === "number" ? map.width : 0, height = typeof map.height === "number" ? map.height : 0;
   const current = isObj(map.background) && typeof map.background.map === "string" ? /^json:shapes\/(region-[^/]+)\.json$/.exec(map.background.map)?.[1] : undefined;
@@ -135,18 +136,6 @@ export function RegionPicker({ customer, map, mapPath, shapes, onPreview, onSave
     return () => clearTimeout(timer);
   }, [source?.id, keys.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // the preview on the canvas
-  useEffect(() => {
-    if (!qid || !spec || !fit) { onPreview(undefined); return; }
-    const mv = moved(fit);
-    const townsNow = Array.isArray(map.towns) ? map.towns.map((t, i) => { const p = mv?.towns.find(([j]) => j === i); return p && isObj(t) ? { ...t, place: p[1] } : t; }) : undefined;
-    onPreview({ ...(fit.size ? { [`${qid}.width`]: fit.size.width, [`${qid}.height`]: fit.size.height } : {}),
-      ...(mv ? { [`${qid}.x`]: mv.x, [`${qid}.y`]: mv.y, ...(townsNow ? { [`${qid}.towns`]: townsNow } : {}) } : {}),
-      [`${qid}.area`]: { projection: fit.projection }, [`${qid}.background`]: { map: spec, attributes: FILL },
-      [`${qid}.overlay`]: [{ map: spec, attributes: LINES }], [`${qid}.inside`]: spec });
-  }, [qid, JSON.stringify(spec), JSON.stringify(fit?.projection)]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => onPreview(undefined), []); // eslint-disable-line react-hooks/exhaustive-deps
-
   const name = fileName(title);
   const save = async () => {
     if (!spec || !fit || name === PREFIX) return;
@@ -169,7 +158,13 @@ export function RegionPicker({ customer, map, mapPath, shapes, onPreview, onSave
       { op: "set", path: [...mapPath, "inside"], value: ref },
     ];
     setBusy(true);
-    try { if (await onSave({ files, product, label: `Region ${name}` })) onClose(); } finally { setBusy(false); }
+    try {
+      if (!(await onSave({ files, product, label: `Region ${name}` }))) return;
+      setSaved(true);
+      // the file as saved: the next save edits it
+      const d = await api<FileDto>("/api/file", { file }).catch(() => undefined);
+      if (d?.hash) setRegionFiles((rf) => [...rf.filter((f) => f.file !== file), { file, name, hash: d.hash!, value: spec }]);
+    } finally { setBusy(false); }
   };
   const applyAll = async () => {
     const files: EditRequest[] = regionFiles.map((f) => ({ file: f.file, baseHash: f.hash, json: [{ op: "set", path: ["tolerance"], value: tolerance }, { op: "set", path: ["minarea"], value: minarea }] }));
@@ -219,8 +214,9 @@ export function RegionPicker({ customer, map, mapPath, shapes, onPreview, onSave
       </div>
       <p className="press-region-buttons">
         <button disabled={busy || !spec || !fit || name === PREFIX} onClick={() => { void save(); }}>Save region</button>
-        <button onClick={onClose}>Cancel</button>
+        <button onClick={onClose}>{saved ? "Close" : "Cancel"}</button>
         {keys.length > 0 && <span className="note"> {keys.length} chosen</span>}
+        {saved && <span className="note"> Saved: the page shows it in about 10 s; change and save again to compare (Undo takes it back).</span>}
       </p>
     </div>
   );

@@ -100,9 +100,8 @@ function toUserVector(el: SVGGraphicsElement, dx: number, dy: number): [number, 
 export function PressView({ file, hash, root, resolved, refresh, onSaved, notify }: PressViewProps) {
   const tree = useMemo(() => pressTree(root ?? null), [root]);
   const reference = useReference(file);
-  // the region picker of a weather map, and the substitutions that preview its region on the canvas
+  // the region picker of a weather map
   const [regionFor, setRegionFor] = useState<string>();
-  const [previewSubst, setPreviewSubst] = useState<{ [k: string]: JsonValue }>();
   // Simple (the default): the basic tools, and of a layer its template fields; Advanced: everything. Per browser.
   const MODE = "slayer.press.mode";
   const [advanced, setAdvancedState] = useState(() => { try { return localStorage.getItem(MODE) === "advanced"; } catch { return false; } });
@@ -186,7 +185,6 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     if (time !== "") params.time = iso(time);
     if (runtimeF.value !== "") params.runtime = iso(runtimeF.value);
     if (dayshiftF.value !== "") params.dayshift = dayshiftF.value;
-    if (previewSubst) params.subst = JSON.stringify(previewSubst);
     // the same page at the same times: only the file has changed since
     const key = JSON.stringify(params);
     shownKey.current = key;
@@ -213,7 +211,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
       void fetchPage();
     }
     return () => timers.forEach(clearTimeout);
-  }, [file, hash, refresh, time, runtimeF.value, dayshiftF.value, again, JSON.stringify(previewSubst)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [file, hash, refresh, time, runtimeF.value, dayshiftF.value, again]);
 
   // A selection inside a folded group opens it.
   useEffect(() => {
@@ -1082,7 +1080,7 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
         const rv = valueOf(rn);
         return rv !== null && typeof rv === "object" && !Array.isArray(rv)
           ? <RegionPicker customer={customerOf(file)!} map={rv} mapPath={rn.path} shapes={typeof blocks === "object" ? blocks.shapes : []}
-              onPreview={setPreviewSubst} onSave={saveRegion} onClose={() => { setRegionFor(undefined); setPreviewSubst(undefined); }} />
+              onSave={saveRegion} onClose={() => setRegionFor(undefined)} />
           : null;
       })()}
       {cataloguing && customerOf(file) && <PressCatalogue customer={customerOf(file)!} blocks={blocks} onCancel={() => setCataloguing(false)} onPick={(i) => { void addFromCatalogue(i); }} />}

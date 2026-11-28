@@ -441,7 +441,7 @@ describe("weather map towns", () => {
 });
 
 describe("regional map", () => {
-  it("the weather map form opens the region picker; its preview is rendered on the canvas", async () => {
+  it("the weather map form opens the region picker", async () => {
     const wm: JsonValue = { views: [{ qid: "page", layers: [{ qid: "m", layer_type: "weathermap", x: 0, y: 0, width: 200, height: 240, towns: [] }] }] };
     getTextMock.mockResolvedValue({ ok: true, value: `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g data-qid="page"><g data-qid="m"><rect width="5" height="5"/></g></g></svg>` });
     apiMock.mockImplementation((path: string) => Promise.resolve(path === "/api/press/region-sources" ? { configured: false, sources: [] } : undefined));

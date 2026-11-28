@@ -21,14 +21,13 @@ const map: Obj = { layer_type: "weathermap", qid: "m", x: 0, y: 0, width: 200, h
 ] };
 const shapes = [{ name: "finland", value: "json:shapes/finland.json", file: "dali/customers/press/layers/shapes/finland.json" }];
 
-const onPreview = vi.fn();
 const onSave = vi.fn((_s: { files: unknown[]; product: unknown[]; label: string }) => Promise.resolve(true));
 const show = (m: Obj = map, sh = shapes) => render(<RegionPicker customer="press" map={m} mapPath={["views", 0, "layers", 0]} shapes={sh}
-  onPreview={onPreview} onSave={onSave} onClose={vi.fn()} />);
+  onSave={onSave} onClose={vi.fn()} />);
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  apiMock.mockReset(); postMock.mockReset(); onPreview.mockReset(); onSave.mockClear();
+  apiMock.mockReset(); postMock.mockReset(); onSave.mockClear();
   apiMock.mockImplementation((path: string) => Promise.resolve(path === "/api/press/region-sources" ? SOURCES : path === "/api/press/regions" ? AREAS : undefined));
   postMock.mockResolvedValue({ status: 200, body: AREA });
 });
@@ -48,7 +47,7 @@ describe("region picker", () => {
     expect(screen.getByLabelText("Espoo")).toBeTruthy();
   });
 
-  it("fits the area to the hand-placed towns and previews the region with the shared tolerance", async () => {
+  it("fits the area to the hand-placed towns, starting from the shared tolerance", async () => {
     show();
     await settle();
     fireEvent.click(screen.getByLabelText("All of Pohjois-Savo"));
@@ -57,16 +56,9 @@ describe("region picker", () => {
       towns: [{ longitude: 27.2, latitude: 63.5, x: 50, y: 90 }, { longitude: 26.4, latitude: 63.2, x: 120, y: 40 }] });
     expect(screen.getByText(/towns within 1.5 of their places/)).toBeTruthy();
     expect((screen.getByLabelText("Simplification (px)") as HTMLInputElement).value).toBe(String(DEFAULT_REGION_TOLERANCE));
-    const region = { schema: "fminames", table: "kunnat", where: "kuntano IN (140, 239)", tolerance: DEFAULT_REGION_TOLERANCE, coverage: true };
-    expect(onPreview).toHaveBeenLastCalledWith({
-      "m.area": { projection: AREA.projection },
-      "m.background": { map: region, attributes: { fill: "#f3e6c8" } },
-      "m.overlay": [{ map: region, attributes: { fill: "none", stroke: "#ffffff", "stroke-width": "0.6" } }],
-      "m.inside": region,
-    });
   });
 
-  it("Save writes the region file and points the map at it, in one save", async () => {
+  it("Save writes the region file and points the map at it, in one save; the picker stays open to try again", async () => {
     show();
     await settle();
     fireEvent.click(screen.getByLabelText("All of Pohjois-Savo"));
@@ -86,6 +78,8 @@ describe("region picker", () => {
       ],
       label: "Region region-yla-savo",
     });
+    expect(screen.getByRole("dialog", { name: "Region" })).toBeTruthy();
+    expect(screen.getByText(/Saved: the page shows it in about 10 s/)).toBeTruthy();
   });
 
   it("a map without a size gets the one the server derives from its towns and the region", async () => {
@@ -96,7 +90,6 @@ describe("region picker", () => {
     fireEvent.click(screen.getByLabelText("All of Pohjois-Savo"));
     await settle();
     expect(postMock).toHaveBeenLastCalledWith("/api/press/region-area", expect.objectContaining({ width: 0, height: 0 }));
-    expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ "m.width": 180, "m.height": 210, "m.x": -40, "m.y": -30 }));
     fireEvent.change(screen.getByLabelText("Region name"), { target: { value: "Ylä-Savo" } });
     fireEvent.click(screen.getByRole("button", { name: "Save region" }));
     await settle();
