@@ -119,6 +119,8 @@ export function PressSettingsFile({ productFile, setting, notify }: { productFil
         <button disabled={busy || newSwitch.trim() === "" || Object.hasOwn(switches, newSwitch.trim())}
           onClick={() => { const n = newSwitch.trim(); setNewSwitch(""); void setSwitch(n, { value: "default" }); }}>Add switch</button>
       </p>
+      <details className="press-variables-fold">
+      <summary>Variables ({Object.keys(variables).length})</summary>
       <p className="note">Variables are limits that the symbol mappings use (<code>"$name"</code> in a rule&apos;s range): they decide which weather symbol is drawn, e.g. light or heavy rain.</p>
       <table className="press-variables">
         <thead><tr><th>Variable</th><th>Value</th><th /></tr></thead>
@@ -138,6 +140,7 @@ export function PressSettingsFile({ productFile, setting, notify }: { productFil
         <button disabled={busy || newVar.trim() === "" || Object.hasOwn(variables, newVar.trim())}
           onClick={() => { const n = newVar.trim(); setNewVar(""); void edit("variables", n, 0, `Variable ${n}`); }}>Add variable</button>
       </p>
+      </details>
     </section>
   );
 }

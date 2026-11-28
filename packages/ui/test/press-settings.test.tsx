@@ -69,5 +69,8 @@ describe("press settings file", () => {
     expect(screen.getByRole("region", { name: "Customer settings" }).textContent).toMatch(/limits that the symbol mappings use/);
     expect(screen.getByLabelText("Use of k").textContent).toBe("Precipitation1h: below heikkovesisade, heikkolumisade, heikkoräntäsade…; from it vesisade (3 mappings)");
     expect(screen.getByLabelText("Use of x").textContent).toBe("not used in the customer's symbol mappings");
+    // folded until opened: the summary names how many there are
+    const fold = screen.getByText("Variables (2)").closest("details")!;
+    expect(fold.open).toBe(false);
   });
 });
