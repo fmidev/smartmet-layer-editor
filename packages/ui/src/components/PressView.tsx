@@ -2,11 +2,11 @@
 // Illustrator-like selection, moving, grouping and a layer list. Edits go to the product file through /api/edit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { alignDeltas, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
+import { alignDeltas, renameEdits, snapDelta, type AlignHow, addBlockEdits, addLayerEdits, duplicateEdits, insertLayerEdits, unusedQid, type CatalogItem, makeShapeEdits, exposeEdits, MAP_BLOCK_TYPE, newMap, newSuperblock, groupEdits, repeatCount, repeatEdits, repeatQidClashes, NEW_LAYER_KINDS, NEW_LAYER_LABELS, type NewLayerKind, isExposed, moveEdits, moveKind, pressTree, resizeEdits, RESIZABLE, shapeEdits, shapeOf, stationOf, structSettings, ungroupEdits, type JsonEdit, type JsonValue, type PressEditResult, type PressNode } from "@smartmet-layer-editor/core";
 import { getText } from "../api";
 import { PressImagePicker } from "./PressImagePicker";
 import { PressCatalogue } from "./PressCatalogue";
-import { PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
+import { Field, PressAddBlock, SuperblockForm, usePressBlocks, WeathermapForm, type BlockChoice } from "./PressBlocks";
 import { DataRow, FontRow, TableForm } from "./PressTable";
 import { ChartForm } from "./PressChart";
 import { RepeatForm } from "./PressRepeat";
@@ -711,6 +711,23 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     if (type === "textblock" && shapeOf(obj)) settings = settings
       .filter((d) => !["x", "y", "width"].includes(d.name) || Object.hasOwn(obj!, d.name))
       .map((d) => (["x", "y", "width"].includes(d.name) ? { ...d, doc: `Ignored: the shape sets the position and the line widths. ${d.doc}` } : d));
+    // the layer's name (qid): renamed with everything in the product naming it
+    const rename = (to: string): string | undefined => {
+      const from = n.qid!;
+      const r = renameEdits(root ?? null, from, to.trim());
+      if (!r.ok) return r.reason;
+      if (r.edits.length === 0) return undefined;
+      void save(r, `Rename ${from} to ${to.trim()}`).then((ok) => {
+        if (!ok) return;
+        setSelected((s) => s.map((q) => (q === from ? to.trim() : q)));
+        setIsolation((g) => (g === from ? to.trim() : g));
+      });
+      return undefined;
+    };
+    const nameRow = obj && n.kind !== "view" && n.qid !== undefined
+      ? <div className="press-block-row press-name-row" title="The layer's name (qid): template fields and the settings of repeat copies naming it follow">
+          <label>Name <Field key={n.qid} label="Name" value={n.qid} size={24} onApply={rename} /></label></div>
+      : null;
     let all = <PressProperties key={n.qid} title={`${n.qid} (${type ?? "view"})`} value={v} path={n.path} settings={settings}
       {...(obj ? {} : { readOnly: "Included from another file: edit it there." })} onEdit={edit} />;
     // A text block without a shape: its box can become a polygon to drag on the canvas.
@@ -737,10 +754,10 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     if (inRepeat) all = <><p className="note">Inside the repeat {inRepeat.qid}: drawn once per copy. Its times are those of the first copy; the other copies move them. Settings of single copies are in the repeat's form.</p>{all}</>;
     // A text block or a time text: its font above all its settings.
     if (!form && obj && (type === "textblock" || type === "timetext" || type === "extreme"))
-      return <><section className="press-block-form" aria-label="Text"><FontRow obj={obj} path={n.path} onEdit={edit} {...(type === "textblock" ? { defaultSize: "10px" } : {})} />
+      return <>{nameRow}<section className="press-block-form" aria-label="Text"><FontRow obj={obj} path={n.path} onEdit={edit} {...(type === "textblock" ? { defaultSize: "10px" } : {})} />
         {type === "extreme" && <DataRow obj={obj} path={n.path} onEdit={edit} label="Extreme data" />}</section>{all}</>;
-    if (!form) return all;
-    return <>{form}{typeof blocks === "string" && <p className="note">{blocks}</p>}<details className="press-block-all"><summary>All settings</summary>{all}</details></>;
+    if (!form) return <>{nameRow}{all}</>;
+    return <>{nameRow}{form}{typeof blocks === "string" && <p className="note">{blocks}</p>}<details className="press-block-all"><summary>All settings</summary>{all}</details></>;
   };
   const valueOf = (n: PressNode): JsonValue | undefined => n.path.reduce<JsonValue | undefined>((c, k) => (c !== null && typeof c === "object" ? (c as Record<string | number, JsonValue>)[k] : undefined), root ?? undefined);
 

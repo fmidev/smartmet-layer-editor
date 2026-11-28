@@ -149,6 +149,22 @@ describe("press view", () => {
     expect(row("panel").classList.contains("hov")).toBe(false);
   });
 
+  it("the name of the selected layer is renamed with what names it, and stays selected", async () => {
+    show();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "logo" }));
+    const name = screen.getByLabelText("Name") as HTMLInputElement;
+    expect(name.value).toBe("logo");
+    fireEvent.change(name, { target: { value: "panel" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(screen.getByRole("alert").textContent).toMatch(/already in use/);
+    expect(postMock).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: "fmi_logo" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    await act(async () => {});
+    expect(lastEdit()).toMatchObject({ label: "Rename logo to fmi_logo", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 1, "qid"], value: "fmi_logo" }] }] });
+  });
+
   it("shows the server's error text", async () => {
     getTextMock.mockResolvedValue({ ok: false, status: 502, body: { error: "upstream", text: "Unknown layer_type" } });
     show();

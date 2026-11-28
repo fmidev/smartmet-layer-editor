@@ -196,6 +196,7 @@ describe("package entries", () => {
         "withTranslate",
         "stationOf",
         "resizeEdits",
+        "renameEdits",
         "RESIZABLE",
         "shapeOf",
         "snapDelta",
