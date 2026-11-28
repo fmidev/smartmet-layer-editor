@@ -74,6 +74,17 @@ describe("smartmet-layer-editor CLI", () => {
     }
   });
 
+  it("rejects a --gis that is not [user@]host[:port]/database", () => {
+    const fx = writeFixture();
+    try {
+      const r = spawnSync("node", [cli, "--conf", fx.conf, "--no-watch", "--no-smartmet", "--gis", "x; rm"], { encoding: "utf8" });
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("--gis must be [user@]host[:port]/database");
+    } finally {
+      fx.cleanup();
+    }
+  });
+
   it("rejects a conf without roots", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smartmet-layer-editor-empty-"));
     try {

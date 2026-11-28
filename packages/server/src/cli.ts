@@ -8,10 +8,11 @@ import { createApp } from "./app.js";
 import type { EventDto } from "./dto.js";
 import { newToken } from "./security.js";
 import { ROOTS_NOT_VERIFIED, SmartmetManager, type SmartmetConfig } from "./smartmetd.js";
-import { defaultServer, userConfigFile } from "./userconfig.js";
+import { FI_KUNNAT, parseGis } from "./regions.js";
+import { defaultServer, regionConfig, userConfigFile } from "./userconfig.js";
 
 const USAGE =
-  "Usage: smartmet-layer-editor --conf <dir> [--port <n>] [--no-watch] [--references <dir>] " +
+  "Usage: smartmet-layer-editor --conf <dir> [--port <n>] [--no-watch] [--references <dir>] [--gis [user@]host[:port]/db] " +
   "[--smartmet <url> | --no-smartmet | --managed-smartmet [--smartmetd <path>] [--smartmet-engines <dir>]]";
 
 function fail(code: number, message: string): never {
@@ -33,6 +34,7 @@ function parse() {
         smartmetd: { type: "string" },
         "smartmet-engines": { type: "string" },
         references: { type: "string" },
+        gis: { type: "string" },
       },
       allowNegative: true,
       strict: true,
@@ -138,6 +140,18 @@ const smartmet = new SmartmetManager(smartmetCfg);
 process.on("exit", () => smartmet.killSync());
 
 const watch = values.watch && !values["no-watch"];
+// The region picker's GIS database (--gis, else the configuration file) and its sources (regions.ts).
+let regions: ReturnType<typeof regionConfig>;
+try {
+  regions = regionConfig();
+} catch (err) {
+  fail(2, (err as Error).message);
+}
+const gis = values.gis ?? regions.gis;
+if (gis !== undefined) {
+  const parsed = parseGis(gis);
+  if ("problem" in parsed) fail(2, parsed.problem);
+}
 // The published pages of press products, laid over the rendered page (references.ts).
 let references: string | undefined;
 if (values.references !== undefined) {
@@ -153,7 +167,7 @@ let listening = port;
 const uiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../ui/dist");
 const hasUi = fs.existsSync(path.join(uiDir, "index.html"));
 
-const { app, state } = await createApp({ conf, token, port: () => listening, watch, smartmet, ...(references ? { references } : {}), ...(hasUi ? { uiDir } : {}) });
+const { app, state } = await createApp({ conf, token, port: () => listening, watch, smartmet, ...(references ? { references } : {}), ...(gis !== undefined ? { gis } : {}), regionSources: [FI_KUNNAT, ...regions.sources], ...(hasUi ? { uiDir } : {}) });
 
 const startedAt = Date.now();
 

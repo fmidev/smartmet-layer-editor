@@ -7,7 +7,7 @@ import { isProbeFilename, listProducts, openCheckout } from "@smartmet-layer-edi
 import { confinedFs } from "../src/confine.js";
 import { checkRoots, probeDir, removeStaleProbes } from "../src/rootcheck.js";
 import { ROOTS_NOT_VERIFIED, SmartmetManager } from "../src/smartmetd.js";
-import { defaultServer, userConfigFile } from "../src/userconfig.js";
+import { defaultServer, regionConfig, userConfigFile } from "../src/userconfig.js";
 import { writeFixture } from "./fixture.js";
 
 /**
@@ -190,5 +190,18 @@ describe("user configuration", () => {
       expect(() => defaultServer({ SLAYER_CONFIG: f }), text).toThrow(msg);
     }
     expect(userConfigFile({ SLAYER_CONFIG: f })).toBe(f);
+  });
+
+  it("the GIS database and the region sources of the region picker", () => {
+    const dir = tmp();
+    const f = path.join(dir, "c.json");
+    expect(regionConfig({ SLAYER_CONFIG: f })).toEqual({ sources: [] });
+    const somalia = { id: "so-admin1", title: "Somalia regions", crs: "EPSG:32638", schema: "natural_earth", table: "admin_1_states_provinces",
+      key: "adm1_code", name: "name", group: "admin", geom: "geom" };
+    fs.writeFileSync(f, JSON.stringify({ smartmet: "http://a:1", gis: "gis_user@db:5444/gis", regionSources: [somalia] }));
+    expect(defaultServer({ SLAYER_CONFIG: f })).toMatchObject({ value: "http://a:1" });
+    expect(regionConfig({ SLAYER_CONFIG: f })).toEqual({ gis: "gis_user@db:5444/gis", sources: [somalia] });
+    fs.writeFileSync(f, JSON.stringify({ regionSources: [{ id: "x" }] }));
+    expect(() => regionConfig({ SLAYER_CONFIG: f })).toThrow(/regionSources\[0\]: "title" must be text/);
   });
 });

@@ -13,6 +13,7 @@ import type { PreviewOptions } from "./preview.js";
 import type { RefactorOptions } from "./refactor.js";
 import { confinedFs } from "./confine.js";
 import { registerReferenceApi } from "./references.js";
+import { registerRegionApi, type RegionSource } from "./regions.js";
 import { securityHook } from "./security.js";
 import { SmartmetManager } from "./smartmetd.js";
 import { CheckoutState } from "./state.js";
@@ -47,6 +48,10 @@ export interface AppOptions {
   analysisDebounceMs?: number;
   /** the published pages of press products: <dir>/<product name>/<PDFs and images> (references.ts) */
   references?: string;
+  /** the GIS database of the region picker: [user@]host[:port]/database (regions.ts) */
+  gis?: string;
+  /** the tables areas are picked from (default: the Finnish municipalities) */
+  regionSources?: RegionSource[];
 }
 
 export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstance; state: CheckoutState; git: GitService }> {
@@ -88,6 +93,7 @@ export async function createApp(opts: AppOptions): Promise<{ app: FastifyInstanc
   const smartmet = opts.smartmet ?? new SmartmetManager({ mode: "off", reason: "not configured" });
   registerApi(app, co, state, editor, smartmet, git, opts.preview, opts.refactor);
   registerReferenceApi(app, opts.references);
+  registerRegionApi(app, opts.gis, opts.regionSources);
   if (opts.uiDir !== undefined) await app.register(fastifyStatic, { root: path.resolve(opts.uiDir), prefix: "/" });
   app.addHook("onClose", async () => {
     state.close();
