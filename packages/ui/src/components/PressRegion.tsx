@@ -20,7 +20,9 @@ const PREFIX = "region-";
 
 interface Source { id: string; title: string; crs: string; schema: string; table: string; key: string; name: string; group: string }
 interface Area { key: number | string; name: string; group: string }
-interface AreaFit { projection: { crs: string; x1: number; y1: number; x2: number; y2: number }; residual?: number; missing: (number | string)[]; note?: string }
+interface AreaFit { projection: { crs: string; x1: number; y1: number; x2: number; y2: number }; residual?: number; missing: (number | string)[]; note?: string;
+  /** the size the server derived for a map that has none */
+  size?: { width: number; height: number } }
 interface RegionFile { file: string; name: string; hash: string; value: Obj }
 
 /** "Ylä-Savo" → "region-yla-savo". */
@@ -127,7 +129,8 @@ export function RegionPicker({ customer, map, mapPath, shapes, onPreview, onSave
   // the preview on the canvas
   useEffect(() => {
     if (!qid || !spec || !fit) { onPreview(undefined); return; }
-    onPreview({ [`${qid}.area`]: { projection: fit.projection }, [`${qid}.background`]: { map: spec, attributes: FILL },
+    onPreview({ ...(fit.size ? { [`${qid}.width`]: fit.size.width, [`${qid}.height`]: fit.size.height } : {}),
+      [`${qid}.area`]: { projection: fit.projection }, [`${qid}.background`]: { map: spec, attributes: FILL },
       [`${qid}.overlay`]: [{ map: spec, attributes: LINES }], [`${qid}.inside`]: spec });
   }, [qid, JSON.stringify(spec), JSON.stringify(fit?.projection)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onPreview(undefined), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -142,6 +145,7 @@ export function RegionPicker({ customer, map, mapPath, shapes, onPreview, onSave
       : { file, baseHash: "", create: `${JSON.stringify(spec, null, 2)}\n` }];
     const others = (Array.isArray(map.overlay) ? map.overlay : []).filter((o) => !(isObj(o) && typeof o.map === "string" && o.map.startsWith(`json:shapes/${PREFIX}`)));
     const product: JsonEdit[] = [
+      ...(fit.size ? [{ op: "set", path: [...mapPath, "width"], value: fit.size.width } as JsonEdit, { op: "set", path: [...mapPath, "height"], value: fit.size.height } as JsonEdit] : []),
       { op: "set", path: [...mapPath, "area"], value: { projection: fit.projection } },
       { op: "set", path: [...mapPath, "background"], value: { map: ref, attributes: FILL } },
       { op: "set", path: [...mapPath, "overlay"], value: [{ map: ref, attributes: LINES }, ...others] },
@@ -178,7 +182,9 @@ export function RegionPicker({ customer, map, mapPath, shapes, onPreview, onSave
         <button disabled={busy || regionFiles.length === 0} title="Gives every regional map of the customer this simplification and smallest island" onClick={() => { void applyAll(); }}>Apply to all regional maps</button>
       </div>
       {fit && <p className="note">
-        {fit.residual !== undefined ? `Fitted to the towns: towns within ${Math.round(fit.residual * 10) / 10} of their places.` : fit.note}
+        {fit.residual !== undefined && `Fitted to the towns: towns within ${Math.round(fit.residual * 10) / 10} of their places. `}
+        {fit.size && `Map size ${fit.size.width} × ${fit.size.height}. `}
+        {fit.note}
         {fit.missing.length > 0 && ` Not in the table: ${fit.missing.join(", ")}.`}
       </p>}
       <input type="search" aria-label="Search areas" placeholder="Search areas" value={search} onChange={(e) => setSearch(e.target.value)} />

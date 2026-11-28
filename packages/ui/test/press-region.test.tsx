@@ -22,7 +22,7 @@ const map: Obj = { layer_type: "weathermap", qid: "m", x: 0, y: 0, width: 200, h
 const shapes = [{ name: "finland", value: "json:shapes/finland.json", file: "dali/customers/press/layers/shapes/finland.json" }];
 
 const onPreview = vi.fn();
-const onSave = vi.fn(() => Promise.resolve(true));
+const onSave = vi.fn((_s: { files: unknown[]; product: unknown[]; label: string }) => Promise.resolve(true));
 const show = (m: Obj = map, sh = shapes) => render(<RegionPicker customer="press" map={m} mapPath={["views", 0, "layers", 0]} shapes={sh}
   onPreview={onPreview} onSave={onSave} onClose={vi.fn()} />);
 
@@ -86,6 +86,24 @@ describe("region picker", () => {
       ],
       label: "Region region-yla-savo",
     });
+  });
+
+  it("a map without a size gets the one the server derives from its towns and the region", async () => {
+    postMock.mockResolvedValue({ status: 200, body: { ...AREA, size: { width: 180, height: 210 } } });
+    const { width: _w, height: _h, ...unsized } = map;
+    show(unsized);
+    await settle();
+    fireEvent.click(screen.getByLabelText("All of Pohjois-Savo"));
+    await settle();
+    expect(postMock).toHaveBeenLastCalledWith("/api/press/region-area", expect.objectContaining({ width: 0, height: 0 }));
+    expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ "m.width": 180, "m.height": 210 }));
+    fireEvent.change(screen.getByLabelText("Region name"), { target: { value: "Ylä-Savo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save region" }));
+    await settle();
+    expect(onSave.mock.calls.at(-1)![0].product).toEqual(expect.arrayContaining([
+      { op: "set", path: ["views", 0, "layers", 0, "width"], value: 180 },
+      { op: "set", path: ["views", 0, "layers", 0, "height"], value: 210 },
+    ]));
   });
 
   it("an existing region opens with its areas, its simplification; Apply to all edits every region file", async () => {

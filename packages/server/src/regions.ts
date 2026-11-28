@@ -74,6 +74,8 @@ export interface RegionAreaDto {
   residual?: number;
   missing: (number | string)[];
   note?: string;
+  /** a map without a size: one that holds the whole region (the towns keep their places) */
+  size?: { width: number; height: number };
 }
 
 /**
@@ -88,7 +90,7 @@ export async function regionArea(conn: GisConnection, s: RegionSource, keys: (nu
   if (typeof where !== "string") return where;
   const srid = sridOf(s.crs);
   if (srid === undefined) return { problem: `${s.crs} is not an EPSG code` };
-  if (!(width > 0 && height > 0)) return { problem: "The map has no width and height" };
+  const sized = width > 0 && height > 0;
   const geom = `ST_SetSRID(${s.geom ?? "the_geom"}, ${s.srid ?? 4326})`;
 
   const found = await query(conn, `SELECT ${s.key} FROM ${s.schema}.${s.table} WHERE ${where}`);
@@ -102,12 +104,29 @@ export async function regionArea(conn: GisConnection, s: RegionSource, keys: (nu
     const rows = await query(conn, `SELECT i, ST_X(p), ST_Y(p) FROM (VALUES ${values}) AS t(i, p)`);
     if ("problem" in rows) return rows;
     const projected = new Map(rows.map(([i, e, n]) => [Number(i), [Number(e), Number(n)] as const]));
-    const fit = fitArea(usable.map((t, i) => ({ e: projected.get(i + 1)?.[0] ?? Number.NaN, n: projected.get(i + 1)?.[1] ?? Number.NaN, x: t.x, y: t.y })), width, height);
-    if (!("problem" in fit)) {
-      const { residual, ...box } = fit;
-      return { projection: { crs: s.crs, ...box }, residual, missing };
+    const fitTowns = usable.map((t, i) => ({ e: projected.get(i + 1)?.[0] ?? Number.NaN, n: projected.get(i + 1)?.[1] ?? Number.NaN, x: t.x, y: t.y }));
+    const unit = fitArea(fitTowns, 1, 1);
+    if (!("problem" in unit)) {
+      let size: { width: number; height: number } | undefined;
+      let note: string | undefined;
+      if (!sized) {
+        // the page lines x = a·e + b, y = c·n + d of the fit; the region's extent through them gives the size
+        const a = 1 / (unit.x2 - unit.x1), b = -a * unit.x1, c = 1 / (unit.y1 - unit.y2), d = -c * unit.y2;
+        const ext = await query(conn, `SELECT ST_XMin(e), ST_YMin(e), ST_XMax(e), ST_YMax(e) FROM (SELECT ST_Extent(ST_Transform(${geom}, ${srid})) AS e FROM ${s.schema}.${s.table} WHERE ${where}) t`);
+        if ("problem" in ext) return ext;
+        const [e0, n0, e1, n1] = (ext[0] ?? []).map(Number);
+        if (![e0, n0, e1, n1].every((v) => Number.isFinite(v))) return { problem: "None of the chosen areas is in the table" };
+        size = { width: Math.ceil(a * e1! + b + 2), height: Math.ceil(c * n0! + d + 2) };
+        if (a * e0! + b < 0 || c * n1! + d < 0) note = "The region reaches past the map's left or top edge: it is cut there";
+      }
+      const fit = fitArea(fitTowns, size?.width ?? width, size?.height ?? height);
+      if (!("problem" in fit)) {
+        const { residual, ...box } = fit;
+        return { projection: { crs: s.crs, ...box }, residual, missing, ...(size ? { size } : {}), ...(note ? { note } : {}) };
+      }
     }
   }
+  if (!sized) return { problem: "The map has no width and height, and no hand-placed towns to size it by" };
   const ext = await query(conn, `SELECT ST_XMin(e), ST_YMin(e), ST_XMax(e), ST_YMax(e) FROM (SELECT ST_Extent(ST_Transform(${geom}, ${srid})) AS e FROM ${s.schema}.${s.table} WHERE ${where}) t`);
   if ("problem" in ext) return ext;
   const [x1, y1, x2, y2] = (ext[0] ?? []).map(Number);

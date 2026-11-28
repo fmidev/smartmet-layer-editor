@@ -66,6 +66,17 @@ describe("the area of a regional map", () => {
     expect(typeof r.residual).toBe("number");
     expect(calls().some((c) => c.includes("ST_MakePoint(27.2, 63.5)"))).toBe(true);
   });
+  it("a map without a size gets one that holds the region, with the area fitted to its towns", async () => {
+    const towns = [{ longitude: 27.2, latitude: 63.5, x: 50, y: 90 }, { longitude: 26.4, latitude: 63.2, x: 120, y: 40 }, { longitude: 27, latitude: 63.8, x: 80, y: 130 }];
+    const r = await regionArea(conn, FI_KUNNAT, [140, 239], 0, 0, towns);
+    if ("problem" in r) throw new Error(r.problem);
+    expect(r.size!.width).toBeGreaterThan(0);
+    expect(r.size!.height).toBeGreaterThan(0);
+    // the region's far corner (557737, 6984769) on the page fits inside the size
+    const { x1, x2, y1, y2 } = r.projection;
+    expect((557737 - x1) / (x2 - x1) * r.size!.width).toBeLessThanOrEqual(r.size!.width);
+    expect((y2 - 6984769) / (y2 - y1) * r.size!.height).toBeLessThanOrEqual(r.size!.height);
+  });
   it("without hand-placed towns: the region's extent, with a note", async () => {
     const r = await regionArea(conn, FI_KUNNAT, [140, 239], 200, 240, []);
     if ("problem" in r) throw new Error(r.problem);
