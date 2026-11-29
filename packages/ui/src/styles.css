@@ -300,6 +300,7 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .wms-group { border-top: 1px solid var(--border); padding: 4px 0; }
 .wms-group > summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
 .wms-group-doc { margin: 2px 0 6px; }
+.wms-group > .press-fields { grid-template-columns: minmax(150px, max-content) 1fr; }
 .press-fields .enum-doc { display: block; font-size: 11px; margin-top: 1px; }
 .press-fields .with-unit, .press-fields .enum-other { display: flex; gap: 6px; align-items: center; }
 .press-fields .with-unit .note { white-space: nowrap; }

@@ -27,7 +27,7 @@ export function fieldKind(d: SettingDoc): FieldKind {
   const t = (d.type ?? "").replace(/[()_*]/g, "").trim().toLowerCase();
   const forms = typeForms(d.type);
   if (forms.object && !forms.array) return { kind: "struct", struct: forms.object };
-  if (t === "number") return { kind: "number", integer: false };
+  if (t === "number" || t === "double" || t === "float") return { kind: "number", integer: false };
   if (t === "int" || t === "number (int)" || t === "integer") return { kind: "number", integer: true };
   if (t === "bool" || t === "boolean") return { kind: "bool" };
   if (t === "string") {

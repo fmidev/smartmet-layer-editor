@@ -35,6 +35,9 @@ describe("the WMS settings form", () => {
     expect(fieldKind(doc("isoband", "unit_conversion"))).toMatchObject({ kind: "enum", other: true, values: ["ms_to_knots", "celsius_to_fahrenheit", "celsius_to_kelvin"] });
     expect(fieldKind(doc("isoband", "tfp"))).toEqual({ kind: "struct", struct: "TFP" });
     expect(doc("isoband", "interval_start").unit).toBe("minutes");
+    // the reference's double and (double) are numbers
+    expect(fieldKind(doc("isoband", "multiplier"))).toEqual({ kind: "number", integer: false });
+    expect(fieldKind(doc("isoband", "minarea"))).toEqual({ kind: "number", integer: false });
   });
 
   it("another layer type: its own settings and the common data ones; the view: the common ones", () => {
