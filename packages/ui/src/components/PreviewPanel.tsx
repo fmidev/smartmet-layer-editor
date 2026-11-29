@@ -4,7 +4,8 @@
 import { createContext, useEffect, useMemo, useRef, useState } from "react";
 import type { JsonValue } from "@smartmet-layer-editor/core";
 import type { NoServerDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, SmartmetStatusDto } from "@smartmet-layer-editor/server/dto";
-import { getBlob, getJson } from "../api";
+import { getBlob, getJson, getText } from "../api";
+import { sanitizeSvg } from "../press/select";
 import { lineDiff } from "../edit/session";
 import { fmtBbox, panBbox, parseBbox, zoomBbox, type Bbox } from "../preview/mapView";
 import { DiffTable, hunks } from "./DiffView";
@@ -78,9 +79,11 @@ export interface PreviewPanelProps {
   /** the previewed style ("" the server's default), when the caller holds it (e.g. the Styles view selects it) */
   style?: string;
   onStyle?: (style: string) => void;
+  /** WMS: a click on the map picks the layers under it, innermost first (their qids) */
+  onPick?: (qids: string[]) => void;
 }
 
-export function PreviewPanel({ product, root, variant, refresh, server, paused = false, style: styleProp, onStyle }: PreviewPanelProps) {
+export function PreviewPanel({ product, root, variant, refresh, server, paused = false, style: styleProp, onStyle, onPick }: PreviewPanelProps) {
   const [options, setOptions] = useState<PreviewOptionsDto>();
   const [optionsProblem, setOptionsProblem] = useState<Problem>();
   const [noServer, setNoServer] = useState(false);
@@ -265,9 +268,40 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
     if (!d || !current?.bbox) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     const img = e.currentTarget;
-    if (Math.hypot(dx, dy) < 3 || !img.clientWidth || !img.clientHeight) { setMotion(undefined); return; }
+    if (Math.hypot(dx, dy) < 3) { setMotion(undefined); void pickAt(e.clientX, e.clientY); return; }
+    if (!img.clientWidth || !img.clientHeight) { setMotion(undefined); return; }
     setView(fmtBbox(panBbox(current.bbox, dx, dy, img.clientWidth, img.clientHeight)));
   };
+  // Click-to-select: an invisible copy of the same view with the layers marked (data-qid) lies over the image; a
+  // click hit-tests it and names the layers under the pointer, innermost first.
+  const pickHost = useRef<HTMLDivElement>(null);
+  const markedFor = useRef<string | undefined>(undefined);
+  const [pickNote, setPickNote] = useState<string>();
+  const pickAt = async (x: number, y: number) => {
+    const host = pickHost.current;
+    if (!onPick || !host || !current?.bbox) return;
+    if (markedFor.current !== current.url) {
+      const r = await getText("/api/preview/map", { ...params, format: "svg", qid: "1", bbox: fmtBbox(current.bbox) });
+      if (!r.ok) { setPickNote("The layers could not be identified: the server did not mark them"); return; }
+      const svg = sanitizeSvg(r.value);
+      if (typeof svg === "string") { setPickNote(svg); return; }
+      const w = parseFloat(svg.getAttribute("width") ?? ""), h = parseFloat(svg.getAttribute("height") ?? "");
+      if (!svg.getAttribute("viewBox") && w > 0 && h > 0) svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      svg.setAttribute("width", "100%"); svg.setAttribute("height", "100%"); svg.setAttribute("preserveAspectRatio", "none");
+      host.replaceChildren(document.importNode(svg, true));
+      markedFor.current = current.url;
+    }
+    host.style.pointerEvents = "auto";
+    let els: Element[] = [];
+    try { els = typeof document.elementsFromPoint === "function" ? document.elementsFromPoint(x, y) : []; } finally { host.style.pointerEvents = ""; }
+    const hit = els.find((el) => host.contains(el) && el.closest("[data-qid]"));
+    const chain: string[] = [];
+    for (let el = hit?.closest("[data-qid]") ?? null; el && host.contains(el); el = el.parentElement?.closest("[data-qid]") ?? null) chain.push(el.getAttribute("data-qid")!);
+    if (chain.length === 0) { setPickNote("No layer with a qid here: give the layer a qid to select it from the map"); return; }
+    setPickNote(`Selected ${chain[0]}${chain.length > 1 ? ` (in ${chain.slice(1).join(" › ")})` : ""}`);
+    onPick(chain);
+  };
+
   // The wheel zooms about the pointer; the notches of one gesture are one request.
   const [imgEl, setImgEl] = useState<HTMLImageElement | null>(null);
   const wheel = useRef<{ factor: number; fx: number; fy: number; timer?: ReturnType<typeof setTimeout> }>({ factor: 1, fx: 0.5, fy: 0.5 });
@@ -345,12 +379,14 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
           {options?.note && <p className="note">{options.note}</p>}
           {slowHint && <p className="note" role="status">CSS and Dali files reach the server a little later: the map may still show the old version for ~10 s; it refreshes again automatically.</p>}
           {mapProblem && <ProblemText problem={mapProblem} />}
+          {pickNote && <p className="note" role="status">{pickNote}</p>}
           {loading && !shown && <p className="note">Rendering…</p>}
           <div className="preview-images">
-            {shown && <img ref={setImgEl} className={movable ? "preview-map movable" : "preview-map"} alt="Map preview" src={shown.url} draggable={false}
-              {...(movable ? { title: "Drag to pan, wheel to zoom" } : {})}
+            {shown && <span className="preview-map-wrap"><img ref={setImgEl} className={movable ? "preview-map movable" : "preview-map"} alt="Map preview" src={shown.url} draggable={false}
+              {...(movable ? { title: onPick ? "Drag to pan, wheel to zoom, click to select a layer" : "Drag to pan, wheel to zoom" } : {})}
               style={motion ? { transform: `translate(${motion.dx}px, ${motion.dy}px) scale(${motion.scale})`, transformOrigin: `${motion.ox}% ${motion.oy}%` } : undefined}
-              onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { drag.current = undefined; setMotion(undefined); }} />}
+              onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { drag.current = undefined; setMotion(undefined); }} />
+              {onPick && root === "wms" && <div ref={pickHost} className="preview-pick" aria-hidden="true" />}</span>}
             {legend && <img className="preview-legend" alt="Legend" src={legend} />}
           </div>
           {canCompare && (

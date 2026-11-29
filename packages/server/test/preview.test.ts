@@ -147,6 +147,13 @@ describe("preview map", () => {
     });
   });
 
+  it("wms: qid=1 asks the server to mark the layers (click-to-select); without it nothing is marked", async () => {
+    await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", format: "svg", qid: "1" })}`);
+    expect(renders().at(-1)!.query.qidattributes).toBe("1");
+    await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", format: "svg" })}`);
+    expect(renders().at(-1)!.query.qidattributes).toBeUndefined();
+  });
+
   it("wms: a box asked for (panned or zoomed) is fitted to the image; the box drawn is in X-Bbox", async () => {
     const ask = (extra: Record<string, string>) => fetch(`${base}/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", width: "200", height: "100", ...extra })}`,
       { headers: { authorization: `Bearer ${token}` } });
@@ -237,10 +244,10 @@ describe("preview map", () => {
     expect((await get("/api/smartmet/producers", offBase)).status).toBe(503);
   });
 
-  it("qid marking is refused for png and wms", async () => {
+  it("qid marking is refused for png (Dali and WMS)", async () => {
     let r = await get(`/api/preview/map?${q({ product: "dali/customers/fmi/products/sub/e.json", qid: "1" })}`);
     expect(r.status).toBe(400);
-    r = await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", format: "svg", qid: "1" })}`);
+    r = await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", qid: "1" })}`);
     expect(r.status).toBe(400);
   });
 

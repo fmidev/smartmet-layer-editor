@@ -131,3 +131,12 @@ describe("settings of a WMS layer", () => {
     expect(screen.queryByRole("region", { name: /Properties of/ })).toBeNull();
   });
 });
+
+describe("a layer picked on the map", () => {
+  it("the innermost picked qid the outline has, searched through groups", async () => {
+    const { pickedNode } = await import("../src/components/WmsSettings");
+    expect(pickedNode(layer.outline, ["nosuch", "t2m", "view"])?.qid).toBe("t2m");
+    expect(pickedNode(layer.outline, ["inc"])?.path).toEqual(["views", 0, "layers", 1]);
+    expect(pickedNode(layer.outline, ["none"])).toBeUndefined();
+  });
+});

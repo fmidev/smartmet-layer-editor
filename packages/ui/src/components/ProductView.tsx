@@ -18,7 +18,7 @@ import { SmoothingPanel } from "./SmoothingPanel";
 import { StylesView } from "./StylesView";
 import { Suggestions } from "./Suggestions";
 import { VariantsTable } from "./VariantsTable";
-import { WmsSettings, nodeTitle } from "./WmsSettings";
+import { WmsSettings, nodeTitle, pickedNode } from "./WmsSettings";
 import { PressView } from "./PressView";
 import { PressCustomiser } from "./PressCustomiser";
 import { templateInfo } from "@smartmet-layer-editor/core";
@@ -272,7 +272,12 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     ? <p className="note">This variant has no name; the server does not publish it, so there is no preview.</p>
     : previewRoot
     ? <PreviewPanel key={file} product={file} root={previewRoot} {...(dto.hasVariants && layer?.name ? { variant: layer.name } : {})} refresh={refresh}
-        paused={!slot.visible} {...(slot.server ? { server: slot.server } : {})} style={previewStyle} onStyle={setPreviewStyle} />
+        paused={!slot.visible} {...(slot.server ? { server: slot.server } : {})} style={previewStyle} onStyle={setPreviewStyle}
+        {...(previewRoot === "wms" && layer && mode !== "styles" && mode !== "variants" ? { onPick: (qids: string[]) => {
+          const n = pickedNode(layer.outline, qids);
+          if (!n) { setNotice({ kind: "note", text: `${qids[0]} is not in the outline of this product` }); return; }
+          setScaleNode(undefined); setSmoothNode(undefined); setSettingsNode(n);
+        } } : {})} />
     : <p className="note">Preview is available for wms and dali products.</p>, slot.host);
   return (
     <SuggestionsProvider file={file} hash={dto.hash} root={root}>

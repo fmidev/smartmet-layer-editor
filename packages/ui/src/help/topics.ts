@@ -39,6 +39,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["settings (in the outline)", "The layer's or view's settings as a form"],
       ["Preview: drag the map (WMS)", "Pans the map; the product file is not changed"],
       ["Preview: mouse wheel, + and − (WMS)", "Zoom about the pointer, or about the centre"],
+      ["Preview: click the map (WMS)", "Selects the layer drawn there and opens its settings (layers need a qid; the server must mark them: qidattributes)"],
       ["Preview: Reset view", "Back to the area of the product (its capabilities or projection)"],
     ],
   },

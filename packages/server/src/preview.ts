@@ -431,7 +431,7 @@ export function registerPreviewApi(
       const elevation = one(query, "elevation");
       if (elevation !== undefined && elevation !== "" && !(/^-?\d{1,7}(\.\d{1,6})?$/.test(elevation))) throw new BadParam("elevation must be a number");
       const mime = format === "png" ? "image/png" : format === "pdf" ? "application/pdf" : "image/svg+xml";
-      // qid=1: Dali marks each element with its layer's qid (data-qid) for the press canvas.
+      // qid=1: the server marks each element with its layer's qid (data-qid): the press canvas, the WMS click-to-select.
       const qid = one(query, "qid");
       if (qid !== undefined && qid !== "" && qid !== "0" && qid !== "1") throw new BadParam("qid must be 0 or 1");
       const marked = qid === "1";
@@ -440,7 +440,7 @@ export function registerPreviewApi(
       const dayshift = one(query, "dayshift");
       if (dayshift !== undefined && dayshift !== "" && !/^-?\d{1,3}$/.test(dayshift)) throw new BadParam("dayshift must be an integer");
       if ((runtime !== undefined || (dayshift ?? "") !== "") && t.p.root !== "dali") throw new BadParam("runtime and dayshift are for Dali products");
-      if (marked && (format !== "svg" || t.p.root !== "dali")) throw new BadParam("qid marking is available for Dali SVG only");
+      if (marked && format !== "svg") throw new BadParam("qid marking is available for SVG only");
       // the print file of a press product, as the server makes it (Dali only; WMS GetMap has no PDF)
       if (format === "pdf" && t.p.root !== "dali") throw new BadParam("PDF is available for Dali products only");
       // Probe renders (editor suggestions B): Dali substitutions <qid>.<member>=<JSON>, a temporary variant that is never saved.
@@ -469,6 +469,7 @@ export function registerPreviewApi(
         });
         if (time !== undefined) params.set("time", isoOf(time.getTime()));
         if (elevation !== undefined && elevation !== "") params.set("elevation", elevation);
+        if (marked) params.set("qidattributes", "1");
         u = await fetchUpstream(t.base, "/wms", params);
       } else {
         const params = new URLSearchParams({ customer: t.p.customer, product: t.p.name, type: format });

@@ -6,12 +6,14 @@ import type { Fetched } from "../src/api";
 const getJson = vi.fn<(path: string, params?: Record<string, string>) => Promise<Fetched<unknown>>>();
 const getBlob = vi.fn<(path: string, params?: Record<string, string>) => Promise<Fetched<Blob>>>();
 const postMock = vi.fn<(path: string, body: unknown) => Promise<{ status: number; body: unknown }>>();
+const getTextMock = vi.fn<(path: string, params?: Record<string, string>) => Promise<Fetched<string>>>();
 const apiMock = vi.fn();
 vi.mock("../src/api", async (orig) => ({
   ...(await orig<typeof import("../src/api")>()),
   api: (...a: unknown[]) => apiMock(...a),
   getJson: (p: string, q?: Record<string, string>) => getJson(p, q),
   getBlob: (p: string, q?: Record<string, string>) => getBlob(p, q),
+  getText: (p: string, q?: Record<string, string>) => getTextMock(p, q),
   post: (p: string, b: unknown) => postMock(p, b),
   fetchStyles: (p: string) => apiMock("/api/styles", { product: p }),
 }));
@@ -54,6 +56,27 @@ async function panel(options: Fetched<unknown> = ok(listed), refresh = { seq: 0,
 }
 
 describe("PreviewPanel", () => {
+  it("wms: a click on the map picks the layer under it from the marked SVG of the same view", async () => {
+    getJson.mockImplementation(async (p) => (p === "/api/preview/options" ? ok(listed) : ok({})));
+    getBlob.mockImplementation(async () => ({ ok: true, value: new Blob(["x"], { type: "image/png" }), headers: new Headers({ "x-bbox": "0,0,2000,1000" }) }));
+    getTextMock.mockResolvedValue(ok('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><g data-qid="view"><g data-qid="t2m"><path id="hit" d="M0 0h10v10z"/></g></g><script>bad()</script></svg>'));
+    const onPick = vi.fn();
+    render(<PreviewPanel product={P} root="wms" refresh={{ seq: 0, slow: false }} onPick={onPick} />);
+    await act(async () => {});
+    const img = screen.getByRole("img", { name: "Map preview" });
+    Object.defineProperty(img, "clientWidth", { value: 200 });
+    Object.defineProperty(img, "clientHeight", { value: 100 });
+    const hitAt = vi.fn(() => { const el = document.querySelector(".preview-pick #hit"); return el ? [el] : []; });
+    Object.defineProperty(document, "elementsFromPoint", { value: hitAt, configurable: true });
+    fireEvent.pointerDown(img, { clientX: 5, clientY: 5, button: 0, pointerId: 1 });
+    await act(async () => { fireEvent.pointerUp(img, { clientX: 5, clientY: 5, pointerId: 1 }); });
+    expect(getTextMock).toHaveBeenCalledWith("/api/preview/map", expect.objectContaining({ format: "svg", qid: "1", bbox: "0,0,2000,1000" }));
+    expect(document.querySelector(".preview-pick script")).toBeNull();
+    expect(onPick).toHaveBeenCalledWith(["t2m", "view"]);
+    expect(getBlob).toHaveBeenCalledTimes(mapCalls().length + getBlob.mock.calls.filter(([p]) => p !== "/api/preview/map").length); // a click does not pan
+    expect(mapCalls().every(([, q]) => q!.bbox === undefined)).toBe(true);
+  });
+
   it("wms: dragging the map pans it, + and - zoom about the centre, Reset view returns to the product's area", async () => {
     getJson.mockImplementation(async (p) => (p === "/api/preview/options" ? ok(listed) : ok({})));
     getBlob.mockImplementation(async (_p, q) => ({ ok: true, value: new Blob(["x"], { type: "image/png" }), headers: new Headers({ "x-bbox": q?.bbox ?? "0,0,2000,1000" }) }));

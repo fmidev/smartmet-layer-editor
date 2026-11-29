@@ -17,6 +17,16 @@ const STRUCTURAL = ["layer_type", "qid", "tag", "layers", "views", "attributes"]
 type Obj = { [k: string]: JsonValue };
 const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** The outline node of the innermost picked qid (from the map) that the outline has, if any. */
+export function pickedNode(outline: OutlineDto[], qids: string[]): OutlineDto | undefined {
+  const find = (ns: OutlineDto[], q: string): OutlineDto | undefined => {
+    for (const n of ns) { if (n.qid === q) return n; const c = find(n.children, q); if (c) return c; }
+    return undefined;
+  };
+  for (const q of qids) { const n = find(outline, q); if (n) return n; }
+  return undefined;
+}
+
 export const nodeTitle = (n: OutlineDto): string =>
   n.kind === "view" ? `view ${Number(n.path[n.path.length - 1]) + 1}` : n.qid ?? n.tag ?? n.layerType ?? "layer";
 
