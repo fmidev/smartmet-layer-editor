@@ -10,7 +10,7 @@ vi.mock("../src/edit/session", async (orig) => ({ ...(await orig<typeof import("
 const { ProductView } = await import("../src/components/ProductView");
 
 const product = { title: "T", producer: "pal", views: [{ layers: [
-  { qid: "t2m", layer_type: "isoband", parameter: "Temperature", producer: "ecmwf", wobble: 1, isobands: "json:isobands/t.json" },
+  { qid: "t2m", layer_type: "isoband", parameter: "Temperature", producer: "ecmwf", wobble: 1, isobands: "json:isobands/t.json", interval_start: 4320, unit_conversion: "my_units" },
   { qid: "inc", layer_type: "isoline" },
 ] }] };
 const text = JSON.stringify(product, null, 2);
@@ -54,6 +54,27 @@ describe("settings of a WMS layer", () => {
     // a key no schema documents is flagged
     expect(within(form()).getByLabelText("wobble").className).toBe("");
     expect(within(form()).getByText("wobble").className).toBe("warn");
+  });
+
+  it("settings in groups; menus describe each value; a conversion of another name is text; minutes are shown as hours", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Settings of t2m" }));
+    const group = (t: string) => within(form()).getByText(t, { selector: "summary *, summary" }).closest("details")!;
+    expect(group("Contour limits").open).toBe(true); // isobands is set
+    expect(group("Masks").open).toBe(false);
+    expect(group("Time aggregation").open).toBe(true); // interval_start is set
+    const interp = within(group("Contour limits")).getByLabelText("interpolation") as HTMLSelectElement;
+    expect([...interp.options].map((o) => o.value)).toEqual(["", "linear", "midpoint", "logarithmic"]);
+    expect(within(interp).getByText("midpoint").getAttribute("title")).toMatch(/nearest neighbour/);
+    fireEvent.change(interp, { target: { value: "logarithmic" } });
+    await act(async () => {});
+    expect(saveMock).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Set interpolation" }));
+    expect(within(group("Time aggregation")).getByText("= 72 h")).toBeTruthy();
+    const units = group("Unit conversion");
+    expect((within(units).getByLabelText("unit_conversion") as HTMLInputElement).value).toBe("my_units");
+    fireEvent.click(within(units).getByRole("button", { name: "Choose from the list" }));
+    expect((within(units).getByLabelText("unit_conversion") as HTMLSelectElement).tagName).toBe("SELECT");
+    expect(within(units).getByRole("option", { name: "ms_to_knots" }).getAttribute("title")).toMatch(/knots/);
   });
 
   it("a changed field saves one JSON edit of the product file", async () => {

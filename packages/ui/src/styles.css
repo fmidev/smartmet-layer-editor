@@ -297,6 +297,12 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-fields .warn { color: var(--warn); }
 .wms-settings { padding: 8px 12px; max-width: 720px; overflow: auto; }
 .wms-settings-bar { display: flex; gap: 12px; justify-content: flex-end; align-items: center; margin-bottom: 4px; }
+.wms-group { border-top: 1px solid var(--border); padding: 4px 0; }
+.wms-group > summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+.wms-group-doc { margin: 2px 0 6px; }
+.press-fields .enum-doc { display: block; font-size: 11px; margin-top: 1px; }
+.press-fields .with-unit, .press-fields .enum-other { display: flex; gap: 6px; align-items: center; }
+.press-fields .with-unit .note { white-space: nowrap; }
 .press-settings { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 6px; }
 .press-settings h3 { margin: 0 0 4px; font-size: 13px; }
 .press-settings table { border-collapse: collapse; width: 100%; margin-bottom: 4px; }

@@ -3,26 +3,16 @@
 // product file, saved at once. A layer from an include or a ref: copy is shown read-only.
 
 import { useState } from "react";
-import { commonSettings, layerSettings, type JsonEdit, type JsonValue, type SettingDoc } from "@smartmet-layer-editor/core";
+import { wmsForm, type JsonEdit, type JsonValue } from "@smartmet-layer-editor/core";
 import type { OutlineDto } from "@smartmet-layer-editor/server/dto";
 import { saveBatch } from "../edit/session";
 import { valueAt, type Notice } from "./LayerActions";
-import { PressProperties } from "./PressProperties";
+import { SettingField } from "./PressProperties";
 import { useHelpTopic } from "../help/Help";
 
 const STRUCTURAL = ["layer_type", "qid", "tag", "layers", "views", "attributes"];
-
-/** The settings shown for a layer type: its own (with those of the types it derives from) first, then the common
- * ones that are set or, with `all`, every common one. */
-export function wmsSettings(layerType: string | undefined, value: JsonValue | undefined, all: boolean): SettingDoc[] {
-  const byName = commonSettings();
-  const common = Object.values(byName);
-  // layerSettings ends with the common settings themselves (the same documents)
-  const typed = layerType === undefined ? [] : (layerSettings(layerType) ?? []).filter((d) => byName[d.name] !== d);
-  const set = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
-  const rest = common.filter((d) => !typed.some((t) => t.name === d.name) && (all || Object.hasOwn(set, d.name)));
-  return [...typed, ...rest].filter((d) => !STRUCTURAL.includes(d.name));
-}
+type Obj = { [k: string]: JsonValue };
+const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export const nodeTitle = (n: OutlineDto): string =>
   n.kind === "view" ? `view ${Number(n.path[n.path.length - 1]) + 1}` : n.qid ?? n.tag ?? n.layerType ?? "layer";
@@ -50,7 +40,10 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
   const value = valueAt(node.inFile ? root : resolved, node.path);
   const name = nodeTitle(node);
   const title = node.kind === "view" ? name : `${name} (${node.layerType ?? "group"})`;
-  const settings = wmsSettings(node.kind === "view" ? undefined : node.layerType, value, all || node.kind === "view");
+  const groups = wmsForm(node.kind === "view" ? undefined : node.layerType, value, all || node.kind === "view");
+  const obj = isObj(value) ? value : {};
+  const documented = new Set(groups.flatMap((g) => g.settings.map((d) => d.name)));
+  const undocumented = Object.keys(obj).filter((k) => !documented.has(k) && !STRUCTURAL.includes(k));
   const readOnly = !node.inFile ? "Included from another file: edit it there." : blocked ?? (hash === undefined ? "The product file cannot be read." : undefined);
   const edit = async (edits: JsonEdit[], label: string) => {
     if (!editable) return;
@@ -61,6 +54,12 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
     notify({ kind: "error", text: out.kind === "conflict" ? "The file changed meanwhile; it was read again, try once more." : out.kind === "refused" ? out.reason : out.message });
     if (out.kind === "conflict") await onSaved();
   };
+  const onEdit = (e: JsonEdit[], l: string) => { void edit(e, l); };
+  // A value set inside an object not yet in the file creates the object.
+  const setValue = (name: string, v: JsonValue | undefined) => {
+    if (v === undefined) { if (Object.hasOwn(obj, name)) onEdit([{ op: "remove", path: [...node.path, name] }], `Remove ${name}`); return; }
+    onEdit([isObj(value) ? { op: "set", path: [...node.path, name], value: v } : { op: "set", path: node.path, value: { [name]: v } }], `Set ${name}`);
+  };
   return (
     <div className="wms-settings">
       <div className="wms-settings-bar">
@@ -69,8 +68,32 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
         </label>}
         <button className="link" aria-label="Close settings" onClick={onClose}>close</button>
       </div>
-      <PressProperties key={node.path.join("/")} title={title} value={value} path={node.path} settings={settings}
-        {...(readOnly ? { readOnly } : {})} onEdit={(e, l) => { void edit(e, l); }} />
+      <section className="press-props" aria-label={`Properties of ${title}`} key={node.path.join("/")}>
+        <h3>{title}</h3>
+        {readOnly && <p className="note">{readOnly}</p>}
+        {groups.map((g) => {
+          const n = g.settings.filter((d) => Object.hasOwn(obj, d.name)).length;
+          return (
+            <details key={g.id} className="wms-group" open={g.open}>
+              <summary title={g.doc}><span>{g.title}</span>{n > 0 && <span className="note"> ({n} set)</span>}</summary>
+              <p className="note wms-group-doc">{g.doc}</p>
+              <dl className="press-fields">
+                {g.settings.map((d) => <SettingField key={d.name} doc={d} value={obj[d.name]} path={[...node.path, d.name]} disabled={!editable}
+                  set={(v) => setValue(d.name, v)} onEdit={onEdit} />)}
+              </dl>
+            </details>
+          );
+        })}
+        {undocumented.length > 0 && (
+          <details className="wms-group" open>
+            <summary title="Keys the plugin reference does not document for this layer type"><span className="warn">Not documented here</span> <span className="note">({undocumented.length})</span></summary>
+            <dl className="press-fields">
+              {undocumented.map((k) => <SettingField key={k} doc={{ name: k, doc: "Not a documented setting here: a typo, or a setting of another layer type" }} value={obj[k]}
+                path={[...node.path, k]} disabled={!editable} set={(v) => setValue(k, v)} onEdit={onEdit} unknown />)}
+            </dl>
+          </details>
+        )}
+      </section>
     </div>
   );
 }

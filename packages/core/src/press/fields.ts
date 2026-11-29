@@ -5,7 +5,8 @@ import { layerSchema, structSchema, typeForms, type SettingDoc } from "../schema
 export type FieldKind =
   | { kind: "number"; integer: boolean }
   | { kind: "bool" }
-  | { kind: "enum"; values: string[] }
+  /** docs: a description per value; other: values outside the list are allowed */
+  | { kind: "enum"; values: string[]; docs?: Record<string, string>; other?: boolean }
   | { kind: "string" }
   /** an object of a documented structure: a nested form */
   | { kind: "struct"; struct: string }
@@ -22,6 +23,7 @@ export function enumValues(doc: string): string[] | undefined {
 
 export function fieldKind(d: SettingDoc): FieldKind {
   // The WMS reference marks types as "(string)" or "_string_": the bare type counts.
+  if (d.values?.length) return { kind: "enum", values: d.values.map((v) => v.value), docs: Object.fromEntries(d.values.map((v) => [v.value, v.doc])), ...(d.other ? { other: true } : {}) };
   const t = (d.type ?? "").replace(/[()_*]/g, "").trim().toLowerCase();
   const forms = typeForms(d.type);
   if (forms.object && !forms.array) return { kind: "struct", struct: forms.object };

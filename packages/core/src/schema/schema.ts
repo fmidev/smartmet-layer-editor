@@ -10,6 +10,11 @@ export interface SettingDoc {
   type?: string;
   default?: string;
   doc: string;
+  /** a menu of values, each described (the settings forms); with `other`, names not in the list are allowed too */
+  values?: { value: string; doc: string }[];
+  other?: boolean;
+  /** the unit of a number, for a readout in a larger unit (minutes as hours) */
+  unit?: "minutes";
 }
 
 /** The settings documented for one layer type. */
@@ -48,6 +53,16 @@ const SCHEMA = mergeSchemas(data as SchemaData, pressData as SchemaData);
  * object with these members).
  */
 const EXTRA_TYPES: Record<string, StructSchema> = {
+  // docs/reference.md "TFP metaparameter (isoband and isoline layers)": the "tfp" block of a layer
+  TFP: {
+    name: "TFP",
+    settings: {
+      field: { name: "field", type: "string", default: "\"PotentialTemperature\"", doc: "The scalar field TFP is computed on: θ, θw (PseudoAdiabaticPotentialTemperature), θe, humidity, wind speed, potential vorticity. The choice decides what kind of front TFP highlights." },
+      smoothing_passes: { name: "smoothing_passes", type: "int", default: "3", doc: "Passes of a 1-2-1 binomial smoother on the field before TFP. TFP is a second derivative: without smoothing the result is noise." },
+      min_gradient: { name: "min_gradient", type: "double", default: "0.0", doc: "If non-zero, TFP is missing where the field's gradient is below this: suppresses noise where there is no front." },
+      scale: { name: "scale", type: "double", default: "1.0", doc: "Multiplies the TFP result before contouring, e.g. 1e10 for θ, 1e9 for humidity, to share a colour scale." },
+    },
+  },
   "Isofilter bezier": {
     name: "Isofilter bezier",
     settings: {

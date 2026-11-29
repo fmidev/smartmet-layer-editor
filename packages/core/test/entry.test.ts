@@ -228,6 +228,7 @@ describe("package entries", () => {
         "fieldKind",
         "panelSettings",
         "structSettings",
+        "wmsForm",
         "addLayerEdits",
         "duplicateEdits",
         "BLOCK_LAYERS",

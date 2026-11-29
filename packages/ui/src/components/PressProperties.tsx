@@ -105,21 +105,51 @@ export function SettingField({ doc, value, path, disabled, set, onEdit, unknown,
       </select>
     );
   } else if (f.kind === "enum") {
-    const v = typeof value === "string" ? value : "";
-    input = (
-      <select id={id} disabled={disabled} value={v} onChange={(e) => set(e.target.value === "" ? undefined : e.target.value)}>
-        <option value="">{doc.default ? `(default ${plain(doc.default)})` : "(not set)"}</option>
-        {[...new Set([...f.values, ...(v && !f.values.includes(v) ? [v] : [])])].map((x) => <option key={x} value={x}>{x}</option>)}
-      </select>
-    );
+    input = <EnumField id={id} disabled={disabled} value={value} values={f.values} docs={f.docs} other={f.other === true} tip={tip}
+      placeholder={doc.default ? `(default ${plain(doc.default)})` : "(not set)"} set={set} />;
   } else if (f.kind === "number" || f.kind === "string" || ((f.kind === "struct" || f.kind === "json") && typeof value === "string")) {
     // a struct-or-string or string-or-array setting holding a string (the format of a time cell, a json: include)
     // is edited as text
     input = <TextField id={id} disabled={disabled} value={value} numeric={f.kind === "number" ? (f.integer ? "int" : "num") : undefined} placeholder={plain(doc.default)} set={set} />;
+    if (doc.unit === "minutes" && typeof value === "number" && value !== 0)
+      input = <span className="with-unit">{input}<span className="note">= {Math.abs(value) % 60 === 0 ? `${value / 60} h` : `${Math.round((value / 60) * 10) / 10} h`}</span></span>;
   } else {
     input = <JsonField id={id} disabled={disabled} value={value} set={set} />;
   }
   return <>{label}<dd>{input}</dd></>;
+}
+
+/** A menu of documented values, each described; with `other`, a name outside the list is typed as text. */
+function EnumField({ id, value, values, docs, other, tip, placeholder, disabled, set }: {
+  id: string; value: JsonValue | undefined; values: string[]; docs: Record<string, string> | undefined; other: boolean; tip: string;
+  placeholder: string; disabled: boolean; set: (v: JsonValue | undefined) => void;
+}) {
+  const v = typeof value === "string" ? value : "";
+  const outside = v !== "" && !values.includes(v);
+  const [typing, setTyping] = useState(other && outside);
+  useEffect(() => { setTyping(other && outside); }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (typing) {
+    return (
+      <span className="enum-other">
+        <TextField id={id} disabled={disabled} value={value} placeholder={placeholder} set={set} />
+        <button className="link" disabled={disabled} onClick={() => setTyping(false)}>Choose from the list</button>
+      </span>
+    );
+  }
+  const OTHER = "\u0000other";
+  return (
+    <>
+      <select id={id} disabled={disabled} value={v} title={tip} onChange={(e) => {
+        if (e.target.value === OTHER) { setTyping(true); return; }
+        set(e.target.value === "" ? undefined : e.target.value);
+      }}>
+        <option value="">{placeholder}</option>
+        {[...values, ...(outside ? [v] : [])].map((x) => <option key={x} value={x} {...(docs?.[x] ? { title: docs[x] } : {})}>{x}</option>)}
+        {other && <option value={OTHER}>Other…</option>}
+      </select>
+      {docs?.[v] && <span className="note enum-doc">{docs[v]}</span>}
+    </>
+  );
 }
 
 /** A text or number input applied on Enter or blur; empty removes the setting. */
