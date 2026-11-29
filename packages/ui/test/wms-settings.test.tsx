@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const F = "wms/customers/fmi/products/t.json";
 const apiMock = vi.fn();
 const saveMock = vi.fn();
-vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()), api: (...a: unknown[]) => apiMock(...a) }));
+vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()), api: (...a: unknown[]) => apiMock(...a),
+  fetchScale: (t: { product: string; layer: unknown }) => apiMock("/api/scale", { product: t.product, layer: JSON.stringify(t.layer) }) }));
 vi.mock("../src/edit/session", async (orig) => ({ ...(await orig<typeof import("../src/edit/session")>()), saveBatch: (...a: unknown[]) => saveMock(...a) }));
 const { ProductView } = await import("../src/components/ProductView");
 
@@ -26,9 +27,13 @@ const dto: ProductDto = {
   raw: { text, sourceLines: [] }, qids: ["t2m", "inc"], ids: [], hasVariants: false, layers: [layer], issues: [],
 };
 
+const band = (lo: number, hi: number, hex: string) => ({ lo, hi, fill: { kind: "rgba", text: hex, hex }, colourSource: "css", strokeSource: "none",
+  strokeWidthSource: "none", source: { file: "wms/customers/fmi/isobands/t.json", line: 2 }, path: [0], hasAttributes: false });
+const scale = { kind: "isoband", bands: [band(-10, 0, "#0000ff"), band(0, 10, "#ff0000")], css: "isobands/t.css", cssFile: "wms/customers/fmi/isobands/t.css",
+  layerSource: { file: F, line: 4 }, issues: [], hashes: {} };
 beforeEach(() => {
   localStorage.clear(); apiMock.mockReset(); saveMock.mockReset();
-  apiMock.mockResolvedValue(dto);
+  apiMock.mockImplementation(async (path: string) => path === "/api/scale" ? scale : dto);
   saveMock.mockResolvedValue({ kind: "saved", response: { files: [{ file: F, hash: "h2" }] } });
 });
 afterEach(cleanup);
@@ -75,6 +80,22 @@ describe("settings of a WMS layer", () => {
     fireEvent.click(within(units).getByRole("button", { name: "Choose from the list" }));
     expect((within(units).getByLabelText("unit_conversion") as HTMLSelectElement).tagName).toBe("SELECT");
     expect(within(units).getByRole("option", { name: "ms_to_knots" }).getAttribute("title")).toMatch(/knots/);
+  });
+
+  it("contour limits show a sample legend of the scale, links to its files, and open the colour scale editor", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Settings of t2m" }));
+    await act(async () => {});
+    expect(apiMock).toHaveBeenCalledWith("/api/scale", { product: F, layer: JSON.stringify(["views", 0, "layers", 0]) });
+    const legend = within(form()).getByRole("list", { name: "Sample legend" });
+    const items = within(legend).getAllByRole("listitem");
+    expect(items.map((i) => i.textContent)).toEqual(["-10 – 0", "0 – 10"]);
+    expect((items[1]!.querySelector(".swatch") as HTMLElement).style.background).toBe("rgb(255, 0, 0)");
+    expect(within(form()).getByRole("link", { name: "wms/customers/fmi/isobands/t.json" }).getAttribute("href")).toMatch(/^#\/file\//);
+    expect(within(form()).getByRole("link", { name: "wms/customers/fmi/isobands/t.css" })).toBeTruthy();
+    fireEvent.click(within(form()).getByRole("button", { name: "Edit colour scale" }));
+    await act(async () => {});
+    expect(screen.queryByRole("region", { name: /Properties of/ })).toBeNull();
   });
 
   it("a changed field saves one JSON edit of the product file", async () => {

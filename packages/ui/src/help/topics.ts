@@ -312,6 +312,8 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Menus", "Where the plugin accepts fixed values (interpolation, time_aggregate, areaunit, unit_conversion); hover a value, or read the line under the menu, for what it does"],
       ["unit_conversion: Other…", "A conversion the server's wms.conf defines under another name; Choose from the list returns to the menu"],
       ["Minutes (interval_start)", "Shown also in hours"],
+      ["Contour limits: sample legend", "The bands (or lines) with their colours, as the scale and its stylesheet give them; the links open the files of the limits and the colours"],
+      ["Edit colour scale", "Opens the colour scale editor of the layer: limits, colours, names, palettes and densifying"],
       ["Not documented here", "Keys the reference does not document for this layer type: a typo, or a setting of another type"],
       ["All settings", "Also the settings common to every layer; without it only those the layer sets"],
       ["Enter or leaving a field", "Saves the value; an empty field removes the setting (the view's or product's value applies again)"],

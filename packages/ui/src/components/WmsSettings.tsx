@@ -2,9 +2,11 @@
 // reference, the common ones it sets, and on request all common ones. Every change is one JSON edit of the
 // product file, saved at once. A layer from an include or a ref: copy is shown read-only.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { wmsForm, type JsonEdit, type JsonValue } from "@smartmet-layer-editor/core";
-import type { OutlineDto } from "@smartmet-layer-editor/server/dto";
+import type { OutlineDto, ScaleBandDto, ScaleDto } from "@smartmet-layer-editor/server/dto";
+import { fetchScale } from "../api";
+import { formatRoute } from "../route";
 import { saveBatch } from "../edit/session";
 import { valueAt, type Notice } from "./LayerActions";
 import { SettingField } from "./PressProperties";
@@ -28,12 +30,16 @@ export interface WmsSettingsProps {
   /** the variant scope question of a product with variants: the edits to save, or undefined to cancel */
   beforeSave?: (edits: JsonEdit[]) => Promise<JsonEdit[] | undefined>;
   blocked?: string;
+  /** the variant (layer index) of a product with variants */
+  variant?: number;
+  /** opens the colour scale editor of the layer (isobands and isolines) */
+  onScale?: () => void;
   notify: (n: Notice) => void;
   onSaved: () => Promise<void> | void;
   onClose: () => void;
 }
 
-export function WmsSettings({ node, file, hash, root, resolved, beforeSave, blocked, notify, onSaved, onClose }: WmsSettingsProps) {
+export function WmsSettings({ node, file, hash, root, resolved, beforeSave, blocked, variant, onScale, notify, onSaved, onClose }: WmsSettingsProps) {
   useHelpTopic("wms-settings");
   const [all, setAll] = useState(false);
   const editable = node.inFile && hash !== undefined && !blocked;
@@ -77,6 +83,7 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
             <details key={g.id} className="wms-group" open={g.open}>
               <summary title={g.doc}><span>{g.title}</span>{n > 0 && <span className="note"> ({n} set)</span>}</summary>
               <p className="note wms-group-doc">{g.doc}</p>
+              {g.id === "limits" && onScale && <ScaleSample product={file} layer={node.path} {...(variant !== undefined ? { variant } : {})} hash={hash} onScale={onScale} />}
               <dl className="press-fields">
                 {g.settings.map((d) => <SettingField key={d.name} doc={d} value={obj[d.name]} path={[...node.path, d.name]} disabled={!editable}
                   set={(v) => setValue(d.name, v)} onEdit={onEdit} />)}
@@ -94,6 +101,52 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
           </details>
         )}
       </section>
+    </div>
+  );
+}
+
+const num = (v: number) => String(Math.round(v * 1000) / 1000);
+function bandLabel(b: ScaleBandDto): string {
+  if (b.point || (b.lo === undefined && b.hi === undefined)) return b.value !== undefined ? num(b.value) : "?";
+  if (b.lo === undefined) return `< ${num(b.hi!)}`;
+  if (b.hi === undefined) return `≥ ${num(b.lo)}`;
+  return `${num(b.lo)} – ${num(b.hi)}`;
+}
+const fileLink = (f: string) => <a href={formatRoute({ view: "file", file: f })} title="Open the file">{f}</a>;
+
+/** The layer's colour scale as a sample legend, where its limits and colours are written, and the scale editor. */
+function ScaleSample({ product, layer, variant, hash, onScale }: { product: string; layer: (string | number)[]; variant?: number; hash: string | undefined; onScale: () => void }) {
+  const [scale, setScale] = useState<ScaleDto>();
+  const [problem, setProblem] = useState<string>();
+  const key = JSON.stringify([product, layer, variant, hash]);
+  useEffect(() => {
+    let live = true;
+    fetchScale({ product, layer, ...(variant !== undefined ? { variant } : {}) }).then((d) => { if (live) { setScale(d); setProblem(undefined); } },
+      (e: unknown) => { if (live) setProblem(e instanceof Error ? e.message : String(e)); });
+    return () => { live = false; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const files = [...new Set((scale?.bands ?? []).map((b) => b.source.file))].filter((f) => f !== product);
+  const lines = scale?.kind !== "isoband";
+  return (
+    <div className="scale-sample">
+      {problem && <p className="note">{problem}</p>}
+      {scale && scale.bands.length === 0 && <p className="note">No limits yet.</p>}
+      {scale && scale.bands.length > 0 && (
+        <ul aria-label="Sample legend" className={lines ? "sample-legend lines" : "sample-legend"}>
+          {scale.bands.map((b, i) => {
+            const c = (lines ? b.stroke ?? b.fill : b.fill ?? b.stroke);
+            const colour = c?.hex ?? (c?.kind === "rgba" ? c.text : undefined);
+            return <li key={i} title={[b.qid, b.className].filter(Boolean).join(" · ") || undefined}>
+              <span className={colour ? "swatch" : "swatch none"} style={colour ? { background: colour } : undefined} />{bandLabel(b)}
+            </li>;
+          })}
+        </ul>
+      )}
+      <p className="note">
+        {files.length > 0 && <>Limits in {files.map((f, i) => <span key={f}>{i > 0 && ", "}{fileLink(f)}</span>)}. </>}
+        {scale?.cssFile && <>Colours in {fileLink(scale.cssFile)}. </>}
+        <button className="link" onClick={onScale}>Edit colour scale</button>
+      </p>
     </div>
   );
 }

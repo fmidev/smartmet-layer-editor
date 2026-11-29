@@ -253,6 +253,8 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     );
     if (settingsNode) return <WmsSettings node={settingsNode} file={file} hash={dto.text === undefined ? undefined : dto.hash} root={root ?? undefined} resolved={resolvedRoot}
       {...(beforeSave ? { beforeSave } : {})} {...(edit.dirty ? { blocked: "Save or discard your edits first" } : {})}
+      {...(dto.hasVariants && layer ? { variant: layer.index } : {})}
+      {...(settingsNode.layerType === "isoband" || settingsNode.layerType === "isoline" ? { onScale: () => { const n = settingsNode; setSettingsNode(undefined); setScaleNode(n); } } : {})}
       notify={setNotice} onSaved={reload} onClose={() => setSettingsNode(undefined)} />;
     if (smoothNode) return <SmoothingPanel target={{ product: file, layer: smoothNode.path, ...(dto.hasVariants && layer ? { variant: layer.index } : {}) }}
       change={change} onClose={() => setSmoothNode(undefined)} />;
