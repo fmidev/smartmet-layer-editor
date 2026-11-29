@@ -316,7 +316,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Edit colour scale", "Opens the colour scale editor of the layer: limits, colours, names, palettes and densifying"],
       ["Effects: filter", "An SVG filter on the layer: the configuration's filters (halo, outlines, shadows, alphadilation for legend masks) and new ones (text box, highlighter, text shadow, double outline, soft halo, road casing, line glow, blur, glow, sepia, ...). A new one adds its file to <root>/resources/filters in the same save"],
       ["Effects: filter parameters", "Fields for the filter's $(name=default) values; the default shows greyed. One product uses one set of values per filter: the first layer's wins"],
-      ["Effects: stroked text", "A stroke under the letters (paint-order): needs EL9 or newer on the server; on EL8 the stroke covers the letters"],
+      ["Effects: stroked text", "A stroke under the letters (paint-order): the server's regular_attributes must list paint-order, and it needs EL9 or newer; on EL8 the stroke covers the letters"],
       ["Effects: mask, clip-path", "A mask or clip path the product defines (a mask or clipPath tag with an id)"],
       ["Not documented here", "Keys the reference does not document for this layer type: a typo, or a setting of another type"],
       ["All settings", "Also the settings common to every layer; without it only those the layer sets"],

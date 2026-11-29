@@ -14,7 +14,7 @@ const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v
 /** Layer types that draw texts: stroked text is offered for them. */
 export const TEXT_LAYERS = ["number", "time", "isolabel", "tag", "legend", "location", "text", "textblock", "table", "weathermap", "symbol"];
 
-export const PAINT_ORDER_CAVEAT = "Needs EL9 or newer on the server: on EL8 the stroke is drawn over the letters (no paint-order there). Filters (halo, outline, text box) work everywhere.";
+export const PAINT_ORDER_CAVEAT = "Needs paint-order in the server's regular_attributes (wms.conf, svg-attributes.conf), else the server refuses the product, and EL9 or newer: on EL8 the stroke is drawn over the letters. Filters (halo, outline, text box) work everywhere.";
 const STROKED: Obj = { "paint-order": "stroke", stroke: "white", "stroke-width": "3px", "stroke-linejoin": "round" };
 
 export interface EffectsProps {
