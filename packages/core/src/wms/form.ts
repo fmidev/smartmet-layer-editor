@@ -38,6 +38,8 @@ const GROUPS: GroupDef[] = [
     names: ["inside", "outside", "intersect"] },
   { id: "smoothing", title: "Smoothing and geometry", doc: "Smoothing of the grid and of the contours, extrapolation, and the removal of small polygons.",
     names: ["smoother", "filter", "sampling", "extrapolation", "subdivide", "subdivide_min_cell_pixels", "desliver", "minarea", "areaunit", "precision"] },
+  { id: "zoom", title: "Zoom levels", doc: "The scales the layer is drawn at: minresolution <= km per pixel < maxresolution. Hide symbols or labels when zoomed out, details when zoomed in. The preview's Zoom levels strip sets these by clicking.",
+    names: ["minresolution", "maxresolution"], always: ["minresolution", "maxresolution"] },
   { id: "other", title: "Other settings", doc: "The other settings of the layer.", names: [] },
   { id: "debug", title: "Debugging", doc: "Checks of the contour geometries: slow, for finding faults.", names: ["strict", "validate"] },
 ];
@@ -73,6 +75,9 @@ function override(layerType: string | undefined, d: SettingDoc): SettingDoc {
       return { ...d, type: "TFP", doc: "The thermal front parameter: set parameter to TFP and give here the field it is computed on. Not for grid engine data; not with heatmap." };
     case "interval_start":
       return { ...d, unit: "minutes", ...(CONTOURS.includes(layerType ?? "") ? { doc: "Minutes backward from the valid time: with time_aggregate sum the length of the summed period (4320 = 72 h)." } : {}) };
+    case "minresolution":
+    case "maxresolution":
+      return { ...d, unit: "km/pixel" };
     default:
       return d;
   }

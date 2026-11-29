@@ -113,6 +113,7 @@ export function SettingField({ doc, value, path, disabled, set, onEdit, unknown,
     input = <TextField id={id} disabled={disabled} value={value} numeric={f.kind === "number" ? (f.integer ? "int" : "num") : undefined} placeholder={plain(doc.default)} set={set} />;
     if (doc.unit === "minutes" && typeof value === "number" && value !== 0)
       input = <span className="with-unit">{input}<span className="note">= {Math.abs(value) % 60 === 0 ? `${value / 60} h` : `${Math.round((value / 60) * 10) / 10} h`}</span></span>;
+    else if (doc.unit === "km/pixel") input = <span className="with-unit">{input}<span className="note">km/pixel</span></span>;
   } else {
     input = <JsonField id={id} disabled={disabled} value={value} set={set} />;
   }

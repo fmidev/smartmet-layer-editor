@@ -459,3 +459,17 @@ details.fold { margin: 6px 0; }
 details.fold > summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 2px 0; }
 details.fold > summary .note { font-weight: normal; }
 .press-data-missing { color: var(--err); }
+/* The zoom levels strip of the WMS preview */
+.zoom-strip { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 6px; }
+.zoom-images { display: flex; gap: 6px; flex-wrap: wrap; }
+.zoom-level { margin: 0; flex: 1 1 120px; max-width: 200px; text-align: center; }
+.zoom-level img { width: 100%; height: auto; border: 1px solid var(--border); cursor: zoom-in; }
+.zoom-level.current img { outline: 2px solid var(--accent, #3b82f6); cursor: default; }
+.zoom-level figcaption { font-size: 0.85em; }
+.zoom-wait { display: block; padding: 2em 0; font-size: 0.85em; color: var(--muted, #888); }
+.zoom-table { border-collapse: collapse; margin-top: 6px; font-size: 0.9em; }
+.zoom-table th, .zoom-table td { padding: 1px 6px; text-align: center; }
+.zoom-table th[scope="row"] { text-align: left; font-weight: normal; }
+.zoom-cell { min-width: 2em; border: 1px solid var(--border); background: transparent; cursor: pointer; }
+.zoom-cell.on { background: var(--hover); }
+.zoom-cell:disabled { cursor: default; opacity: 0.7; }

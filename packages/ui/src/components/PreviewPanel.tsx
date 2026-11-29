@@ -7,6 +7,8 @@ import type { NoServerDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, Sm
 import { getBlob, getJson, getText } from "../api";
 import { sanitizeSvg } from "../press/select";
 import { lineDiff } from "../edit/session";
+import type { ZoomLimits } from "@smartmet-layer-editor/core";
+import { ZoomStrip, type ZoomRow } from "./ZoomStrip";
 import { fmtBbox, panBbox, parseBbox, zoomBbox, type Bbox } from "../preview/mapView";
 import { DiffTable, hunks } from "./DiffView";
 import { SuggestionsButton, SuggestionsPanel } from "./EditorSuggestions";
@@ -81,9 +83,11 @@ export interface PreviewPanelProps {
   onStyle?: (style: string) => void;
   /** WMS: a click on the map picks the layers under it, innermost first (their qids) */
   onPick?: (qids: string[]) => void;
+  /** WMS: the layers and their zoom limits for the Zoom levels strip, and how to change them */
+  zoom?: { rows: ZoomRow[]; onLimits?: (key: string, limits: ZoomLimits) => void };
 }
 
-export function PreviewPanel({ product, root, variant, refresh, server, paused = false, style: styleProp, onStyle, onPick }: PreviewPanelProps) {
+export function PreviewPanel({ product, root, variant, refresh, server, paused = false, style: styleProp, onStyle, onPick, zoom }: PreviewPanelProps) {
   const [options, setOptions] = useState<PreviewOptionsDto>();
   const [optionsProblem, setOptionsProblem] = useState<Problem>();
   const [noServer, setNoServer] = useState(false);
@@ -104,6 +108,8 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   // the drag or wheel zoom in progress, shown by moving and scaling the image until the new one arrives
   const [motion, setMotion] = useState<{ dx: number; dy: number; scale: number; ox: number; oy: number }>();
   const drag = useRef<{ x: number; y: number; id: number } | undefined>(undefined);
+  const [showZoom, setShowZoom] = useState(false);
+  const [imgSize, setImgSize] = useState<{ w: number; h: number }>();
 
   const [current, setCurrent] = useState<Shot>();
   const [before, setBefore] = useState<Shot>();
@@ -369,6 +375,8 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
               <button aria-label="Zoom in" title="Zoom in (or the mouse wheel over the map)" disabled={!movable} onClick={() => zoomBy(2)}>+</button>
               <button aria-label="Zoom out" title="Zoom out" disabled={!movable} onClick={() => zoomBy(0.5)}>−</button>
               {view && <button title="Back to the product's own area" onClick={() => setView("")}>Reset view</button>}
+              {zoom && <button aria-pressed={showZoom} title="The map at five scales around this view, and which layers are drawn at each (minresolution, maxresolution)"
+                onClick={() => setShowZoom((z) => !z)}>Zoom levels</button>}
             </span>}
             <span className="toggle">
               <button aria-pressed={!showBefore} disabled={!canCompare} onClick={() => setShowBefore(false)}>After</button>
@@ -383,12 +391,17 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
           {loading && !shown && <p className="note">Rendering…</p>}
           <div className="preview-images">
             {shown && <span className="preview-map-wrap"><img ref={setImgEl} className={movable ? "preview-map movable" : "preview-map"} alt="Map preview" src={shown.url} draggable={false}
+              onLoad={(e) => { const i = e.currentTarget; setImgSize({ w: i.naturalWidth, h: i.naturalHeight }); }}
               {...(movable ? { title: onPick ? "Drag to pan, wheel to zoom, click to select a layer" : "Drag to pan, wheel to zoom" } : {})}
               style={motion ? { transform: `translate(${motion.dx}px, ${motion.dy}px) scale(${motion.scale})`, transformOrigin: `${motion.ox}% ${motion.oy}%` } : undefined}
               onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { drag.current = undefined; setMotion(undefined); }} />
               {onPick && root === "wms" && <div ref={pickHost} className="preview-pick" aria-hidden="true" />}</span>}
             {legend && <img className="preview-legend" alt="Legend" src={legend} />}
           </div>
+          {zoom && showZoom && current?.bbox && imgSize && (
+            <ZoomStrip params={Object.fromEntries(Object.entries(params).filter(([k]) => k !== "bbox"))} bbox={current.bbox} width={imgSize.w} height={imgSize.h}
+              currentUrl={current.url} rows={zoom.rows} {...(zoom.onLimits ? { onLimits: zoom.onLimits } : {})} onView={(b) => setView(fmtBbox(b))} />
+          )}
           {canCompare && (
             <p className="note preview-caption">
               {showBefore ? "Before" : "After"}: {describe(showBefore ? before : current)}

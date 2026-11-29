@@ -14,7 +14,7 @@ export interface SettingDoc {
   values?: { value: string; doc: string }[];
   other?: boolean;
   /** the unit of a number, for a readout in a larger unit (minutes as hours) */
-  unit?: "minutes";
+  unit?: "minutes" | "km/pixel";
 }
 
 /** The settings documented for one layer type. */

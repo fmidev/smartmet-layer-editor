@@ -41,6 +41,10 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Preview: mouse wheel, + and − (WMS)", "Zoom about the pointer, or about the centre"],
       ["Preview: click the map (WMS)", "Selects the layer drawn there and opens its settings (layers need a qid; the server must mark them: qidattributes)"],
       ["Preview: Reset view", "Back to the area of the product (its capabilities or projection)"],
+      ["Preview: Zoom levels (WMS)", "The view rendered at five scales, 4× coarser to 4× finer, with km per pixel under each; click an image to go to that scale"],
+      ["Zoom levels: the table", "Each layer at each scale: ● drawn, · hidden by its minresolution or maxresolution (drawn when minresolution ≤ km/px < maxresolution)"],
+      ["Zoom levels: click a cell", "Hides the layer at that scale, or draws it there again, and saves at once: the limit moves to between that scale and the next. Only the coarsest or finest scale drawn can be hidden, so the scales drawn stay one range"],
+      ["Zoom levels: km per pixel", "Of the request's box: for EPSG:3857 Mercator kilometres, about twice the true distance at 60° N"],
     ],
   },
   {
@@ -318,6 +322,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Edit colour scale", "Opens the colour scale editor of the layer: limits, colours, names, palettes and densifying"],
       ["Make a private copy for this layer", "Shown when other products use the same limits or stylesheet: copies them next to the originals as <name>-<product> and points this layer at the copies, so edits change this product only"],
       ["Effects: filter", "An SVG filter on the layer: the configuration's filters (halo, outlines, shadows, alphadilation for legend masks) and new ones (text box, highlighter, text shadow, double outline, soft halo, road casing, line glow, blur, glow, sepia, ...). A new one adds its file to <root>/resources/filters in the same save"],
+      ["Zoom levels", "minresolution and maxresolution in km per pixel: the layer is drawn when minresolution ≤ km/px < maxresolution. The preview's Zoom levels strip sets them by clicking"],
       ["Effects: filter parameters", "Fields for the filter's $(name=default) values; the default shows greyed. One product uses one set of values per filter: the first layer's wins"],
       ["Effects: stroked text", "A stroke under the letters (paint-order): the server's regular_attributes must list paint-order, and it needs EL9 or newer; on EL8 the stroke covers the letters"],
       ["Effects: line style (map, wkt, postgis layers)", "Roads, railways, waters and borders drawn so the weather can be located. Motorway, main road, minor road and railway add a copy of the layer under it (<qid>_under) for the dark edges; choosing again updates or removes that copy"],

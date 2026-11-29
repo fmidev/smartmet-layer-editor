@@ -1,15 +1,16 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { parseJsonDoc, type JsonEdit } from "@smartmet-layer-editor/core";
+import { parseJsonDoc, zoomLimitEdits, type JsonEdit, type JsonValue, type ZoomLimits } from "@smartmet-layer-editor/core";
+import type { ZoomRow } from "./ZoomStrip";
 import type { FileDto, IncludesDto, IssueDto, OutlineDto, ProductDto } from "@smartmet-layer-editor/server/dto";
 import { api, ApiError } from "../api";
 import { formatRoute, type ProductMode, type Route } from "../route";
 import { overriddenKeys, touchesBaseLayers, variantOnlyEdits } from "../edit/variant-scope";
 import { useEdit, type EditTarget } from "../edit/useEdit";
-import { onSaved } from "../edit/session";
+import { onSaved, saveBatch } from "../edit/session";
 import { CodeView, type Mark } from "./CodeView";
 import { IssueList } from "./IssueList";
-import { LayerActions, layersArrayAt, nodeLabel, type MoveTarget, type Notice } from "./LayerActions";
+import { LayerActions, layersArrayAt, nodeLabel, valueAt, type MoveTarget, type Notice } from "./LayerActions";
 import { Outline } from "./Outline";
 import { PreviewHost, PreviewPanel, type PreviewRefresh } from "./PreviewPanel";
 import { ScaleEditor, type VariantContext } from "./ScaleEditor";
@@ -51,6 +52,12 @@ export function displayLineFor(sourceLines: number[], line: number): number {
   let best = -1;
   sourceLines.forEach((s, i) => { if (s <= line && (best < 0 || s > sourceLines[best])) best = i; });
   return best + 1 || 1;
+}
+
+/** The drawn layers of an outline (nested ones too, not the definitions of defs), in order. */
+export function flatLayers(ns: OutlineDto[], out: OutlineDto[] = []): OutlineDto[] {
+  for (const n of ns) { if (n.path.includes("defs")) continue; if (n.kind === "layer") out.push(n); flatLayers(n.children, out); }
+  return out;
 }
 
 export function ProductView({ route, change, onScrolled }: { route: ProductRoute; change: Change; onScrolled?: (pos: number) => void }) {
@@ -266,6 +273,26 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     );
   };
   const previewRoot = p.root === "wms" || p.root === "dali" ? p.root : undefined;
+  // The Zoom levels strip: the layers of the outline with their limits; an edit saved at once like the settings form.
+  const zoomNodes = layer && previewRoot === "wms" ? flatLayers(layer.outline) : [];
+  const zoomRows: ZoomRow[] = zoomNodes.map((n) => {
+    const v = valueAt(n.inFile ? root ?? undefined : resolvedRoot, n.path);
+    const o = v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
+    const lim = (k: string) => (typeof o[k] === "number" ? o[k] : undefined);
+    const min = lim("minresolution"), max = lim("maxresolution");
+    const readOnly = !n.inFile ? "Included from another file: edit it there" : edit.dirty ? "Save or discard your edits first" : undefined;
+    return { key: n.path.join("/"), title: nodeTitle(n), ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...(readOnly ? { readOnly } : {}) };
+  });
+  const setZoomLimits = async (key: string, limits: ZoomLimits) => {
+    const n = zoomNodes.find((x) => x.path.join("/") === key);
+    if (!n || !dto.hash || root === undefined) return;
+    const edits = zoomLimitEdits(root as JsonValue, n.path, limits);
+    const scoped = beforeSave ? await beforeSave(edits) : edits;
+    if (!scoped || scoped.length === 0) return;
+    const out = await saveBatch({ label: `Zoom levels of ${nodeTitle(n)}`, edits: [{ file, baseHash: dto.hash, json: scoped }] });
+    if (out.kind !== "saved") setNotice({ kind: "error", text: out.kind === "conflict" ? "The file changed meanwhile; it was read again, try once more." : out.kind === "refused" ? out.reason : out.message });
+    await reload();
+  };
   // A variant without a name is not published by the server: previewing must not fall back to another variant.
   const unnamedVariant = dto.hasVariants && layer !== undefined && !layer.name;
   const preview = slot.host && createPortal(unnamedVariant
@@ -273,6 +300,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     : previewRoot
     ? <PreviewPanel key={file} product={file} root={previewRoot} {...(dto.hasVariants && layer?.name ? { variant: layer.name } : {})} refresh={refresh}
         paused={!slot.visible} {...(slot.server ? { server: slot.server } : {})} style={previewStyle} onStyle={setPreviewStyle}
+        {...(zoomRows.length ? { zoom: { rows: zoomRows, ...(dto.hash && dto.text !== undefined ? { onLimits: (k: string, l: ZoomLimits) => { void setZoomLimits(k, l); } } : {}) } } : {})}
         {...(previewRoot === "wms" && layer && mode !== "styles" && mode !== "variants" ? { onPick: (qids: string[]) => {
           const n = pickedNode(layer.outline, qids);
           if (!n) { setNotice({ kind: "note", text: `${qids[0]} is not in the outline of this product` }); return; }
