@@ -12,7 +12,7 @@ type Obj = { [k: string]: JsonValue };
 const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Layer types that draw texts: stroked text is offered for them. */
-export const TEXT_LAYERS = ["number", "time", "isolabel", "tag", "legend", "location", "text", "textblock", "table", "weathermap", "symbol"];
+export const TEXT_LAYERS = ["number", "time", "isolabel", "tag", "legend", "location", "text", "textblock", "timetext", "extreme", "table", "weathermap", "symbol"];
 
 /** Layer types that draw lines from geometries: line styles are offered for them. */
 export const LINE_LAYERS = ["map", "wkt", "postgis"];

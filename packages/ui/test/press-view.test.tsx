@@ -389,6 +389,21 @@ describe("press properties", () => {
     await act(async () => {});
     expect(lastEdit()).toMatchObject({ label: "Set width", edits: [{ json: [{ op: "set", path: ["views", 0, "layers", 0, "layers", 0, "width"], value: 120 }] }] });
   });
+  it("advanced: the selected layer's effects; a new filter is created with the setting in one save", async () => {
+    apiMock.mockImplementation(async (path: string) => path === "/api/effects" ? { dir: "dali/resources/filters", filters: [] } : undefined);
+    show();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Direct" }));
+    fireEvent.pointerDown(el("t"), { button: 0 }); fireEvent.pointerUp(el("t"));
+    await act(async () => {});
+    expect(screen.getByText("Effects").closest("details")!.open).toBe(false);
+    fireEvent.change(screen.getByLabelText("filter"), { target: { value: "highlighter" } });
+    await act(async () => {});
+    const req = lastEdit();
+    expect(req.label).toBe("Set filter");
+    expect(req.edits[0]).toEqual({ file: "dali/resources/filters/highlighter.svg", baseHash: "", create: expect.stringContaining('<filter id="highlighter"') });
+    expect(req.edits[1]).toMatchObject({ file: F, json: [{ op: "set", path: ["views", 0, "layers", 0, "layers", 0, "attributes"], value: { filter: "url(#highlighter)" } }] });
+  });
   it("without a selection edits the press block, creating it", async () => {
     show();
     await act(async () => {});

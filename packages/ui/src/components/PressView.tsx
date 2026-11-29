@@ -29,6 +29,8 @@ import { analyseLayout, pageFamilies } from "../press/layout";
 import { classAreas, contourTargets, coverageBands, coverageFindings, extremesFindings, sizeFindings, substitutionsFor } from "../press/probes";
 import { loadServerFonts } from "../press/serverFonts";
 import { useEditorSuggestions, useQuiet } from "./EditorSuggestions";
+import { Fold } from "./Fold";
+import { EffectsGroup } from "./Effects";
 import { ExposeContext, panelSettings, pressBlockSettings, PressProperties } from "./PressProperties";
 import { PressTemplate } from "./PressTemplate";
 import { PressPalette } from "./PressPalette";
@@ -349,7 +351,9 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     if (r.edits.length === 0) return false;
     setBusy(true);
     try {
-      const out = await saveBatch({ edits: [...(create ? [{ file: create.file, baseHash: "", create: create.text, css: [] }] : []), { file, baseHash: hashRef.current, json: r.edits as JsonEdit[] }], label: what });
+      // a created SVG filter is written as it is; a stylesheet with no edits
+      const made = create ? [create.file.endsWith(".svg") ? { file: create.file, baseHash: "", create: create.text } : { file: create.file, baseHash: "", create: create.text, css: [] }] : [];
+      const out = await saveBatch({ edits: [...made, { file, baseHash: hashRef.current, json: r.edits as JsonEdit[] }], label: what });
       if (out.kind === "saved") {
         const h = out.response.files.find((f) => f.file === file)?.hash;
         if (h) hashRef.current = h;
@@ -1003,6 +1007,10 @@ export function PressView({ file, hash, root, resolved, refresh, onSaved, notify
     // A layer inside a repeat: drawn once per copy; what it says of times is the first copy's.
     let inRepeat: PressNode | undefined;
     for (let p = n.parent; p && !inRepeat; p = p.parent) if (p.kind === "repeat") inRepeat = p;
+    // Effects: filters (halos, text boxes, ...), stroked text, line styles, masks and clip paths
+    if (obj && n.kind !== "view") all = <>{all}<Fold id="press-effects" title="Effects" defaultOpen={false}>
+      <EffectsGroup product={file} layerType={type} attributes={obj.attributes} path={n.path} root={resolved ?? root} fileRoot={root}
+        disabled={busy} onEdit={(e, l, c) => { void save({ ok: true, edits: e }, l, c); }} /></Fold></>;
     if (inRepeat) all = <><p className="note">Inside the repeat {inRepeat.qid}: drawn once per copy. Its times are those of the first copy; the other copies move them. Settings of single copies are in the repeat's form.</p>{all}</>;
     // A text block or a time text: its font above all its settings.
     if (!form && obj && (type === "textblock" || type === "timetext" || type === "extreme"))
