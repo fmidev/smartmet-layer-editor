@@ -261,6 +261,12 @@ export interface PreviewOptionsDto {
   stages: (1 | 2 | 3 | 4)[];
 }
 /**
+ * GET /api/preview/featureinfo?product&variant&style&time&elevation&bbox&width&height&i&j: the server's
+ * GetFeatureInfo answer (application/json) at pixel (i, j) of the map of that box: typically time, longitude,
+ * latitude, location, region and features (parameter: value).
+ */
+export interface PreviewFeatureInfoDto { info: JsonValue }
+/**
  * GET /api/preview/capabilities?product=<rel>&variant=<name>: the layer as the server's GetCapabilities advertises
  * it, the product file's own metadata, and the checks of the two (worst first). Not listed: a note why.
  */

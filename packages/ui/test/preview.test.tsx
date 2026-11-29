@@ -103,6 +103,44 @@ describe("PreviewPanel", () => {
     expect(mapCalls().at(-1)![1]!.bbox).toBeUndefined();
   });
 
+  it("wms: Values makes a click ask GetFeatureInfo at that pixel of the drawn box; a pan drops the point", async () => {
+    getJson.mockImplementation(async (p) => (p === "/api/preview/options" ? ok(listed) : p === "/api/preview/featureinfo" ? ok({ info: { time: "20080805T150000", location: "Nybro", features: { "Temperature.raw": 18.91521 } } }) : ok({})));
+    getBlob.mockImplementation(async (_p, q) => ({ ok: true, value: new Blob(["x"], { type: "image/png" }), headers: new Headers({ "x-bbox": q?.bbox ?? "0,0,2000,1000" }) }));
+    render(<PreviewPanel product={P} root="wms" refresh={{ seq: 0, slow: false }} onPick={vi.fn()} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Values" }));
+    getTextMock.mockClear();
+    const img = screen.getByRole("img", { name: "Map preview" });
+    for (const [k, v] of Object.entries({ naturalWidth: 800, naturalHeight: 400, clientWidth: 200, clientHeight: 100 })) Object.defineProperty(img, k, { value: v });
+    img.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerDown(img, { clientX: 50, clientY: 25, button: 0, pointerId: 1 });
+    await act(async () => { fireEvent.pointerUp(img, { clientX: 50, clientY: 25, pointerId: 1 }); });
+    expect(getJson).toHaveBeenCalledWith("/api/preview/featureinfo", { product: P, bbox: "0,0,2000,1000", width: "800", height: "400", i: "200", j: "100", time: T2 });
+    expect(screen.getByRole("table", { name: "GetFeatureInfo answer" }).textContent).toContain("Temperature.raw18.915");
+    expect(getTextMock).not.toHaveBeenCalled(); // no layer picking in this mode
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    await act(async () => {});
+    expect(screen.queryByRole("region", { name: "Values at the point" })).toBeNull();
+  });
+
+  it("wms: time playback steps through the times once each map is shown, and stops at the last", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const T0 = "2008-08-05T09:00:00Z";
+    getJson.mockImplementation(async (p) => (p === "/api/preview/options" ? ok({ ...listed, times: [T0, T1, T2], defaultTime: T0 }) : ok({})));
+    getBlob.mockImplementation(async () => blob());
+    render(<PreviewPanel product={P} root="wms" refresh={{ seq: 0, slow: false }} />);
+    await act(async () => {});
+    expect((screen.getByLabelText("Time") as HTMLSelectElement).value).toBe(T0);
+    expect((screen.getByRole("button", { name: "Previous time" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    for (let k = 0; k < 4; k++) await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(mapCalls().map(([, q]) => q!.time)).toEqual([T0, T1, T2]);
+    expect(screen.getByRole("button", { name: "Play" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Previous time" }));
+    await act(async () => {});
+    expect((screen.getByLabelText("Time") as HTMLSelectElement).value).toBe(T1);
+  });
+
   it("preview shows image and legend", async () => {
     await panel();
     expect(mapImg()).toMatch(/^blob:/);

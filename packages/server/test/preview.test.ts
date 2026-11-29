@@ -415,6 +415,24 @@ describe("preview options", () => {
   });
 });
 
+describe("preview featureinfo", () => {
+  it("GetFeatureInfo at a pixel of the box, as JSON; a pixel outside the map and a missing box refused; a non-JSON answer an error", async () => {
+    answer = (_s, reply) => reply.type("application/json").send('{"time":"20080805T120000","features":{"T":1.5}}');
+    const p = { product: "wms/customers/fmi/products/temperature.json", bbox: "0,0,8000,6000", width: "800", height: "600", i: "10", j: "20", time: "2008-08-05T12:00:00Z" };
+    let r = await get(`/api/preview/featureinfo?${q(p)}`);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ info: { time: "20080805T120000", features: { T: 1.5 } } });
+    expect(renders()[0]!.query).toMatchObject({ request: "GetFeatureInfo", layers: "fmi:temperature", query_layers: "fmi:temperature", crs: "EPSG:3857",
+      bbox: "0,0,8000,6000", i: "10", j: "20", info_format: "application/json", format: "image/png", time: "2008-08-05T12:00:00Z" });
+    r = await get(`/api/preview/featureinfo?${q({ ...p, i: "800" })}`);
+    expect(r.status).toBe(400);
+    const { bbox: _b, ...noBox } = p;
+    expect((await get(`/api/preview/featureinfo?${q(noBox)}`)).status).toBe(400);
+    answer = (_s, reply) => reply.type("text/xml").send("<ServiceExceptionReport/>");
+    expect((await get(`/api/preview/featureinfo?${q(p)}`)).status).toBe(502);
+  });
+});
+
 describe("preview capabilities", () => {
   it("the layer as advertised, with the inherited dimensions, and the checks; unlisted: a note", async () => {
     let r = await get(`/api/preview/capabilities?${q({ product: "wms/customers/fmi/products/temperature.json" })}`);

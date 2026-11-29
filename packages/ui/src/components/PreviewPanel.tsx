@@ -10,6 +10,7 @@ import { lineDiff } from "../edit/session";
 import type { ZoomLimits } from "@smartmet-layer-editor/core";
 import { ZoomStrip, type ZoomRow } from "./ZoomStrip";
 import { CapabilitiesView, type CapsMetaEditor } from "./CapabilitiesView";
+import { FeatureInfo } from "./FeatureInfo";
 import { fmtBbox, panBbox, parseBbox, zoomBbox, type Bbox } from "../preview/mapView";
 import { DiffTable, hunks } from "./DiffView";
 import { SuggestionsButton, SuggestionsPanel } from "./EditorSuggestions";
@@ -26,6 +27,8 @@ export interface PreviewRefresh { seq: number; slow: boolean }
 
 export const DEBOUNCE_MS = 1000;
 export const SLOW_MS = 12_000;
+/** Playback: how long each time is shown once its map has arrived. */
+export const PLAY_MS = 800;
 
 type Stage = 1 | 2 | 3 | 4;
 interface Problem { text: string; hint?: string }
@@ -112,6 +115,10 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   const [motion, setMotion] = useState<{ dx: number; dy: number; scale: number; ox: number; oy: number }>();
   const drag = useRef<{ x: number; y: number; id: number } | undefined>(undefined);
   const [showZoom, setShowZoom] = useState(false);
+  // WMS: a click selects a layer (with onPick) or asks the values there (GetFeatureInfo)
+  const [clickMode, setClickMode] = useState<"select" | "values">(onPick ? "select" : "values");
+  const [probe, setProbe] = useState<{ i: number; j: number; fx: number; fy: number; bbox: string; w: number; h: number }>();
+  const [playing, setPlaying] = useState(false);
   const [imgSize, setImgSize] = useState<{ w: number; h: number }>();
 
   const [current, setCurrent] = useState<Shot>();
@@ -141,7 +148,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   useEffect(() => {
     setOptions(undefined); setOptionsProblem(undefined); setNoServer(false);
     sessionReady.current = false;
-    setTime(""); setManual(""); setElevation(""); setOwnStyle(""); setShowBefore(false); setMapProblem(undefined); setView("");
+    setTime(""); setManual(""); setElevation(""); setOwnStyle(""); setShowBefore(false); setMapProblem(undefined); setView(""); setProbe(undefined); setPlaying(false);
     const s = shots.current;
     const old = [s.current, s.before];
     shots.current = { ...(s.legend ? { legend: s.legend } : {}) };
@@ -277,10 +284,44 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
     if (!d || !current?.bbox) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     const img = e.currentTarget;
-    if (Math.hypot(dx, dy) < 3) { setMotion(undefined); void pickAt(e.clientX, e.clientY); return; }
+    if (Math.hypot(dx, dy) < 3) {
+      setMotion(undefined);
+      if (clickMode === "values") probeAt(e.clientX, e.clientY, img);
+      else void pickAt(e.clientX, e.clientY);
+      return;
+    }
     if (!img.clientWidth || !img.clientHeight) { setMotion(undefined); return; }
     setView(fmtBbox(panBbox(current.bbox, dx, dy, img.clientWidth, img.clientHeight)));
   };
+  // A click in values mode: GetFeatureInfo at that pixel of the image as the server drew it.
+  const probeAt = (x: number, y: number, img: HTMLImageElement) => {
+    if (!current?.bbox) return;
+    const r = img.getBoundingClientRect();
+    if (!r.width || !r.height || !img.naturalWidth || !img.naturalHeight) return;
+    const fx = Math.min(Math.max((x - r.left) / r.width, 0), 0.9999), fy = Math.min(Math.max((y - r.top) / r.height, 0), 0.9999);
+    setProbe({ i: Math.floor(fx * img.naturalWidth), j: Math.floor(fy * img.naturalHeight), fx, fy, bbox: fmtBbox(current.bbox), w: img.naturalWidth, h: img.naturalHeight });
+  };
+  // The point is a pixel of one box: a pan or zoom leaves it.
+  const probeBox = current?.bbox ? fmtBbox(current.bbox) : undefined;
+  useEffect(() => { setProbe((p) => (p && p.bbox !== probeBox ? undefined : p)); }, [probeBox]);
+
+  // Playback: the next time once the map of this one is shown; stops at the last.
+  useEffect(() => {
+    if (!playing) return;
+    const ts = options?.times ?? [];
+    if (loading || current?.time !== time) return;
+    const at = ts.indexOf(time);
+    if (at < 0 || at >= ts.length - 1) { setPlaying(false); return; }
+    const timer = setTimeout(() => setTime(ts[at + 1]!), PLAY_MS);
+    return () => clearTimeout(timer);
+  }, [playing, loading, current, time, options]);
+  const step = (d: number) => {
+    const ts = options?.times ?? [];
+    const at = ts.indexOf(time);
+    const k = Math.min(Math.max((at < 0 ? 0 : at) + d, 0), ts.length - 1);
+    if (ts[k]) setTime(ts[k]!);
+  };
+
   // Click-to-select: an invisible copy of the same view with the layers marked (data-qid) lies over the image; a
   // click hit-tests it and names the layers under the pointer, innermost first.
   const pickHost = useRef<HTMLDivElement>(null);
@@ -352,7 +393,12 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
             {options?.times?.length ? (
               <label>Time <select aria-label="Time" value={time} onChange={(e) => setTime(e.target.value)}>
                 {options.times.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select></label>
+              </select>{options.times.length > 1 && <span className="toggle">
+                <button aria-label="Previous time" title="Previous time" disabled={playing || options.times.indexOf(time) <= 0} onClick={() => step(-1)}>‹</button>
+                <button aria-label={playing ? "Pause" : "Play"} aria-pressed={playing} title={playing ? "Stop at this time" : "Step through the times from this one (each once its map is shown)"}
+                  onClick={() => { if (!playing && options.times!.indexOf(time) >= options.times!.length - 1) setTime(options.times![0]!); setPlaying((p) => !p); }}>{playing ? "❚❚" : "▶"}</button>
+                <button aria-label="Next time" title="Next time" disabled={playing || options.times.indexOf(time) >= options.times.length - 1} onClick={() => step(1)}>›</button>
+              </span>}</label>
             ) : (
               <label>Time <input aria-label="Time" placeholder="2008-08-05T12:00:00Z" value={manual} size={20}
                 onChange={(e) => setManual(e.target.value)} onBlur={applyManual}
@@ -379,6 +425,8 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
               <button aria-label="Zoom in" title="Zoom in (or the mouse wheel over the map)" disabled={!movable} onClick={() => zoomBy(2)}>+</button>
               <button aria-label="Zoom out" title="Zoom out" disabled={!movable} onClick={() => zoomBy(0.5)}>−</button>
               {view && <button title="Back to the product's own area" onClick={() => setView("")}>Reset view</button>}
+              {onPick && <button aria-pressed={clickMode === "values"} title={clickMode === "values" ? "A click on the map shows the values there (GetFeatureInfo); press again to select layers by clicking" : "A click on the map selects a layer; press to show the values at the point clicked instead (GetFeatureInfo)"}
+                onClick={() => setClickMode((m) => (m === "values" ? "select" : "values"))}>Values</button>}
               {zoom && <button aria-pressed={showZoom} title="The map at five scales around this view, and which layers are drawn at each (minresolution, maxresolution)"
                 onClick={() => setShowZoom((z) => !z)}>Zoom levels</button>}
             </span>}
@@ -396,12 +444,17 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
           <div className="preview-images">
             {shown && <span className="preview-map-wrap"><img ref={setImgEl} className={movable ? "preview-map movable" : "preview-map"} alt="Map preview" src={shown.url} draggable={false}
               onLoad={(e) => { const i = e.currentTarget; setImgSize({ w: i.naturalWidth, h: i.naturalHeight }); }}
-              {...(movable ? { title: onPick ? "Drag to pan, wheel to zoom, click to select a layer" : "Drag to pan, wheel to zoom" } : {})}
+              {...(movable ? { title: clickMode === "select" && onPick ? "Drag to pan, wheel to zoom, click to select a layer" : "Drag to pan, wheel to zoom, click for the values there" } : {})}
               style={motion ? { transform: `translate(${motion.dx}px, ${motion.dy}px) scale(${motion.scale})`, transformOrigin: `${motion.ox}% ${motion.oy}%` } : undefined}
               onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { drag.current = undefined; setMotion(undefined); }} />
-              {onPick && root === "wms" && <div ref={pickHost} className="preview-pick" aria-hidden="true" />}</span>}
+              {onPick && root === "wms" && <div ref={pickHost} className="preview-pick" aria-hidden="true" />}
+              {probe && !showBefore && <span className="info-marker" style={{ left: `${probe.fx * 100}%`, top: `${probe.fy * 100}%` }} aria-hidden="true" />}</span>}
             {legend && <img className="preview-legend" alt="Legend" src={legend} />}
           </div>
+          {probe && root === "wms" && (
+            <FeatureInfo params={Object.fromEntries(Object.entries(params).filter(([k]) => !["bbox", "time", "width", "height", "format"].includes(k)))}
+              bbox={probe.bbox} width={probe.w} height={probe.h} point={{ i: probe.i, j: probe.j }} time={time} times={options?.times ?? []} onClose={() => setProbe(undefined)} />
+          )}
           {zoom && showZoom && current?.bbox && imgSize && (
             <ZoomStrip params={Object.fromEntries(Object.entries(params).filter(([k]) => k !== "bbox"))} bbox={current.bbox} width={imgSize.w} height={imgSize.h}
               currentUrl={current.url} rows={zoom.rows} {...(zoom.onLimits ? { onLimits: zoom.onLimits } : {})} onView={(b) => setView(fmtBbox(b))} />

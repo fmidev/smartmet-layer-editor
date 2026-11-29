@@ -485,3 +485,10 @@ details.fold > summary .note { font-weight: normal; }
 .caps-table th, .caps-table td { border: 1px solid var(--border); padding: 2px 6px; text-align: left; }
 .caps-meta { display: grid; gap: 4px; }
 .caps-meta label { display: grid; grid-template-columns: 6em 1fr; gap: 6px; align-items: start; }
+/* GetFeatureInfo in the WMS preview */
+.info-marker { position: absolute; width: 10px; height: 10px; margin: -6px 0 0 -6px; border: 2px solid #fff; border-radius: 50%; background: #d32f2f; box-shadow: 0 0 2px #000; pointer-events: none; }
+.feature-info { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 4px; }
+.feature-info-head { display: flex; gap: 8px; align-items: center; }
+.feature-info-head strong { flex: 1; }
+.info-series { display: flex; gap: 8px; align-items: center; font-size: 0.9em; }
+.info-series span { min-width: 10em; }

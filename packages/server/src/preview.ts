@@ -17,7 +17,7 @@ import {
   type RNode,
   type VariantResult,
 } from "@smartmet-layer-editor/core";
-import type { NoServerDto, PreviewCapabilitiesDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, RelPath } from "./dto.js";
+import type { NoServerDto, PreviewCapabilitiesDto, PreviewFeatureInfoDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, RelPath } from "./dto.js";
 import { capabilitiesChecks, productMeta } from "@smartmet-layer-editor/core";
 import { decodeEntities, isoOf, parseCapabilities, validBbox, type Bbox, type LayerCaps } from "./capabilities.js";
 import { toAbs } from "./paths.js";
@@ -491,6 +491,45 @@ export function registerPreviewApi(
       }
       if (drawn !== undefined) void reply.header("x-bbox", drawn);
       return isImage(u, [mime]) ? sendImage(reply, u) : serverError(reply, u);
+    }),
+  );
+
+  // GetFeatureInfo at a pixel of the preview's map (WMS): the values the server reports there (JSON).
+  app.get(
+    "/api/preview/featureinfo",
+    guarded(async (query, reply) => {
+      const t = target(query, reply);
+      if ("sent" in t) return t.sent;
+      if (t.p.root !== "wms") throw new BadParam("GetFeatureInfo is a WMS request");
+      const width = intParam(query, "width", DEFAULT_WIDTH);
+      const height = intParam(query, "height", DEFAULT_HEIGHT);
+      const bbox = bboxParam(query);
+      if (bbox === undefined) throw new BadParam("bbox is required: the box of the map clicked");
+      const pixel = (k: string, max: number) => {
+        const v = one(query, k);
+        if (v === undefined || !/^\d{1,4}$/.test(v) || Number(v) >= max) throw new BadParam(`${k} must be a pixel of the map (0..${max - 1})`);
+        return v;
+      };
+      const i = pixel("i", width), j = pixel("j", height);
+      const time = timeParam(query);
+      const elevation = one(query, "elevation");
+      if (elevation !== undefined && elevation !== "" && !(/^-?\d{1,7}(\.\d{1,6})?$/.test(elevation))) throw new BadParam("elevation must be a number");
+      const style = styleParam(query, t);
+      const params = new URLSearchParams({
+        service: "WMS", request: "GetFeatureInfo", version: "1.3.0",
+        layers: t.layer!.name, query_layers: t.layer!.name, styles: style, crs: "EPSG:3857",
+        bbox: fmtBbox(bbox), width: String(width), height: String(height), i, j,
+        format: "image/png", info_format: "application/json",
+      });
+      if (time !== undefined) params.set("time", isoOf(time.getTime()));
+      if (elevation !== undefined && elevation !== "") params.set("elevation", elevation);
+      const u = await fetchUpstream(t.base, "/wms", params);
+      if (!("bytes" in u) || u.status !== 200) return serverError(reply, u);
+      try {
+        return { info: JSON.parse(u.bytes.toString("utf8")) as JsonValue } satisfies PreviewFeatureInfoDto;
+      } catch {
+        return serverError(reply, u);
+      }
     }),
   );
 
