@@ -99,6 +99,44 @@ export function privateCopyName(include: string, product: string): string {
   return `${dir}${base}-${prod}.json`;
 }
 
+/** `dir/base.ext` → `dir/base-<product>.ext`: a private copy's file next to the original. */
+const suffixed = (file: string, product: string): string => {
+  const prod = product.slice(product.lastIndexOf("/") + 1).replace(/\.json$/, "");
+  const dot = file.lastIndexOf(".");
+  return dot > file.lastIndexOf("/") ? `${file.slice(0, dot)}-${prod}${file.slice(dot)}` : `${file}-${prod}`;
+};
+
+/**
+ * A private copy of a layer's colour scale for this product: the limits file (`isobands`/`isolines` as json:) and
+ * the stylesheet (`css`) copied next to the originals as <name>-<product>, and the layer pointed at the copies.
+ * `isobandsFile` and `cssFile` are the files the layer's values resolve to (ScaleDto). A copy that exists is refused
+ * by the server when the batch is sent.
+ */
+export function scaleCopyPlan(product: string, layerPath: JsonPath, layer: JsonValue | undefined, isobandsFile: string | undefined, cssFile: string | undefined):
+  { ok: true; copies: { from: string; to: string }[]; edits: JsonEdit[] } | { ok: false; reason: string } {
+  const dirs = productDirs(product);
+  const obj = layer !== null && typeof layer === "object" && !Array.isArray(layer) ? layer : {};
+  const copies: { from: string; to: string }[] = [];
+  const edits: JsonEdit[] = [];
+  const key = typeof obj.isobands === "string" ? "isobands" : typeof obj.isolines === "string" ? "isolines" : undefined;
+  const ref = key ? obj[key] as string : undefined;
+  if (dirs && key && ref?.startsWith("json:") && isobandsFile) {
+    const to = suffixed(isobandsFile, product);
+    const name = refFor(dirs, ref.slice(5), to, new Set());
+    if (name === undefined) return { ok: false, reason: `${to} cannot be named with json: from ${product}` };
+    copies.push({ from: isobandsFile, to });
+    edits.push({ op: "set", path: [...layerPath, key], value: `json:${name}` });
+  }
+  if (typeof obj.css === "string" && obj.css !== "" && cssFile) {
+    const to = suffixed(cssFile, product);
+    copies.push({ from: cssFile, to });
+    const v = obj.css;
+    edits.push({ op: "set", path: [...layerPath, "css"], value: v.slice(0, v.lastIndexOf("/") + 1) + to.slice(to.lastIndexOf("/") + 1) });
+  }
+  if (copies.length === 0) return { ok: false, reason: "The layer's limits and stylesheet are not in files of their own: nothing to copy" };
+  return { ok: true, copies, edits };
+}
+
 /** Root and layers directory of a checkout-relative product path (`<root>/customers/<c>/products/...`). */
 function productDirs(product: string): { root: string; layers: string } | undefined {
   const m = /^([^/]+)\/customers\/([^/]+)\//.exec(product);

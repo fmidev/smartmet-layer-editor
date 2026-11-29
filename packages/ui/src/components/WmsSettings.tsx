@@ -7,7 +7,7 @@ import { wmsForm, type JsonEdit, type JsonValue } from "@smartmet-layer-editor/c
 import type { OutlineDto, ScaleBandDto, ScaleDto } from "@smartmet-layer-editor/server/dto";
 import { fetchScale } from "../api";
 import { formatRoute } from "../route";
-import { saveBatch } from "../edit/session";
+import { saveBatch, scaleCopyPlan } from "../edit/session";
 import { valueAt, type Notice } from "./LayerActions";
 import { SettingField } from "./PressProperties";
 import { EffectsGroup } from "./Effects";
@@ -62,6 +62,16 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
     if (out.kind === "conflict") await onSaved();
   };
   const onEdit = (e: JsonEdit[], l: string) => { void edit(e, l); };
+  // A private copy of a shared scale: its files copied, the layer pointed at the copies, in one save.
+  const copyScale = async (scale: ScaleDto) => {
+    if (hash === undefined) return;
+    const limits = scale.bands.map((b) => b.source.file).find((f) => f !== file);
+    const plan = scaleCopyPlan(file, node.path, value, limits, scale.cssFile);
+    if (!plan.ok) { notify({ kind: "error", text: plan.reason }); return; }
+    const out = await saveBatch({ label: `Private copy of the scale of ${name}`, copies: plan.copies, edits: [{ file, baseHash: hash, json: plan.edits }] });
+    if (out.kind === "saved") { notify({ kind: "note", text: `The scale of ${name} is now its own: ${plan.copies.map((c) => c.to).join(", ")}` }); await onSaved(); return; }
+    notify({ kind: "error", text: out.kind === "conflict" ? "A file changed meanwhile, or the copy exists already." : out.kind === "refused" ? out.reason : out.message });
+  };
   // A value set inside an object not yet in the file creates the object.
   const setValue = (name: string, v: JsonValue | undefined) => {
     if (v === undefined) { if (Object.hasOwn(obj, name)) onEdit([{ op: "remove", path: [...node.path, name] }], `Remove ${name}`); return; }
@@ -95,7 +105,8 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
             <details className="wms-group" open={g.open}>
               <summary title={g.doc}><span>{g.title}</span>{n > 0 && <span className="note"> ({n} set)</span>}</summary>
               <p className="note wms-group-doc">{g.doc}</p>
-              {g.id === "limits" && onScale && <ScaleSample product={file} layer={node.path} {...(variant !== undefined ? { variant } : {})} hash={hash} onScale={onScale} />}
+              {g.id === "limits" && onScale && <ScaleSample product={file} layer={node.path} {...(variant !== undefined ? { variant } : {})} hash={hash} onScale={onScale}
+                {...(editable && variant === undefined ? { copy: (from: ScaleDto) => { void copyScale(from); } } : {})} />}
               <dl className="press-fields">
                 {g.settings.map((d) => <SettingField key={d.name} doc={d} value={obj[d.name]} path={[...node.path, d.name]} disabled={!editable}
                   set={(v) => setValue(d.name, v)} onEdit={onEdit} />)}
@@ -129,7 +140,9 @@ function bandLabel(b: ScaleBandDto): string {
 const fileLink = (f: string) => <a href={formatRoute({ view: "file", file: f })} title="Open the file">{f}</a>;
 
 /** The layer's colour scale as a sample legend, where its limits and colours are written, and the scale editor. */
-function ScaleSample({ product, layer, variant, hash, onScale }: { product: string; layer: (string | number)[]; variant?: number; hash: string | undefined; onScale: () => void }) {
+function ScaleSample({ product, layer, variant, hash, onScale, copy }: { product: string; layer: (string | number)[]; variant?: number; hash: string | undefined; onScale: () => void;
+  /** makes a private copy of the scale's files for this layer */
+  copy?: (scale: ScaleDto) => void }) {
   const [scale, setScale] = useState<ScaleDto>();
   const [problem, setProblem] = useState<string>();
   const key = JSON.stringify([product, layer, variant, hash]);
@@ -141,6 +154,8 @@ function ScaleSample({ product, layer, variant, hash, onScale }: { product: stri
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const files = [...new Set((scale?.bands ?? []).map((b) => b.source.file))].filter((f) => f !== product);
   const lines = scale?.kind !== "isoband";
+  // other products using the limits or the stylesheet
+  const others = new Set([...files, ...(scale?.cssFile ? [scale.cssFile] : [])].flatMap((f) => (scale?.usedBy?.[f] ?? []).map((u) => u.file)).filter((f) => f !== product));
   return (
     <div className="scale-sample">
       {problem && <p className="note">{problem}</p>}
@@ -161,6 +176,11 @@ function ScaleSample({ product, layer, variant, hash, onScale }: { product: stri
         {scale?.cssFile && <>Colours in {fileLink(scale.cssFile)}. </>}
         <button className="link" onClick={onScale}>Edit colour scale</button>
       </p>
+      {others.size > 0 && (
+        <p className="note">The scale is also used by {others.size} other product{others.size > 1 ? "s" : ""}: editing it changes them too.{" "}
+          {copy && scale && <button className="link" title="Copies the limits and the stylesheet next to the originals as <name>-<product> and points this layer at the copies"
+            onClick={() => copy(scale)}>Make a private copy for this layer</button>}</p>
+      )}
     </div>
   );
 }

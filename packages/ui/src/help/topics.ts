@@ -315,6 +315,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Minutes (interval_start)", "Shown also in hours"],
       ["Contour limits: sample legend", "The bands (or lines) with their colours, as the scale and its stylesheet give them; the links open the files of the limits and the colours"],
       ["Edit colour scale", "Opens the colour scale editor of the layer: limits, colours, names, palettes and densifying"],
+      ["Make a private copy for this layer", "Shown when other products use the same limits or stylesheet: copies them next to the originals as <name>-<product> and points this layer at the copies, so edits change this product only"],
       ["Effects: filter", "An SVG filter on the layer: the configuration's filters (halo, outlines, shadows, alphadilation for legend masks) and new ones (text box, highlighter, text shadow, double outline, soft halo, road casing, line glow, blur, glow, sepia, ...). A new one adds its file to <root>/resources/filters in the same save"],
       ["Effects: filter parameters", "Fields for the filter's $(name=default) values; the default shows greyed. One product uses one set of values per filter: the first layer's wins"],
       ["Effects: stroked text", "A stroke under the letters (paint-order): the server's regular_attributes must list paint-order, and it needs EL9 or newer; on EL8 the stroke covers the letters"],

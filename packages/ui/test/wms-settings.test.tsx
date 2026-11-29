@@ -28,8 +28,9 @@ const dto: ProductDto = {
 };
 
 const band = (lo: number, hi: number, hex: string) => ({ lo, hi, fill: { kind: "rgba", text: hex, hex }, colourSource: "css", strokeSource: "none",
-  strokeWidthSource: "none", source: { file: "wms/customers/fmi/isobands/t.json", line: 2 }, path: [0], hasAttributes: false });
+  strokeWidthSource: "none", source: { file: "wms/customers/fmi/layers/isobands/t.json", line: 2 }, path: [0], hasAttributes: false });
 const scale = { kind: "isoband", bands: [band(-10, 0, "#0000ff"), band(0, 10, "#ff0000")], css: "isobands/t.css", cssFile: "wms/customers/fmi/isobands/t.css",
+  usedBy: { "wms/customers/fmi/layers/isobands/t.json": [{ file: F }, { file: "wms/customers/fmi/products/other.json" }] },
   layerSource: { file: F, line: 4 }, issues: [], hashes: {} };
 beforeEach(() => {
   localStorage.clear(); apiMock.mockReset(); saveMock.mockReset();
@@ -91,11 +92,22 @@ describe("settings of a WMS layer", () => {
     const items = within(legend).getAllByRole("listitem");
     expect(items.map((i) => i.textContent)).toEqual(["-10 – 0", "0 – 10"]);
     expect((items[1]!.querySelector(".swatch") as HTMLElement).style.background).toBe("rgb(255, 0, 0)");
-    expect(within(form()).getByRole("link", { name: "wms/customers/fmi/isobands/t.json" }).getAttribute("href")).toMatch(/^#\/file\//);
+    expect(within(form()).getByRole("link", { name: "wms/customers/fmi/layers/isobands/t.json" }).getAttribute("href")).toMatch(/^#\/file\//);
     expect(within(form()).getByRole("link", { name: "wms/customers/fmi/isobands/t.css" })).toBeTruthy();
     fireEvent.click(within(form()).getByRole("button", { name: "Edit colour scale" }));
     await act(async () => {});
     expect(screen.queryByRole("region", { name: /Properties of/ })).toBeNull();
+  });
+
+  it("a scale shared with other products can be copied for this layer in one save", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Settings of t2m" }));
+    await act(async () => {});
+    expect(within(form()).getByText(/also used by 1 other product/)).toBeTruthy();
+    await act(async () => { fireEvent.click(within(form()).getByRole("button", { name: "Make a private copy for this layer" })); });
+    expect(saveMock).toHaveBeenLastCalledWith({ label: "Private copy of the scale of t2m",
+      copies: [{ from: "wms/customers/fmi/layers/isobands/t.json", to: "wms/customers/fmi/layers/isobands/t-t.json" }],
+      edits: [{ file: F, baseHash: "h1", json: [{ op: "set", path: ["views", 0, "layers", 0, "isobands"], value: "json:isobands/t-t.json" }] }] });
   });
 
   it("a changed field saves one JSON edit of the product file", async () => {
