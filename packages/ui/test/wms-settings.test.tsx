@@ -10,7 +10,7 @@ vi.mock("../src/edit/session", async (orig) => ({ ...(await orig<typeof import("
 const { ProductView } = await import("../src/components/ProductView");
 
 const product = { title: "T", producer: "pal", views: [{ layers: [
-  { qid: "t2m", layer_type: "isoband", parameter: "Temperature", producer: "ecmwf", wobble: 1 },
+  { qid: "t2m", layer_type: "isoband", parameter: "Temperature", producer: "ecmwf", wobble: 1, isobands: "json:isobands/t.json" },
   { qid: "inc", layer_type: "isoline" },
 ] }] };
 const text = JSON.stringify(product, null, 2);
@@ -49,6 +49,8 @@ describe("settings of a WMS layer", () => {
     expect(within(form()).queryByLabelText("timestep")).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: /All settings/ }));
     expect(within(form()).getByLabelText("timestep")).toBeTruthy();
+    // a string or array setting holding a string is edited as text, without JSON quotes
+    expect((within(form()).getByLabelText("isobands") as HTMLInputElement).value).toBe("json:isobands/t.json");
     // a key no schema documents is flagged
     expect(within(form()).getByLabelText("wobble").className).toBe("");
     expect(within(form()).getByText("wobble").className).toBe("warn");
