@@ -300,6 +300,10 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .wms-group { border-top: 1px solid var(--border); padding: 4px 0; }
 .wms-group > summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
 .wms-group-doc { margin: 2px 0 6px; }
+.fx-params { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 3px; }
+.fx-param { font-size: 12px; white-space: nowrap; }
+.fx-param input { width: 7em; }
+.press-fields .warn-note { color: var(--warn); }
 .sample-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 4px; padding: 0; font-size: 11px; }
 .sample-legend li { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
 .sample-legend .swatch { width: 18px; height: 12px; border: 1px solid var(--border); display: inline-block; }

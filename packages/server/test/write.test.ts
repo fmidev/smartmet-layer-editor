@@ -169,6 +169,20 @@ describe("write api", () => {
     expect(fs.existsSync(abs(NEW))).toBe(false);
   });
 
+  it("create writes a new SVG filter of a filters/ directory as it is; nowhere else, and never with edits", async () => {
+    fx.write("wms/resources/filters/halo", "<filter id=\"halo\"/>");
+    const NEW = "wms/resources/filters/glow.svg";
+    const text = '<filter id="glow"><feGaussianBlur stdDeviation="$(sdev=3)"/></filter>\n';
+    const r = await post("/api/edit", { edits: [{ file: NEW, baseHash: "", create: text }], label: "Add the glow effect" });
+    expect(r.status).toBe(200);
+    expect(read(NEW)).toBe(text);
+    expect((await post("/api/undo")).status).toBe(200);
+    expect(fs.existsSync(abs(NEW))).toBe(false);
+    for (const bad of [{ file: "wms/customers/fmi/layers/glow.svg", baseHash: "", create: text }, { file: NEW, baseHash: "", create: text, css: [] },
+      { file: "wms/resources/filters/glow", baseHash: "", create: text }, { file: NEW, baseHash: "", create: "<script/>" }])
+      expect((await post("/api/edit", { edits: [bad] })).status).toBe(400);
+  });
+
   it("preview: the files before and after, nothing written and nothing in the history", async () => {
     const r = await post("/api/edit/preview", { edits: [{ file: T, baseHash: sha(ISOBANDS), json: [{ op: "set", path: ["parameter"], value: "Pressure" }] }] });
     expect(r.status).toBe(200);

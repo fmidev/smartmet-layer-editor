@@ -112,6 +112,9 @@ function isCssEdit(e: unknown): e is CssEdit {
 
 const ext = (rel: string) => /\.([^./]*)$/.exec(rel)?.[1];
 
+/** The SVG filter files that may be created: <root>/customers/<c>/filters/<name>.svg and <root>/resources/filters/<name>.svg. */
+const SVG_FILTER_FILE = /^(wms|dali)\/(customers\/[\w-][\w.-]*|resources)\/filters\/[\w-][\w.-]*\.svg$/;
+
 /** The request body as a BatchEditRequest; throws a 400 Stop for anything else. */
 export function parseBatch(body: unknown): BatchEditRequest {
   if (!isObj(body) || !onlyKeys(body, ["edits", "copies", "label"])) return bad("Bad request body");
@@ -128,6 +131,14 @@ export function parseBatch(body: unknown): BatchEditRequest {
     const { file, baseHash, json, css, create } = e;
     if (create !== undefined && (!isStr(create) || create.length > MAX_CREATE || baseHash !== ""))
       return bad("create needs a text and an empty baseHash", file);
+    if (json === undefined && css === undefined && create !== undefined) {
+      // A new SVG filter for "filter": "url(#name)": created as it is (no edits), only in a filters/ directory
+      if (!SVG_FILTER_FILE.test(file) || !/^\s*<filter\b/.test(create as string) || /<script|<foreignObject|\bon\w+\s*=|javascript:/i.test(create as string))
+        return bad("Only a filter (<filter ...>) can be created as a .svg file of a filters/ directory", file);
+      if (seen.has(file)) return bad("A file appears twice in the batch", file);
+      seen.add(file);
+      return { file, baseHash, create: create as string };
+    }
     if ((json === undefined) === (css === undefined)) return bad("An edit has exactly one of json and css", file);
     if (seen.has(file)) return bad("A file appears twice in the batch", file);
     seen.add(file);
@@ -179,7 +190,7 @@ function checkedRel(co: Checkout, rel: string): string {
   if (segs.some((s) => s.toLowerCase() === ".git")) return forbidden("Forbidden path", rel);
   const name = segs[segs.length - 1];
   const e = ext(name);
-  if ((e !== "json" && e !== "css") || name.startsWith(".") || name.endsWith("~"))
+  if ((e !== "json" && e !== "css" && !(e === "svg" && SVG_FILTER_FILE.test(rel))) || name.startsWith(".") || name.endsWith("~"))
     return bad("Only .json and .css files can be written", rel);
   return abs;
 }
@@ -492,6 +503,7 @@ export class Editor {
       if (e.create === undefined && sha256(base) !== e.baseHash) return conflict(e.file, base);
       const text = decodeUtf8(base);
       if (text === undefined) return refused(e.file, "The file is not valid UTF-8 text; it cannot be edited safely");
+      if (e.json === undefined && e.css === undefined) continue; // a created SVG filter: written as it is
       const r = e.json !== undefined ? applyJsonEdits(text, e.json) : applyCssEdits(text, e.css!);
       if (!r.ok) return refused(e.file, r.reason);
       if (r.changed) s.after = new TextEncoder().encode(r.text);

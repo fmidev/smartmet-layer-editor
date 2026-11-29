@@ -547,3 +547,7 @@ export interface PressVariablesDto {
   customer: string;
   variables: Record<string, { parameter: string; below: string[]; above: string[]; mappings: number }[]>;
 }
+
+/** GET /api/effects?product=<rel>: the SVG filters the product's layers can name (url(#name)), and the customer's
+ * shared library (<root>/resources/filters), where a new effect's file is written. own: in the customer's filters/. */
+export interface FilterLibraryDto { dir: RelPath; filters: { name: string; file: RelPath; own: boolean; params: { name: string; default: string }[] }[] }

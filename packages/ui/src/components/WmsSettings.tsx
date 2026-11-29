@@ -2,7 +2,7 @@
 // reference, the common ones it sets, and on request all common ones. Every change is one JSON edit of the
 // product file, saved at once. A layer from an include or a ref: copy is shown read-only.
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { wmsForm, type JsonEdit, type JsonValue } from "@smartmet-layer-editor/core";
 import type { OutlineDto, ScaleBandDto, ScaleDto } from "@smartmet-layer-editor/server/dto";
 import { fetchScale } from "../api";
@@ -10,6 +10,7 @@ import { formatRoute } from "../route";
 import { saveBatch } from "../edit/session";
 import { valueAt, type Notice } from "./LayerActions";
 import { SettingField } from "./PressProperties";
+import { EffectsGroup } from "./Effects";
 import { useHelpTopic } from "../help/Help";
 
 const STRUCTURAL = ["layer_type", "qid", "tag", "layers", "views", "attributes"];
@@ -51,11 +52,11 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
   const documented = new Set(groups.flatMap((g) => g.settings.map((d) => d.name)));
   const undocumented = Object.keys(obj).filter((k) => !documented.has(k) && !STRUCTURAL.includes(k));
   const readOnly = !node.inFile ? "Included from another file: edit it there." : blocked ?? (hash === undefined ? "The product file cannot be read." : undefined);
-  const edit = async (edits: JsonEdit[], label: string) => {
+  const edit = async (edits: JsonEdit[], label: string, create?: { file: string; text: string }) => {
     if (!editable) return;
     const scoped = beforeSave ? await beforeSave(edits) : edits;
     if (!scoped || scoped.length === 0) return;
-    const out = await saveBatch({ label, edits: [{ file, baseHash: hash, json: scoped }] });
+    const out = await saveBatch({ label, edits: [...(create ? [{ file: create.file, baseHash: "", create: create.text }] : []), { file, baseHash: hash, json: scoped }] });
     if (out.kind === "saved") { await onSaved(); return; }
     notify({ kind: "error", text: out.kind === "conflict" ? "The file changed meanwhile; it was read again, try once more." : out.kind === "refused" ? out.reason : out.message });
     if (out.kind === "conflict") await onSaved();
@@ -66,6 +67,16 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
     if (v === undefined) { if (Object.hasOwn(obj, name)) onEdit([{ op: "remove", path: [...node.path, name] }], `Remove ${name}`); return; }
     onEdit([isObj(value) ? { op: "set", path: [...node.path, name], value: v } : { op: "set", path: node.path, value: { [name]: v } }], `Set ${name}`);
   };
+  const attrs = isObj(obj.attributes) ? obj.attributes : undefined;
+  const fx = ["filter", "mask", "clip-path", "paint-order"].filter((k) => attrs !== undefined && Object.hasOwn(attrs, k)).length;
+  const effects = (
+    <details className="wms-group" open={fx > 0}>
+      <summary title="Filters such as halos, outlines, text boxes, shadows and road casings; stroked text; masks and clip paths"><span>Effects</span>{fx > 0 && <span className="note"> ({fx} set)</span>}</summary>
+      <p className="note wms-group-doc">Filters such as halos, outlines, text boxes, shadows and road casings; stroked text; masks and clip paths. They are attributes of the layer.</p>
+      <EffectsGroup product={file} layerType={node.kind === "view" ? undefined : node.layerType} attributes={obj.attributes} path={node.path} root={resolved ?? root}
+        disabled={!editable} onEdit={(e, l, c) => { void edit(e, l, c); }} />
+    </details>
+  );
   return (
     <div className="wms-settings">
       <div className="wms-settings-bar">
@@ -80,7 +91,8 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
         {groups.map((g) => {
           const n = g.settings.filter((d) => Object.hasOwn(obj, d.name)).length;
           return (
-            <details key={g.id} className="wms-group" open={g.open}>
+            <Fragment key={g.id}>
+            <details className="wms-group" open={g.open}>
               <summary title={g.doc}><span>{g.title}</span>{n > 0 && <span className="note"> ({n} set)</span>}</summary>
               <p className="note wms-group-doc">{g.doc}</p>
               {g.id === "limits" && onScale && <ScaleSample product={file} layer={node.path} {...(variant !== undefined ? { variant } : {})} hash={hash} onScale={onScale} />}
@@ -89,6 +101,8 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
                   set={(v) => setValue(d.name, v)} onEdit={onEdit} />)}
               </dl>
             </details>
+            {g.id === "style" && effects}
+            </Fragment>
           );
         })}
         {undocumented.length > 0 && (
