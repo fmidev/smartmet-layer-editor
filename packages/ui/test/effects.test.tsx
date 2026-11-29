@@ -17,8 +17,8 @@ const onEdit = vi.fn();
 beforeEach(() => { apiMock.mockReset(); onEdit.mockReset(); apiMock.mockResolvedValue(LIB); });
 afterEach(cleanup);
 
-async function show(attributes: JsonValue | undefined, layerType = "number") {
-  render(<EffectsGroup product={P} layerType={layerType} attributes={attributes} path={path} root={root} disabled={false} onEdit={onEdit} />);
+async function show(attributes: JsonValue | undefined, layerType = "number", fileRoot?: JsonValue) {
+  render(<EffectsGroup product={P} layerType={layerType} attributes={attributes} path={path} root={root} {...(fileRoot !== undefined ? { fileRoot } : {})} disabled={false} onEdit={onEdit} />);
   await act(async () => {});
 }
 
@@ -59,5 +59,18 @@ describe("the effects of a layer", () => {
     expect([...mask.options].map((o) => o.value)).toEqual(["", "url(#legendmask)"]);
     fireEvent.change(mask, { target: { value: "url(#legendmask)" } });
     expect(onEdit).toHaveBeenLastCalledWith([{ op: "set", path: [...path, "attributes", "mask"], value: "url(#legendmask)" }], "Set mask", undefined);
+  });
+
+  it("map layers get line styles for roads, railways, waters and borders; a cased one adds a copy under the layer", async () => {
+    const layer = { qid: "roads", layer_type: "map", attributes: { stroke: "black" } };
+    const fileRoot: JsonValue = { views: [{ layers: [{ qid: "a" }, { qid: "b" }, layer] }] };
+    await show(layer.attributes, "map", fileRoot);
+    expect(screen.queryByRole("checkbox", { name: /Stroked text/ })).toBeNull();
+    const ls = screen.getByLabelText("line style") as HTMLSelectElement;
+    expect(within(ls).getByText("Railway").getAttribute("title")).toMatch(/dashes/);
+    fireEvent.change(ls, { target: { value: "railway" } });
+    const [edits, label] = onEdit.mock.lastCall!;
+    expect(label).toBe("Line style: Railway");
+    expect(edits.map((e: { op: string }) => e.op)).toEqual(["set", "insert"]);
   });
 });

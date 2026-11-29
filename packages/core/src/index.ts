@@ -172,3 +172,4 @@ export { ciede2000, labOf, scaleReadability, simulateDeficiency, type Deficiency
 export { jaggedness, LAYOUT_THRESHOLDS, pathRings, ringArea, speckles, type Jaggedness, type Ring } from "./suggest/geometry.js";
 export { wmsForm, type FormGroup } from "./wms/form.js";
 export { defIds, EFFECT_CATALOGUE, effectDoc, filterParams, filterUrl, parseFilterUrl, type CatalogueEffect, type FilterParam } from "./svg/effects.js";
+export { currentLineStyle, LINE_STYLES, lineStyleEdits, type LineStyle } from "./svg/lines.js";

@@ -4,7 +4,7 @@
 // shared library (<root>/resources/filters/<name>.svg) in the same save.
 
 import { useEffect, useMemo, useState } from "react";
-import { defIds, EFFECT_CATALOGUE, effectDoc, filterUrl, parseFilterUrl, type FilterParam, type JsonEdit, type JsonPath, type JsonValue } from "@smartmet-layer-editor/core";
+import { currentLineStyle, defIds, EFFECT_CATALOGUE, LINE_STYLES, lineStyleEdits, effectDoc, filterUrl, parseFilterUrl, type FilterParam, type JsonEdit, type JsonPath, type JsonValue } from "@smartmet-layer-editor/core";
 import type { FilterLibraryDto } from "@smartmet-layer-editor/server/dto";
 import { api } from "../api";
 
@@ -13,6 +13,9 @@ const isObj = (v: JsonValue | undefined): v is Obj => typeof v === "object" && v
 
 /** Layer types that draw texts: stroked text is offered for them. */
 export const TEXT_LAYERS = ["number", "time", "isolabel", "tag", "legend", "location", "text", "textblock", "table", "weathermap", "symbol"];
+
+/** Layer types that draw lines from geometries: line styles are offered for them. */
+export const LINE_LAYERS = ["map", "wkt", "postgis"];
 
 export const PAINT_ORDER_CAVEAT = "Needs paint-order in the server's regular_attributes (wms.conf, svg-attributes.conf), else the server refuses the product, and EL9 or newer: on EL8 the stroke is drawn over the letters. Filters (halo, outline, text box) work everywhere.";
 const STROKED: Obj = { "paint-order": "stroke", stroke: "white", "stroke-width": "3px", "stroke-linejoin": "round" };
@@ -25,12 +28,14 @@ export interface EffectsProps {
   path: JsonPath;
   /** the product (resolved) for its masks and clip paths */
   root: JsonValue | null | undefined;
+  /** the product file's own tree: line styles insert a copy of the layer, so they need it (absent: no line styles) */
+  fileRoot?: JsonValue | null | undefined;
   disabled: boolean;
   /** create: a new filter file written in the same save */
   onEdit: (edits: JsonEdit[], label: string, create: { file: string; text: string } | undefined) => void;
 }
 
-export function EffectsGroup({ product, layerType, attributes, path, root, disabled, onEdit }: EffectsProps) {
+export function EffectsGroup({ product, layerType, attributes, path, root, fileRoot, disabled, onEdit }: EffectsProps) {
   const [lib, setLib] = useState<FilterLibraryDto>();
   useEffect(() => {
     let live = true;
@@ -75,6 +80,16 @@ export function EffectsGroup({ product, layerType, attributes, path, root, disab
   };
   const isText = layerType !== undefined && TEXT_LAYERS.includes(layerType);
 
+  // Line styles (roads, railways, ...)
+  const isLine = layerType !== undefined && LINE_LAYERS.includes(layerType) && fileRoot !== undefined && fileRoot !== null;
+  const lineNow = isLine ? currentLineStyle(fileRoot, path) : undefined;
+  const lineDoc = LINE_STYLES.find((x) => x.name === lineNow)?.doc;
+  const chooseLine = (name: string) => {
+    if (!isLine) return;
+    const r = lineStyleEdits(fileRoot, path, name);
+    if (r.ok) onEdit(r.edits, name === "" ? "Clear line style" : `Line style: ${LINE_STYLES.find((x) => x.name === name)!.title}`, undefined);
+  };
+
   const refMenu = (key: "mask" | "clip-path", list: string[], what: string) => {
     const v = typeof attrs[key] === "string" ? attrs[key] as string : "";
     const opts = [...list.map((id) => `url(#${id})`), ...(v && !list.some((id) => `url(#${id})` === v) ? [v] : [])];
@@ -117,6 +132,16 @@ export function EffectsGroup({ product, layerType, attributes, path, root, disab
         <dd>
           <label><input id="fx-stroke" type="checkbox" disabled={disabled} checked={stroked} onChange={(e) => toggleStroke(e.target.checked)} /> Stroked text (paint-order)</label>
           <span className="note enum-doc warn-note">{PAINT_ORDER_CAVEAT}</span>
+        </dd>
+      </>}
+      {isLine && <>
+        <dt><label htmlFor="fx-line" title="Roads, railways, waters and borders drawn so the weather can be located: replaces the stroke and fill attributes; a cased style adds a copy of the layer under it (<qid>_under)">line style</label></dt>
+        <dd>
+          <select id="fx-line" disabled={disabled} value={lineNow ?? ""} onChange={(e) => chooseLine(e.target.value)}>
+            <option value="">{lineNow === undefined ? "(own attributes)" : "(clear the line style)"}</option>
+            {LINE_STYLES.map((x) => <option key={x.name} value={x.name} title={x.doc}>{x.title}</option>)}
+          </select>
+          {lineDoc && <span className="note enum-doc">{lineDoc}</span>}
         </dd>
       </>}
       {refMenu("mask", ids.masks, "Shows the layer only where the mask is white")}

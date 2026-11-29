@@ -73,7 +73,7 @@ export function WmsSettings({ node, file, hash, root, resolved, beforeSave, bloc
     <details className="wms-group" open={fx > 0}>
       <summary title="Filters such as halos, outlines, text boxes, shadows and road casings; stroked text; masks and clip paths"><span>Effects</span>{fx > 0 && <span className="note"> ({fx} set)</span>}</summary>
       <p className="note wms-group-doc">Filters such as halos, outlines, text boxes, shadows and road casings; stroked text; masks and clip paths. They are attributes of the layer.</p>
-      <EffectsGroup product={file} layerType={node.kind === "view" ? undefined : node.layerType} attributes={obj.attributes} path={node.path} root={resolved ?? root}
+      <EffectsGroup product={file} layerType={node.kind === "view" ? undefined : node.layerType} attributes={obj.attributes} path={node.path} root={resolved ?? root} {...(node.inFile ? { fileRoot: root } : {})}
         disabled={!editable} onEdit={(e, l, c) => { void edit(e, l, c); }} />
     </details>
   );
