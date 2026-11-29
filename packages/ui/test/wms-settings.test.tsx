@@ -1,0 +1,77 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { LayerDto, ProductDto } from "@smartmet-layer-editor/server/dto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const F = "wms/customers/fmi/products/t.json";
+const apiMock = vi.fn();
+const saveMock = vi.fn();
+vi.mock("../src/api", async (orig) => ({ ...(await orig<typeof import("../src/api")>()), api: (...a: unknown[]) => apiMock(...a) }));
+vi.mock("../src/edit/session", async (orig) => ({ ...(await orig<typeof import("../src/edit/session")>()), saveBatch: (...a: unknown[]) => saveMock(...a) }));
+const { ProductView } = await import("../src/components/ProductView");
+
+const product = { title: "T", producer: "pal", views: [{ layers: [
+  { qid: "t2m", layer_type: "isoband", parameter: "Temperature", producer: "ecmwf", wobble: 1 },
+  { qid: "inc", layer_type: "isoline" },
+] }] };
+const text = JSON.stringify(product, null, 2);
+const layer: LayerDto = {
+  index: 0, name: "lay", resolved: { text, spans: [] },
+  outline: [{ kind: "view", path: ["views", 0], source: { file: F, line: 3 }, inFile: true, children: [
+    { kind: "layer", path: ["views", 0, "layers", 0], layerType: "isoband", qid: "t2m", source: { file: F, line: 4 }, inFile: true, children: [] },
+    { kind: "layer", path: ["views", 0, "layers", 1], layerType: "isoline", qid: "inc", source: { file: "wms/customers/fmi/layers/i.json", line: 1, via: "include" }, inFile: false, children: [] },
+  ] }],
+};
+const dto: ProductDto = {
+  product: { file: F, name: "t", layerName: "lay", root: "wms", customer: "fmi" }, text, hash: "h1",
+  raw: { text, sourceLines: [] }, qids: ["t2m", "inc"], ids: [], hasVariants: false, layers: [layer], issues: [],
+};
+
+beforeEach(() => {
+  localStorage.clear(); apiMock.mockReset(); saveMock.mockReset();
+  apiMock.mockResolvedValue(dto);
+  saveMock.mockResolvedValue({ kind: "saved", response: { files: [{ file: F, hash: "h2" }] } });
+});
+afterEach(cleanup);
+
+async function show() {
+  render(<ProductView route={{ view: "product", file: F, mode: "resolved" }} change={{ seq: 0 }} />);
+  await act(async () => {});
+}
+const form = () => screen.getByRole("region", { name: "Properties of t2m (isoband)" });
+
+describe("settings of a WMS layer", () => {
+  it("a layer's settings button opens its documented settings as a form, with the values of the file", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Settings of t2m" }));
+    expect((within(form()).getByLabelText("parameter") as HTMLInputElement).value).toBe("Temperature");
+    // a common setting set on the layer is shown; one not set is not, until all settings are asked for
+    expect((within(form()).getByLabelText("producer") as HTMLInputElement).value).toBe("ecmwf");
+    expect(within(form()).queryByLabelText("timestep")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: /All settings/ }));
+    expect(within(form()).getByLabelText("timestep")).toBeTruthy();
+    // a key no schema documents is flagged
+    expect(within(form()).getByLabelText("wobble").className).toBe("");
+    expect(within(form()).getByText("wobble").className).toBe("warn");
+  });
+
+  it("a changed field saves one JSON edit of the product file", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Settings of t2m" }));
+    const p = within(form()).getByLabelText("parameter");
+    fireEvent.change(p, { target: { value: "Pressure" } });
+    await act(async () => { fireEvent.blur(p); });
+    expect(saveMock).toHaveBeenCalledWith({ label: "Set parameter",
+      edits: [{ file: F, baseHash: "h1", json: [{ op: "set", path: ["views", 0, "layers", 0, "parameter"], value: "Pressure" }] }] });
+  });
+
+  it("a layer from an include is shown read-only; the view has the common settings", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Settings of inc" }));
+    const f = screen.getByRole("region", { name: "Properties of inc (isoline)" });
+    expect(within(f).getByText(/Included from another file/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Settings of view 1" }));
+    expect(screen.getByRole("region", { name: "Properties of view 1" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    expect(screen.queryByRole("region", { name: /Properties of/ })).toBeNull();
+  });
+});

@@ -299,6 +299,19 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: "wms-settings", title: "Layer settings", category: "Product", level: 1,
+    intro: "The settings of a WMS layer or view as a form, documented by the WMS plugin reference. Each change is saved to the product file at once.",
+    rows: [
+      ["settings (in the outline)", "Opens the form of that layer or view"],
+      ["Hover a setting's name", "Its type, default and documentation"],
+      ["All settings", "Also the settings common to every layer; without it only those the layer sets"],
+      ["A name in orange", "A key the reference does not document for this layer type: a typo, or a setting of another type"],
+      ["Enter or leaving a field", "Saves the value; an empty field removes the setting (the view's or product's value applies again)"],
+      ["Read-only form", "The layer comes from an included file: open that file to edit it"],
+      ["With variants", "A change of a shared layer asks: all variants or this variant only"],
+    ],
+  },
+  {
     id: "smoothing", title: "Smoothing", category: "Product", level: 2,
     intro: "The smoothing of an isoband, isoline or isolabel layer in pipeline order: the grid, the cells and the contours. Presets fill a form; Apply writes it.",
     rows: [

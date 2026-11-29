@@ -18,6 +18,7 @@ import { SmoothingPanel } from "./SmoothingPanel";
 import { StylesView } from "./StylesView";
 import { Suggestions } from "./Suggestions";
 import { VariantsTable } from "./VariantsTable";
+import { WmsSettings, nodeTitle } from "./WmsSettings";
 import { PressView } from "./PressView";
 import { PressCustomiser } from "./PressCustomiser";
 import { templateInfo } from "@smartmet-layer-editor/core";
@@ -64,6 +65,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const [notice, setNotice] = useState<Notice>();
   const [scaleNode, setScaleNode] = useState<OutlineDto>(); // the layer whose colour scale is open
   const [smoothNode, setSmoothNode] = useState<OutlineDto>(); // the layer whose smoothing is open
+  const [settingsNode, setSettingsNode] = useState<OutlineDto>(); // the layer (or view) whose settings form is open
   const [scopeAsk, setScopeAsk] = useState<{ edits: JsonEdit[]; resolve: (e: JsonEdit[] | undefined) => void }>();
   const slot = useContext(PreviewHost);
   const [refresh, setRefresh] = useState<PreviewRefresh>({ seq: 0, slow: false });
@@ -138,7 +140,7 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const mode: ProductMode = resolved || wanted === "variants" || wanted === "styles" || wanted === "press" || wanted === "customise" ? wanted : "raw"; // nothing to resolve (e.g. unparseable): show the raw text
   useHelpTopic(mode === "styles" ? "product-styles" : mode === "variants" ? "product-variants" : "product-text", mode !== "press" && mode !== "customise");
   useEffect(() => { setScrollTo(undefined); }, [mode, layerIndex]); // positions differ per text
-  useEffect(() => { setScaleNode(undefined); setSmoothNode(undefined); }, [layerIndex, mode]);
+  useEffect(() => { setScaleNode(undefined); setSmoothNode(undefined); setSettingsNode(undefined); }, [layerIndex, mode]);
   // A line to show in the Raw editor (e.g. a style override's Edit), once the text is there.
   const hasText = dto !== undefined;
   useEffect(() => {
@@ -157,6 +159,14 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const qids = useMemo(() => new Set(dto?.qids ?? []), [dto]);
   const ids = useMemo(() => new Set(dto?.ids ?? []), [dto]);
   const root = useMemo(() => dto?.text === undefined ? undefined : parseJsonDoc(dto.text).value, [dto]);
+  // The settings form follows its layer through reloads; it closes when the layer is no longer there.
+  useEffect(() => {
+    if (!settingsNode || !layer) return;
+    const find = (ns: OutlineDto[]): OutlineDto | undefined => { for (const n of ns) { if (n.path.join("/") === settingsNode.path.join("/")) return n; const c = find(n.children); if (c) return c; } return undefined; };
+    const now = find(layer.outline);
+    if (!now || now.qid !== settingsNode.qid || now.layerType !== settingsNode.layerType) setSettingsNode(undefined);
+    else if (now !== settingsNode) setSettingsNode(now);
+  }, [layer]); // eslint-disable-line react-hooks/exhaustive-deps
   const resolvedStarts = useMemo(() => lineStarts(resolved?.text ?? ""), [resolved]);
 
   const marks = useMemo<Mark[] | undefined>(() => mode !== "resolved" || !resolved ? undefined : resolved.spans
@@ -222,10 +232,13 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
   const hasStyles = p.root === "wms" && root !== null && typeof root === "object" && !Array.isArray(root) && Array.isArray(root.styles);
   const layerButtons = (n: OutlineDto) => (
     <>
+      {p.root === "wms" && <button className="scale-button" aria-label={`Settings of ${nodeTitle(n)}`} title="Settings as a form"
+        aria-pressed={settingsNode !== undefined && settingsNode.path.join("/") === n.path.join("/")}
+        onClick={() => { setScaleNode(undefined); setSmoothNode(undefined); setSettingsNode(n); }}>settings</button>}
       {(n.layerType === "isoband" || n.layerType === "isoline") &&
-        <button className="scale-button" aria-label={`Colour scale of ${n.qid ?? n.layerType}`} title="Colour scale" onClick={() => { setSmoothNode(undefined); setScaleNode(n); }}>scale</button>}
+        <button className="scale-button" aria-label={`Colour scale of ${n.qid ?? n.layerType}`} title="Colour scale" onClick={() => { setSmoothNode(undefined); setSettingsNode(undefined); setScaleNode(n); }}>scale</button>}
       {(n.layerType === "isoband" || n.layerType === "isoline" || n.layerType === "isolabel") &&
-        <button className="scale-button" aria-label={`Smoothing of ${n.qid ?? n.layerType}`} title="Smoothing" onClick={() => { setScaleNode(undefined); setSmoothNode(n); }}>smooth</button>}
+        <button className="scale-button" aria-label={`Smoothing of ${n.qid ?? n.layerType}`} title="Smoothing" onClick={() => { setScaleNode(undefined); setSettingsNode(undefined); setSmoothNode(n); }}>smooth</button>}
     </>
   );
   const variantCtx: VariantContext | undefined = dto.hasVariants && layer && scaleNode && dto.text !== undefined && dto.hash ? {
@@ -238,6 +251,9 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
       <VariantsTable productFile={file} text={dto.text} hash={dto.hash} selected={layer?.index} notify={setNotice} onChanged={() => { void reload(); }}
         onSelect={(vi) => { const at = dto.layers.findIndex((l) => l.index === vi); if (at >= 0) go({ ...route, layer: at }); }} />
     );
+    if (settingsNode) return <WmsSettings node={settingsNode} file={file} hash={dto.text === undefined ? undefined : dto.hash} root={root ?? undefined} resolved={resolvedRoot}
+      {...(beforeSave ? { beforeSave } : {})} {...(edit.dirty ? { blocked: "Save or discard your edits first" } : {})}
+      notify={setNotice} onSaved={reload} onClose={() => setSettingsNode(undefined)} />;
     if (smoothNode) return <SmoothingPanel target={{ product: file, layer: smoothNode.path, ...(dto.hasVariants && layer ? { variant: layer.index } : {}) }}
       change={change} onClose={() => setSmoothNode(undefined)} />;
     if (scaleNode) return <ScaleEditor target={{ product: file, layer: scaleNode.path, ...(dto.hasVariants && layer ? { variant: layer.index } : {}) }}

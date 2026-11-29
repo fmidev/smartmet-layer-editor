@@ -292,6 +292,8 @@ button.danger:disabled { opacity: 0.5; cursor: default; }
 .press-fields textarea { font-family: ui-monospace, monospace; font-size: 12px; }
 .press-fields .bad { border-color: var(--err); }
 .press-fields .warn { color: var(--warn); }
+.wms-settings { padding: 8px 12px; max-width: 720px; overflow: auto; }
+.wms-settings-bar { display: flex; gap: 12px; justify-content: flex-end; align-items: center; margin-bottom: 4px; }
 .press-settings { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 6px; }
 .press-settings h3 { margin: 0 0 4px; font-size: 13px; }
 .press-settings table { border-collapse: collapse; width: 100%; margin-bottom: 4px; }
