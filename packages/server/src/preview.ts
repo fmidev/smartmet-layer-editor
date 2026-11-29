@@ -36,6 +36,8 @@ export interface PreviewOptions {
   capsBudgetMs?: number;
   /** where press product thumbnails are kept, default thumbnailDir(process.env) */
   thumbnailDir?: string;
+  /** a second SmartMet Server (production) the preview compares with: server=compare in a preview request */
+  compare?: string;
 }
 
 /** Press product thumbnails renders running upstream at a time. */
@@ -217,6 +219,7 @@ export function registerPreviewApi(
   const timeoutMs = opts.timeoutMs ?? 30_000;
   const maxBytes = opts.maxBytes ?? 20 * 1024 * 1024;
   const capsTtl = opts.capsTtlMs ?? 30_000;
+  const compareBase = opts.compare;
   const capsBudget = opts.capsBudgetMs ?? 5000;
   // Closing the app aborts what is still in flight (a background GetCapabilities, a slow map).
   const closing = new AbortController();
@@ -336,7 +339,10 @@ export function registerPreviewApi(
 
   /** The product and, for WMS, the variant; a 404/400/503 reply when they are not usable. */
   const target = (query: unknown, reply: FastifyReply): (Target & { base: string }) | Sent => {
-    const base = smartmet.baseUrl();
+    const server = one(query, "server");
+    if (server !== undefined && server !== "" && server !== "compare") throw new BadParam("server must be compare or absent");
+    if (server === "compare" && compareBase === undefined) throw new BadParam("No server to compare with: start the editor with --compare <url>");
+    const base = server === "compare" ? compareBase : smartmet.baseUrl();
     if (base === undefined) return { sent: reply.code(503).send({ error: "no-server", status: smartmet.status() } satisfies NoServerDto) };
     const rel = one(query, "product");
     const abs = rel === undefined ? undefined : toAbs(co, rel);
@@ -588,12 +594,13 @@ export function registerPreviewApi(
     guarded(async (query, reply) => {
       const t = target(query, reply);
       if ("sent" in t) return t.sent;
-      if (t.p.root !== "wms") return { listed: false, note: DALI_NOTE, sizeControls: false, stages: stagesOf(t) } satisfies PreviewOptionsDto;
+      const compare = compareBase !== undefined && one(query, "server") !== "compare" ? { compare: new URL(compareBase).host } : {};
+      if (t.p.root !== "wms") return { listed: false, note: DALI_NOTE, sizeControls: false, stages: stagesOf(t), ...compare } satisfies PreviewOptionsDto;
       const caps = await capabilities(t.base);
       if (!caps.ok) return serverError(reply, caps.upstream);
       const l = caps.layers.get(t.layer!.name);
       const own = productStyles(t);
-      const base = { sizeControls: true, stages: stagesOf(t) };
+      const base = { sizeControls: true, stages: stagesOf(t), ...compare };
       if (l === undefined) {
         const note = unlistedNote({ ageMs: ageOf(t.abs), managed: smartmet.managed(), errors: smartmet.status().errors, product: t.rel, layer: t.layer!.name });
         return { listed: false, note: sanitize(note), ...(own.length > 0 ? { styles: own } : {}), ...base } satisfies PreviewOptionsDto;
@@ -732,7 +739,10 @@ export async function fetchUpstreamWith(
     const e = err as Error;
     if (e.name === "TimeoutError" || e.name === "AbortError") return { status: 0, error: `no answer within ${Math.round(timeoutMs / 1000)} s` };
     const cause = (e as { cause?: { code?: string; message?: string } }).cause;
-    return { status: 0, error: `cannot reach the server: ${cause?.code ?? cause?.message ?? e.message}` };
+    const code = cause?.code ?? cause?.message ?? e.message;
+    const tls = /CERT|SELF_SIGNED|UNABLE_TO_(GET|VERIFY)/i.test(code)
+      ? " (the server's certificate is not trusted by Node: start the editor with NODE_USE_SYSTEM_CA=1, or NODE_EXTRA_CA_CERTS=<the CA's .pem>)" : "";
+    return { status: 0, error: `cannot reach the server: ${code}${tls}` };
   }
 }
 

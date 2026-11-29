@@ -12,7 +12,7 @@ import { FI_KUNNAT, parseGis } from "./regions.js";
 import { defaultServer, regionConfig, userConfigFile } from "./userconfig.js";
 
 const USAGE =
-  "Usage: smartmet-layer-editor --conf <dir> [--port <n>] [--no-watch] [--references <dir>] [--gis [user@]host[:port]/db] " +
+  "Usage: smartmet-layer-editor --conf <dir> [--port <n>] [--no-watch] [--references <dir>] [--gis [user@]host[:port]/db] [--compare <url>] " +
   "[--smartmet <url> | --no-smartmet | --managed-smartmet [--smartmetd <path>] [--smartmet-engines <dir>]]";
 
 function fail(code: number, message: string): never {
@@ -35,6 +35,7 @@ function parse() {
         "smartmet-engines": { type: "string" },
         references: { type: "string" },
         gis: { type: "string" },
+        compare: { type: "string" },
       },
       allowNegative: true,
       strict: true,
@@ -162,12 +163,14 @@ if (values.references !== undefined) {
     fail(2, `--references ${values.references} is not a directory`);
   }
 }
+// --compare <url>: a second SmartMet Server (e.g. production) the preview renders the same view on, side by side.
+const compare = values.compare === undefined ? undefined : externalUrl(values.compare, "--compare");
 const token = newToken();
 let listening = port;
 const uiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../ui/dist");
 const hasUi = fs.existsSync(path.join(uiDir, "index.html"));
 
-const { app, state } = await createApp({ conf, token, port: () => listening, watch, smartmet, ...(references ? { references } : {}), ...(gis !== undefined ? { gis } : {}), regionSources: [FI_KUNNAT, ...regions.sources], ...(hasUi ? { uiDir } : {}) });
+const { app, state } = await createApp({ conf, token, port: () => listening, watch, smartmet, ...(references ? { references } : {}), ...(gis !== undefined ? { gis } : {}), ...(compare !== undefined ? { preview: { compare } } : {}), regionSources: [FI_KUNNAT, ...regions.sources], ...(hasUi ? { uiDir } : {}) });
 
 const startedAt = Date.now();
 
@@ -225,6 +228,7 @@ if (now.state === "ready") onIndex({ type: "index", ...now });
 
 /** Prints the SmartMet Server line, then its state changes, and starts it. */
 function reportSmartmet(): void {
+  if (compare !== undefined) console.log(`Compare with: ${new URL(compare).host}`);
   const s = smartmet.status();
   if (s.mode === "off") return console.log(`SmartMet Server: off${s.reason !== undefined && s.reason !== "--no-smartmet" ? ` (${s.reason})` : ""}`);
   if (s.mode === "external") {

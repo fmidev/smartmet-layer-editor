@@ -259,6 +259,8 @@ export interface PreviewOptionsDto {
   sizeControls: boolean;
   /** the cnf stages that can be compared (a WMS product with variants: only 4) */
   stages: (1 | 2 | 3 | 4)[];
+  /** the host of the server the preview compares with (--compare), when one is given: server=compare asks it */
+  compare?: string;
 }
 /**
  * GET /api/preview/featureinfo?product&variant&style&time&elevation&bbox&width&height&i&j: the server's

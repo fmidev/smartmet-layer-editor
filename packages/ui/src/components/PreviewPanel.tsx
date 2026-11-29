@@ -11,6 +11,7 @@ import type { ZoomLimits } from "@smartmet-layer-editor/core";
 import { ZoomStrip, type ZoomRow } from "./ZoomStrip";
 import { CapabilitiesView, type CapsMetaEditor } from "./CapabilitiesView";
 import { FeatureInfo } from "./FeatureInfo";
+import { CompareView } from "./CompareView";
 import { fmtBbox, panBbox, parseBbox, zoomBbox, type Bbox } from "../preview/mapView";
 import { DiffTable, hunks } from "./DiffView";
 import { SuggestionsButton, SuggestionsPanel } from "./EditorSuggestions";
@@ -119,6 +120,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   const [clickMode, setClickMode] = useState<"select" | "values">(onPick ? "select" : "values");
   const [probe, setProbe] = useState<{ i: number; j: number; fx: number; fy: number; bbox: string; w: number; h: number }>();
   const [playing, setPlaying] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const [imgSize, setImgSize] = useState<{ w: number; h: number }>();
 
   const [current, setCurrent] = useState<Shot>();
@@ -427,6 +429,8 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
               {view && <button title="Back to the product's own area" onClick={() => setView("")}>Reset view</button>}
               {onPick && <button aria-pressed={clickMode === "values"} title={clickMode === "values" ? "A click on the map shows the values there (GetFeatureInfo); press again to select layers by clicking" : "A click on the map selects a layer; press to show the values at the point clicked instead (GetFeatureInfo)"}
                 onClick={() => setClickMode((m) => (m === "values" ? "select" : "values"))}>Values</button>}
+              {options?.compare && <button aria-pressed={comparing} title={`The same view rendered on ${options.compare} (--compare), side by side, with the pixels that differ`}
+                onClick={() => setComparing((c) => !c)}>Compare</button>}
               {zoom && <button aria-pressed={showZoom} title="The map at five scales around this view, and which layers are drawn at each (minresolution, maxresolution)"
                 onClick={() => setShowZoom((z) => !z)}>Zoom levels</button>}
             </span>}
@@ -454,6 +458,10 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
           {probe && root === "wms" && (
             <FeatureInfo params={Object.fromEntries(Object.entries(params).filter(([k]) => !["bbox", "time", "width", "height", "format"].includes(k)))}
               bbox={probe.bbox} width={probe.w} height={probe.h} point={{ i: probe.i, j: probe.j }} time={time} times={options?.times ?? []} onClose={() => setProbe(undefined)} />
+          )}
+          {comparing && options?.compare && current?.bbox && imgSize && (
+            <CompareView params={Object.fromEntries(Object.entries(params).filter(([k]) => !["bbox", "width", "height"].includes(k)))} bbox={fmtBbox(current.bbox)}
+              width={imgSize.w} height={imgSize.h} localUrl={current.url} host={options.compare} times={options.times ?? []} time={time} onTime={setTime} />
           )}
           {zoom && showZoom && current?.bbox && imgSize && (
             <ZoomStrip params={Object.fromEntries(Object.entries(params).filter(([k]) => k !== "bbox"))} bbox={current.bbox} width={imgSize.w} height={imgSize.h}

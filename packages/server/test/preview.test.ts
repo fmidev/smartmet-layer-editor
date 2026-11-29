@@ -81,7 +81,7 @@ beforeAll(async () => {
   upUrl = `http://127.0.0.1:${(upstream.server.address() as AddressInfo).port}`;
 
   const smartmet = new SmartmetManager({ mode: "external", url: upUrl });
-  ({ app } = await createApp({ conf: fx.conf, token, port: () => port, watch: false, smartmet, preview: { timeoutMs: 1500, maxBytes: 4096, thumbnailDir: thumbs } }));
+  ({ app } = await createApp({ conf: fx.conf, token, port: () => port, watch: false, smartmet, preview: { timeoutMs: 1500, maxBytes: 4096, thumbnailDir: thumbs, compare: `${upUrl}/prod` } }));
   await app.listen({ host: "127.0.0.1", port: 0 });
   port = (app.server.address() as AddressInfo).port;
   base = `http://127.0.0.1:${port}`;
@@ -395,6 +395,7 @@ describe("preview options", () => {
       note: "The server also lists style warm, not found in the product as the editor reads it; left out.",
       sizeControls: true,
       stages: [1, 2, 3, 4],
+      compare: new URL(upUrl).host,
     });
     r = await get(`/api/preview/options?${q({ product: "wms/customers/fmi/products/variants.json", variant: "fmi:v1" })}`);
     expect(r.body).toMatchObject({ listed: true, times: ["2008-08-05T00:00:00Z", "2008-08-05T06:00:00Z"], defaultTime: "2008-08-05T06:00:00Z", elevations: [1000, 850, 500], stages: [4] });
@@ -404,6 +405,7 @@ describe("preview options", () => {
       note: "New layers appear in the server's capabilities about 30 s after saving; enter a time by hand meanwhile.",
       sizeControls: true,
       stages: [4],
+      compare: new URL(upUrl).host,
     });
     r = await get(`/api/preview/options?${q({ product: "wms/customers/fmi/products/proj.json" })}`);
     expect(r.body).toMatchObject({ listed: false, styles: [{ name: "night" }] });
@@ -412,6 +414,26 @@ describe("preview options", () => {
     r = await get(`/api/preview/options?${q({ product: "dali/customers/fmi/products/d.json" })}`);
     expect(r.body).toMatchObject({ listed: false, sizeControls: false, stages: [1, 2, 3, 4] });
     expect(r.body.note).toMatch(/Dali/);
+  });
+});
+
+describe("preview compare", () => {
+  it("server=compare sends the same request to the comparison server; anything else is refused", async () => {
+    const p = { product: "wms/customers/fmi/products/temperature.json", bbox: "0,0,8000,6000", width: "800", height: "600", time: "2008-08-05T12:00:00Z" };
+    let r = await get(`/api/preview/map?${q({ ...p, server: "compare" })}`);
+    expect(r.status).toBe(200);
+    expect(renders().map((x) => x.path)).toEqual(["/prod/wms"]);
+    expect(renders()[0]!.query).toMatchObject({ request: "GetMap", layers: "fmi:temperature", bbox: "0,0,8000,6000", time: "2008-08-05T12:00:00Z" });
+    r = await get(`/api/preview/map?${q({ ...p, server: "http://elsewhere" })}`);
+    expect(r.status).toBe(400);
+    r = await get(`/api/preview/options?${q({ product: p.product, server: "compare" })}`);
+    expect(r.body.compare).toBeUndefined();
+  });
+
+  it("without --compare: refused", async () => {
+    const r = await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/temperature.json", server: "compare" })}`, offBase);
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/--compare/);
   });
 });
 

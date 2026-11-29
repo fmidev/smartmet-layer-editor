@@ -492,3 +492,11 @@ details.fold > summary .note { font-weight: normal; }
 .feature-info-head strong { flex: 1; }
 .info-series { display: flex; gap: 8px; align-items: center; font-size: 0.9em; }
 .info-series span { min-width: 10em; }
+/* The preview compared with another server */
+.compare { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 6px; }
+.compare-head { display: flex; gap: 8px; align-items: center; }
+.compare-head strong { flex: 1; }
+.compare-images { display: flex; gap: 6px; flex-wrap: wrap; }
+.compare-images figure { margin: 0; flex: 1 1 200px; text-align: center; }
+.compare-images img { width: 100%; height: auto; border: 1px solid var(--border); }
+.compare-images figcaption { font-size: 0.85em; }
