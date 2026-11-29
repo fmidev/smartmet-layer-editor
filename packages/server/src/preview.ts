@@ -296,6 +296,15 @@ export function registerPreviewApi(
   };
 
   /** ISO 8601 UTC time (Z), seconds and fractions optional. */
+  /** An EPSG:3857 box x1,y1,x2,y2 (the preview's pan and zoom), or undefined. */
+  const bboxParam = (query: unknown): Bbox | undefined => {
+    const v = one(query, "bbox");
+    if (v === undefined) return undefined;
+    const b = v.split(",").map((x) => Number(x.trim()));
+    const ok = b.length === 4 && b.every(Number.isFinite) ? valid(b as Bbox) : undefined;
+    if (!ok || ok[0] >= ok[2] || ok[1] >= ok[3]) throw new BadParam("bbox must be x1,y1,x2,y2 in EPSG:3857 with x1 < x2 and y1 < y2");
+    return ok;
+  };
   const timeParam = (query: unknown, name = "time"): Date | undefined => {
     const v = one(query, name);
     if (v === undefined || v === "") return undefined;
@@ -439,9 +448,12 @@ export function registerPreviewApi(
       if (subst.length > 0 && t.p.root !== "dali") throw new BadParam("subst is for Dali products");
 
       let u: Upstream;
+      let drawn: string | undefined;
       if (t.p.root === "wms") {
         const style = styleParam(query, t);
-        const bbox = await mapBbox(t.base, t, width, height);
+        const asked = bboxParam(query);
+        const bbox = asked ? fitAspect(asked, width, height) : await mapBbox(t.base, t, width, height);
+        drawn = fmtBbox(bbox);
         const params = new URLSearchParams({
           service: "WMS",
           request: "GetMap",
@@ -467,6 +479,7 @@ export function registerPreviewApi(
         for (const [k, v] of subst) params.set(k, v);
         u = await fetchUpstream(t.base, "/dali", params);
       }
+      if (drawn !== undefined) void reply.header("x-bbox", drawn);
       return isImage(u, [mime]) ? sendImage(reply, u) : serverError(reply, u);
     }),
   );

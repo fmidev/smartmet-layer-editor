@@ -36,6 +36,10 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Hover the resolved text", "Shows which file and line the value comes from, with a link"],
       ["Ctrl-S", "Saves the edited text (where the text can be edited)"],
       ["Ctrl-Z, Ctrl-Shift-Z", "Undo and redo in the editor before saving"],
+      ["settings (in the outline)", "The layer's or view's settings as a form"],
+      ["Preview: drag the map (WMS)", "Pans the map; the product file is not changed"],
+      ["Preview: mouse wheel, + and − (WMS)", "Zoom about the pointer, or about the centre"],
+      ["Preview: Reset view", "Back to the area of the product (its capabilities or projection)"],
     ],
   },
   {

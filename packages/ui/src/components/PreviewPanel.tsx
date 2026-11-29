@@ -6,6 +6,7 @@ import type { JsonValue } from "@smartmet-layer-editor/core";
 import type { NoServerDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, SmartmetStatusDto } from "@smartmet-layer-editor/server/dto";
 import { getBlob, getJson } from "../api";
 import { lineDiff } from "../edit/session";
+import { fmtBbox, panBbox, parseBbox, zoomBbox, type Bbox } from "../preview/mapView";
 import { DiffTable, hunks } from "./DiffView";
 import { SuggestionsButton, SuggestionsPanel } from "./EditorSuggestions";
 
@@ -61,7 +62,7 @@ export function comparedServer(server: JsonValue, core: JsonValue): JsonValue {
 }
 
 /** A blob: URL for an image and what it shows; revoked when no longer shown (see PreviewPanel). */
-interface Shot { url: string; time?: string; style: string; format: "png" | "svg" }
+interface Shot { url: string; time?: string; style: string; format: "png" | "svg"; /** the EPSG:3857 box drawn (WMS) */ bbox?: Bbox }
 
 const describe = (s: Shot) => `time ${s.time ?? "(server default)"}, style ${s.style || "(server default)"}, ${s.format.toUpperCase()}`;
 
@@ -95,6 +96,11 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   const [tick, setTick] = useState(0); // bumped to re-render: Reload, a save, the server's state
   const [slowHint, setSlowHint] = useState(false);
   const [tab, setTab] = useState<"map" | "cnf">("map");
+  // WMS: the box panned or zoomed to (EPSG:3857 "x1,y1,x2,y2"); empty: the product's own area
+  const [view, setView] = useState("");
+  // the drag or wheel zoom in progress, shown by moving and scaling the image until the new one arrives
+  const [motion, setMotion] = useState<{ dx: number; dy: number; scale: number; ox: number; oy: number }>();
+  const drag = useRef<{ x: number; y: number; id: number } | undefined>(undefined);
 
   const [current, setCurrent] = useState<Shot>();
   const [before, setBefore] = useState<Shot>();
@@ -123,7 +129,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   useEffect(() => {
     setOptions(undefined); setOptionsProblem(undefined); setNoServer(false);
     sessionReady.current = false;
-    setTime(""); setManual(""); setElevation(""); setOwnStyle(""); setShowBefore(false); setMapProblem(undefined);
+    setTime(""); setManual(""); setElevation(""); setOwnStyle(""); setShowBefore(false); setMapProblem(undefined); setView("");
     const s = shots.current;
     const old = [s.current, s.before];
     shots.current = { ...(s.legend ? { legend: s.legend } : {}) };
@@ -172,12 +178,13 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
     if (style) p.style = style;
     if (time) p.time = time;
     if (elevation) p.elevation = elevation;
+    if (root === "wms" && view) p.bbox = view;
     if (options?.sizeControls) {
       if (size.width) p.width = size.width;
       if (size.height) p.height = size.height;
     }
     return p;
-  }, [product, variant, style, time, elevation, format, size, options]);
+  }, [product, variant, style, time, elevation, format, size, options, root, view]);
 
   // The map: after each options answer, and when a control changes.
   useEffect(() => {
@@ -191,7 +198,9 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
       if (!r.ok) { setMapProblem(problemOf(r)); return; }
       setMapProblem(undefined);
       const url = URL.createObjectURL(r.value);
-      const shot: Shot = { url, ...what };
+      const drawn = parseBbox(r.headers?.get("x-bbox"));
+      const shot: Shot = { url, ...what, ...(drawn ? { bbox: drawn } : {}) };
+      setMotion(undefined);
       const s = shots.current;
       const old = s.current;
       s.current = url;
@@ -237,6 +246,48 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
 
   const applyManual = () => setTime(manual.trim());
   const shown = showBefore && before ? before : current;
+  // Pan and zoom (WMS): from the box the current image shows.
+  const movable = root === "wms" && !showBefore && current?.bbox !== undefined;
+  const zoomBy = (factor: number, fx = 0.5, fy = 0.5) => { if (current?.bbox) setView(fmtBbox(zoomBbox(current.bbox, factor, fx, fy))); };
+  const onDown = (e: React.PointerEvent<HTMLImageElement>) => {
+    if (!movable || e.button !== 0) return;
+    e.preventDefault();
+    drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not supported */ }
+  };
+  const onMove = (e: React.PointerEvent<HTMLImageElement>) => {
+    const d = drag.current;
+    if (d) setMotion({ dx: e.clientX - d.x, dy: e.clientY - d.y, scale: 1, ox: 0, oy: 0 });
+  };
+  const onUp = (e: React.PointerEvent<HTMLImageElement>) => {
+    const d = drag.current;
+    drag.current = undefined;
+    if (!d || !current?.bbox) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    const img = e.currentTarget;
+    if (Math.hypot(dx, dy) < 3 || !img.clientWidth || !img.clientHeight) { setMotion(undefined); return; }
+    setView(fmtBbox(panBbox(current.bbox, dx, dy, img.clientWidth, img.clientHeight)));
+  };
+  // The wheel zooms about the pointer; the notches of one gesture are one request.
+  const [imgEl, setImgEl] = useState<HTMLImageElement | null>(null);
+  const wheel = useRef<{ factor: number; fx: number; fy: number; timer?: ReturnType<typeof setTimeout> }>({ factor: 1, fx: 0.5, fy: 0.5 });
+  const zoomRef = useRef(zoomBy);
+  zoomRef.current = zoomBy;
+  useEffect(() => {
+    if (!imgEl || !movable) return;
+    const on = (e: WheelEvent) => {
+      e.preventDefault();
+      const w = wheel.current;
+      const box = imgEl.getBoundingClientRect();
+      if (w.factor === 1) { w.fx = box.width ? (e.clientX - box.left) / box.width : 0.5; w.fy = box.height ? (e.clientY - box.top) / box.height : 0.5; }
+      w.factor *= e.deltaY < 0 ? 1.25 : 0.8;
+      setMotion({ dx: 0, dy: 0, scale: w.factor, ox: w.fx * 100, oy: w.fy * 100 });
+      clearTimeout(w.timer);
+      w.timer = setTimeout(() => { const f = w.factor; w.factor = 1; zoomRef.current(f, w.fx, w.fy); }, 300);
+    };
+    imgEl.addEventListener("wheel", on, { passive: false });
+    return () => { imgEl.removeEventListener("wheel", on); clearTimeout(wheel.current.timer); wheel.current.factor = 1; };
+  }, [imgEl, movable]);
   const canCompare = before !== undefined && current !== undefined && before.url !== current.url;
   const starting = noServer && server?.state === "starting";
   const differs = canCompare && describe(before) !== describe(current);
@@ -280,6 +331,11 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
               <button aria-pressed={format === "svg"} onClick={() => setFormat("svg")}>SVG</button>
             </span>
             {options?.sizeControls && <SizeControls size={size} onSize={setSize} />}
+            {root === "wms" && <span className="toggle">
+              <button aria-label="Zoom in" title="Zoom in (or the mouse wheel over the map)" disabled={!movable} onClick={() => zoomBy(2)}>+</button>
+              <button aria-label="Zoom out" title="Zoom out" disabled={!movable} onClick={() => zoomBy(0.5)}>−</button>
+              {view && <button title="Back to the product's own area" onClick={() => setView("")}>Reset view</button>}
+            </span>}
             <span className="toggle">
               <button aria-pressed={!showBefore} disabled={!canCompare} onClick={() => setShowBefore(false)}>After</button>
               <button aria-pressed={showBefore && canCompare} disabled={!canCompare} title="The first image of this preview session"
@@ -291,7 +347,10 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
           {mapProblem && <ProblemText problem={mapProblem} />}
           {loading && !shown && <p className="note">Rendering…</p>}
           <div className="preview-images">
-            {shown && <img className="preview-map" alt="Map preview" src={shown.url} />}
+            {shown && <img ref={setImgEl} className={movable ? "preview-map movable" : "preview-map"} alt="Map preview" src={shown.url} draggable={false}
+              {...(movable ? { title: "Drag to pan, wheel to zoom" } : {})}
+              style={motion ? { transform: `translate(${motion.dx}px, ${motion.dy}px) scale(${motion.scale})`, transformOrigin: `${motion.ox}% ${motion.oy}%` } : undefined}
+              onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { drag.current = undefined; setMotion(undefined); }} />}
             {legend && <img className="preview-legend" alt="Legend" src={legend} />}
           </div>
           {canCompare && (

@@ -79,13 +79,13 @@ export function fetchScale(t: ScaleTarget): Promise<ScaleDto> {
 export const fetchStyles = (product: string): Promise<StylesDto> => api<StylesDto>("/api/styles", { product });
 
 /** A GET answer: the value of a 2xx, else the status and the parsed JSON error body (undefined if none). */
-export type Fetched<T> = { ok: true; value: T } | { ok: false; status: number; body: unknown };
+export type Fetched<T> = { ok: true; value: T; /** the answer's headers (absent in tests that do not need them) */ headers?: Headers } | { ok: false; status: number; body: unknown };
 
 async function getRaw<T>(path: string, params: Record<string, string> | undefined, read: (r: Response) => Promise<T>, signal?: AbortSignal): Promise<Fetched<T>> {
   const qs = params ? `?${new URLSearchParams(params)}` : "";
   const res = await fetch(path + qs, { headers: { Authorization: `Bearer ${token()}` }, ...(signal ? { signal } : {}) });
   if (res.status === 401) throw new ApiError("Session expired or link incomplete: open the URL printed by smartmet-layer-editor", 401);
-  if (res.ok) return { ok: true, value: await read(res) };
+  if (res.ok) return { ok: true, value: await read(res), headers: res.headers };
   let body: unknown;
   try { body = await res.json(); } catch { body = undefined; }
   return { ok: false, status: res.status, body };

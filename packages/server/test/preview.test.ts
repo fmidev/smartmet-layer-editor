@@ -147,6 +147,19 @@ describe("preview map", () => {
     });
   });
 
+  it("wms: a box asked for (panned or zoomed) is fitted to the image; the box drawn is in X-Bbox", async () => {
+    const ask = (extra: Record<string, string>) => fetch(`${base}/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", width: "200", height: "100", ...extra })}`,
+      { headers: { authorization: `Bearer ${token}` } });
+    let r = await ask({});
+    expect(r.headers.get("x-bbox")).toBe("0,0,2000,1000");
+    seen.length = 0;
+    r = await ask({ bbox: "1000,0,2000,1000" });
+    expect(r.status).toBe(200);
+    expect(renders()[0].query.bbox).toBe("500,0,2500,1000");
+    expect(r.headers.get("x-bbox")).toBe("500,0,2500,1000");
+    for (const bad of ["1,2,3", "5,0,1,1", "a,b,c,d"]) expect((await ask({ bbox: bad })).status).toBe(400);
+  });
+
   it("wms bbox from the product projection, a variant name, svg", async () => {
     answer = (_s, reply) => reply.type("image/svg+xml").send("<svg/>");
     let r = await get(`/api/preview/map?${q({ product: "wms/customers/fmi/products/proj.json", width: "200", height: "100", format: "svg", style: "night" })}`);

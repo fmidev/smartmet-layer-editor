@@ -54,6 +54,32 @@ async function panel(options: Fetched<unknown> = ok(listed), refresh = { seq: 0,
 }
 
 describe("PreviewPanel", () => {
+  it("wms: dragging the map pans it, + and - zoom about the centre, Reset view returns to the product's area", async () => {
+    getJson.mockImplementation(async (p) => (p === "/api/preview/options" ? ok(listed) : ok({})));
+    getBlob.mockImplementation(async (_p, q) => ({ ok: true, value: new Blob(["x"], { type: "image/png" }), headers: new Headers({ "x-bbox": q?.bbox ?? "0,0,2000,1000" }) }));
+    render(<PreviewPanel product={P} root="wms" refresh={{ seq: 0, slow: false }} />);
+    await act(async () => {});
+    expect(mapCalls().at(-1)![1]!.bbox).toBeUndefined();
+    expect(screen.queryByRole("button", { name: "Reset view" })).toBeNull();
+    const img = screen.getByRole("img", { name: "Map preview" });
+    Object.defineProperty(img, "clientWidth", { value: 200 });
+    Object.defineProperty(img, "clientHeight", { value: 100 });
+    fireEvent.pointerDown(img, { clientX: 10, clientY: 10, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(img, { clientX: 60, clientY: 35, pointerId: 1 });
+    fireEvent.pointerUp(img, { clientX: 110, clientY: 60, pointerId: 1 });
+    await act(async () => {});
+    expect(mapCalls().at(-1)![1]).toMatchObject({ bbox: "-1000,500,1000,1500" });
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    await act(async () => {});
+    expect(mapCalls().at(-1)![1]).toMatchObject({ bbox: "-500,750,500,1250" });
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    await act(async () => {});
+    expect(mapCalls().at(-1)![1]).toMatchObject({ bbox: "-1000,500,1000,1500" });
+    fireEvent.click(screen.getByRole("button", { name: "Reset view" }));
+    await act(async () => {});
+    expect(mapCalls().at(-1)![1]!.bbox).toBeUndefined();
+  });
+
   it("preview shows image and legend", async () => {
     await panel();
     expect(mapImg()).toMatch(/^blob:/);

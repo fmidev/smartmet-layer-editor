@@ -167,6 +167,9 @@ tr.selected { background: var(--sel); }
 .preview-size { width: 6ch; }
 .preview-images { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
 .preview-map { max-width: 100%; height: auto; border: 1px solid var(--border); background: repeating-conic-gradient(var(--hover) 0 25%, var(--bg) 0 50%) 0 0 / 16px 16px; }
+.preview-map.movable { cursor: grab; touch-action: none; user-select: none; }
+.preview-map.movable:active { cursor: grabbing; }
+.preview-images { overflow: hidden; }
 .preview-legend { max-width: 100%; }
 .preview-error { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
 table.diff .diff-skip td { color: var(--muted); text-align: center; }
