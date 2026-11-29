@@ -473,3 +473,15 @@ details.fold > summary .note { font-weight: normal; }
 .zoom-cell { min-width: 2em; border: 1px solid var(--border); background: transparent; cursor: pointer; }
 .zoom-cell.on { background: var(--hover); }
 .zoom-cell:disabled { cursor: default; opacity: 0.7; }
+/* The Capabilities tab of the WMS preview */
+.caps h4 { margin: 10px 0 4px; }
+.caps-checks { margin: 4px 0; padding-left: 1.2em; }
+.caps-error strong { color: var(--error, #c62828); }
+.caps-warning strong { color: var(--warning, #b26a00); }
+.caps-list { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
+.caps-list dt { font-weight: 600; }
+.caps-list dd { margin: 0; overflow-wrap: anywhere; }
+.caps-table { border-collapse: collapse; margin-top: 8px; font-size: 0.9em; }
+.caps-table th, .caps-table td { border: 1px solid var(--border); padding: 2px 6px; text-align: left; }
+.caps-meta { display: grid; gap: 4px; }
+.caps-meta label { display: grid; grid-template-columns: 6em 1fr; gap: 6px; align-items: start; }

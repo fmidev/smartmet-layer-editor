@@ -283,6 +283,15 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     const readOnly = !n.inFile ? "Included from another file: edit it there" : edit.dirty ? "Save or discard your edits first" : undefined;
     return { key: n.path.join("/"), title: nodeTitle(n), ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...(readOnly ? { readOnly } : {}) };
   });
+  const setMeta = async (key: "title" | "abstract" | "keyword", value: JsonValue | undefined) => {
+    if (!dto.hash || root === undefined) return;
+    const has = root !== null && typeof root === "object" && !Array.isArray(root) && Object.hasOwn(root, key);
+    const edits: JsonEdit[] = value === undefined ? (has ? [{ op: "remove", path: [key] }] : []) : [{ op: "set", path: [key], value }];
+    if (edits.length === 0) return;
+    const out = await saveBatch({ label: `The ${key} of the product`, edits: [{ file, baseHash: dto.hash, json: edits }] });
+    if (out.kind !== "saved") setNotice({ kind: "error", text: out.kind === "conflict" ? "The file changed meanwhile; it was read again, try once more." : out.kind === "refused" ? out.reason : out.message });
+    await reload();
+  };
   const setZoomLimits = async (key: string, limits: ZoomLimits) => {
     const n = zoomNodes.find((x) => x.path.join("/") === key);
     if (!n || !dto.hash || root === undefined) return;
@@ -300,6 +309,8 @@ export function ProductView({ route, change, onScrolled }: { route: ProductRoute
     : previewRoot
     ? <PreviewPanel key={file} product={file} root={previewRoot} {...(dto.hasVariants && layer?.name ? { variant: layer.name } : {})} refresh={refresh}
         paused={!slot.visible} {...(slot.server ? { server: slot.server } : {})} style={previewStyle} onStyle={setPreviewStyle}
+        {...(previewRoot === "wms" ? { meta: dto.hasVariants ? { readOnly: "A product with variants: edit the titles in the Raw text (each variant may have its own)" }
+          : edit.dirty ? { readOnly: "Save or discard your edits first" } : dto.hash && dto.text !== undefined ? { onSet: setMeta } : { readOnly: "The product file cannot be read" } } : {})}
         {...(zoomRows.length ? { zoom: { rows: zoomRows, ...(dto.hash && dto.text !== undefined ? { onLimits: (k: string, l: ZoomLimits) => { void setZoomLimits(k, l); } } : {}) } } : {})}
         {...(previewRoot === "wms" && layer && mode !== "styles" && mode !== "variants" ? { onPick: (qids: string[]) => {
           const n = pickedNode(layer.outline, qids);

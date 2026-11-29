@@ -9,6 +9,7 @@ import { sanitizeSvg } from "../press/select";
 import { lineDiff } from "../edit/session";
 import type { ZoomLimits } from "@smartmet-layer-editor/core";
 import { ZoomStrip, type ZoomRow } from "./ZoomStrip";
+import { CapabilitiesView, type CapsMetaEditor } from "./CapabilitiesView";
 import { fmtBbox, panBbox, parseBbox, zoomBbox, type Bbox } from "../preview/mapView";
 import { DiffTable, hunks } from "./DiffView";
 import { SuggestionsButton, SuggestionsPanel } from "./EditorSuggestions";
@@ -85,9 +86,11 @@ export interface PreviewPanelProps {
   onPick?: (qids: string[]) => void;
   /** WMS: the layers and their zoom limits for the Zoom levels strip, and how to change them */
   zoom?: { rows: ZoomRow[]; onLimits?: (key: string, limits: ZoomLimits) => void };
+  /** WMS: editing the product's title, abstract and keywords in the Capabilities tab */
+  meta?: CapsMetaEditor;
 }
 
-export function PreviewPanel({ product, root, variant, refresh, server, paused = false, style: styleProp, onStyle, onPick, zoom }: PreviewPanelProps) {
+export function PreviewPanel({ product, root, variant, refresh, server, paused = false, style: styleProp, onStyle, onPick, zoom, meta }: PreviewPanelProps) {
   const [options, setOptions] = useState<PreviewOptionsDto>();
   const [optionsProblem, setOptionsProblem] = useState<Problem>();
   const [noServer, setNoServer] = useState(false);
@@ -102,7 +105,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   const [size, setSize] = useState({ width: "", height: "" });
   const [tick, setTick] = useState(0); // bumped to re-render: Reload, a save, the server's state
   const [slowHint, setSlowHint] = useState(false);
-  const [tab, setTab] = useState<"map" | "cnf">("map");
+  const [tab, setTab] = useState<"map" | "cnf" | "caps">("map");
   // WMS: the box panned or zoomed to (EPSG:3857 "x1,y1,x2,y2"); empty: the product's own area
   const [view, setView] = useState("");
   // the drag or wheel zoom in progress, shown by moving and scaling the image until the new one arrives
@@ -337,6 +340,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
       <div className="preview-tabs" role="tablist">
         <button role="tab" aria-selected={tab === "map"} onClick={() => setTab("map")}>Map</button>
         <button role="tab" aria-selected={tab === "cnf"} onClick={() => setTab("cnf")}>As the server sees it</button>
+        {root === "wms" && <button role="tab" aria-selected={tab === "caps"} title="The layer as GetCapabilities advertises it to clients, with checks" onClick={() => setTab("caps")}>Capabilities</button>}
         <button className="preview-reload" onClick={() => setTick((n) => n + 1)}>Reload</button>
         <SuggestionsButton />
       </div>
@@ -410,6 +414,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
           )}
         </>
       )}
+      {tab === "caps" && root === "wms" && !noServer && <CapabilitiesView product={product} {...(variant ? { variant } : {})} tick={tick} paused={paused} {...(meta ? { meta } : {})} />}
       {tab === "cnf" && !noServer && <CnfView product={product} variant={variant} stages={options?.stages} tick={tick} paused={paused} />}
     </div>
   );

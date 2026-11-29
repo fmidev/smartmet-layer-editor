@@ -1,7 +1,7 @@
 // The API's data transfer objects (the UI imports them as types from @smartmet-layer-editor/server/dto).
 // Every file reference is checkout-relative POSIX (RelPath); absolute paths never leave the server,
 // except the checkout's own path in StatusDto.checkout and TreeDto.checkout (shown in the UI).
-import type { CssEdit, IssueCode, JsonEdit, JsonPath, JsonValue, RootKind, SearchHit, Severity } from "@smartmet-layer-editor/core";
+import type { CapsCheck, CapsLayerInfo, CssEdit, IssueCode, JsonEdit, JsonPath, JsonValue, RootKind, SearchHit, Severity } from "@smartmet-layer-editor/core";
 
 export type RelPath = string;
 export interface IssueDto { severity: Severity; code: IssueCode; message: string; file?: RelPath; path?: JsonPath; line?: number }
@@ -259,6 +259,16 @@ export interface PreviewOptionsDto {
   sizeControls: boolean;
   /** the cnf stages that can be compared (a WMS product with variants: only 4) */
   stages: (1 | 2 | 3 | 4)[];
+}
+/**
+ * GET /api/preview/capabilities?product=<rel>&variant=<name>: the layer as the server's GetCapabilities advertises
+ * it, the product file's own metadata, and the checks of the two (worst first). Not listed: a note why.
+ */
+export interface PreviewCapabilitiesDto {
+  listed: boolean; note?: string;
+  layer?: CapsLayerInfo;
+  product: { title?: string; abstract?: string; keywords?: string[]; hidden: boolean };
+  checks: CapsCheck[];
 }
 /**
  * GET /api/preview/cnf?product=<rel>&variant=<name>&stage=1..4: the server's resolution of the product

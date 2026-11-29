@@ -229,6 +229,8 @@ describe("package entries", () => {
         "panelSettings",
         "structSettings",
         "wmsForm",
+        "capabilitiesChecks",
+        "productMeta",
         "resolutionOf",
         "toggleZoomLimits",
         "visibleAt",

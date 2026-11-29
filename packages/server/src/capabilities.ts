@@ -1,3 +1,5 @@
+import type { CapsDimension, CapsLayerInfo, CapsStyle } from "@smartmet-layer-editor/core";
+
 // The WMS 1.3.0 GetCapabilities document as the preview needs it: per named layer the time and
 // elevation values, the styles and the EPSG:3857 bounding box, with what child layers inherit applied.
 
@@ -85,6 +87,8 @@ export interface LayerCaps {
   elevations?: number[];
   styles: { name: string; title?: string }[];
   bbox3857?: Bbox;
+  /** everything the Capabilities view shows */
+  info: CapsLayerInfo;
 }
 
 const child = (e: El, name: string) => e.children.find((c) => c.name === name);
@@ -128,7 +132,7 @@ export function expandTimes(text: string): string[] {
 /** The named layers of a WMS 1.3.0 GetCapabilities document, with what child layers inherit applied. */
 export function parseCapabilities(xml: string): Map<string, LayerCaps> {
   const out = new Map<string, LayerCaps>();
-  interface Inherited { dims: Map<string, El>; styles: { name: string; title?: string }[]; bbox?: Bbox }
+  interface Inherited { dims: Map<string, El>; styles: CapsStyle[]; bbox?: Bbox; crs: string[]; queryable: boolean; geographic?: [number, number, number, number] }
   const walk = (e: El, inh: Inherited) => {
     if (e.name !== "Layer") {
       for (const c of e.children) walk(c, inh);
@@ -137,13 +141,31 @@ export function parseCapabilities(xml: string): Map<string, LayerCaps> {
     const dims = new Map(inh.dims);
     const styles = [...inh.styles];
     let bbox = inh.bbox;
+    const crs = [...inh.crs];
+    let geographic = inh.geographic;
+    const q = e.attrs.queryable;
+    const queryable = q === undefined ? inh.queryable : q === "1" || q === "true";
+    const keywords: string[] = [];
     for (const c of e.children) {
       if (c.name === "Dimension" && c.attrs.name !== undefined) dims.set(c.attrs.name.toLowerCase(), c);
       else if (c.name === "Style") {
         const name = childText(c, "Name");
         const title = childText(c, "Title");
+        const abstract = childText(c, "Abstract");
+        const lg = child(c, "LegendURL");
+        const n = (v: string | undefined) => (v !== undefined && Number.isFinite(Number(v)) ? Number(v) : undefined);
+        const legend = lg === undefined ? undefined : { ...(n(lg.attrs.width) !== undefined ? { width: n(lg.attrs.width)! } : {}),
+          ...(n(lg.attrs.height) !== undefined ? { height: n(lg.attrs.height)! } : {}), ...(childText(lg, "Format") ? { format: childText(lg, "Format")! } : {}) };
         if (name !== undefined && name !== "" && !styles.some((s) => s.name === name))
-          styles.push({ name, ...(title !== undefined && title !== "" ? { title } : {}) });
+          styles.push({ name, ...(title !== undefined && title !== "" ? { title } : {}), ...(abstract ? { abstract } : {}), ...(legend ? { legend } : {}) });
+      } else if (c.name === "CRS" || c.name === "SRS") {
+        const v = c.text.trim();
+        if (v !== "" && !crs.includes(v)) crs.push(v);
+      } else if (c.name === "KeywordList") {
+        for (const k of c.children) if (k.name === "Keyword" && k.text.trim() !== "") keywords.push(k.text.trim());
+      } else if (c.name === "EX_GeographicBoundingBox") {
+        const g = ["westBoundLongitude", "southBoundLatitude", "eastBoundLongitude", "northBoundLatitude"].map((k) => Number(childText(c, k)));
+        if (g.every(Number.isFinite)) geographic = g as [number, number, number, number];
       } else if (c.name === "BoundingBox" && (c.attrs.CRS ?? c.attrs.SRS) === "EPSG:3857") {
         const b = validBbox(["minx", "miny", "maxx", "maxy"].map((k) => Number(c.attrs[k])) as Bbox);
         if (b !== undefined) bbox = b;
@@ -153,12 +175,18 @@ export function parseCapabilities(xml: string): Map<string, LayerCaps> {
     if (name !== undefined && name !== "") {
       const title = childText(e, "Title");
       const abstract = childText(e, "Abstract");
+      const dimensions: CapsDimension[] = [...dims.values()].map((d) => {
+        const values = d.attrs.name!.toLowerCase() === "time" ? expandTimes(d.text) : d.text.split(",").map((x) => x.trim()).filter((x) => x !== "");
+        return { name: d.attrs.name!.toLowerCase(), ...(d.attrs.units ? { units: d.attrs.units } : {}), ...(d.attrs.default ? { default: d.attrs.default } : {}),
+          count: values.length, ...(values.length ? { first: values[0]!, last: values[values.length - 1]! } : {}) };
+      });
       const caps: LayerCaps = {
         name,
         ...(title !== undefined ? { title } : {}),
         ...(abstract !== undefined ? { abstract } : {}),
-        styles,
+        styles: styles.map((x) => ({ name: x.name, ...(x.title !== undefined ? { title: x.title } : {}) })),
         ...(bbox !== undefined ? { bbox3857: bbox } : {}),
+        info: { name, ...(title ? { title } : {}), ...(abstract ? { abstract } : {}), keywords, queryable, crs, ...(geographic ? { geographic } : {}), dimensions, styles },
       };
       const time = dims.get("time");
       if (time !== undefined) {
@@ -177,8 +205,8 @@ export function parseCapabilities(xml: string): Map<string, LayerCaps> {
       }
       out.set(name, caps);
     }
-    for (const c of e.children) if (c.name === "Layer") walk(c, { dims, styles, ...(bbox !== undefined ? { bbox } : {}) });
+    for (const c of e.children) if (c.name === "Layer") walk(c, { dims, styles, crs, queryable, ...(bbox !== undefined ? { bbox } : {}), ...(geographic ? { geographic } : {}) });
   };
-  walk(parseXml(xml), { dims: new Map(), styles: [] });
+  walk(parseXml(xml), { dims: new Map(), styles: [], crs: [], queryable: false });
   return out;
 }

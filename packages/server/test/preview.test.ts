@@ -3,7 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import type { PreviewCnfDto, PreviewOptionsDto } from "../src/dto.js";
+import type { PreviewCapabilitiesDto, PreviewCnfDto, PreviewOptionsDto } from "../src/dto.js";
 import { parseCapabilities } from "../src/capabilities.js";
 import { utimesSync } from "node:fs";
 import { join } from "node:path";
@@ -412,6 +412,24 @@ describe("preview options", () => {
     r = await get(`/api/preview/options?${q({ product: "dali/customers/fmi/products/d.json" })}`);
     expect(r.body).toMatchObject({ listed: false, sizeControls: false, stages: [1, 2, 3, 4] });
     expect(r.body.note).toMatch(/Dali/);
+  });
+});
+
+describe("preview capabilities", () => {
+  it("the layer as advertised, with the inherited dimensions, and the checks; unlisted: a note", async () => {
+    let r = await get(`/api/preview/capabilities?${q({ product: "wms/customers/fmi/products/temperature.json" })}`);
+    expect(r.status).toBe(200);
+    const d = r.body as PreviewCapabilitiesDto;
+    expect(d.listed).toBe(true);
+    expect(d.layer).toMatchObject({ name: "fmi:temperature", title: "Temperature & more", queryable: true, keywords: [],
+      dimensions: [{ name: "elevation", units: "hPa", count: 3, first: "1000", last: "500" }, { name: "time", units: "ISO8601", default: "2008-08-05T05:00:00Z", count: 4, first: "2008-08-05T03:00:00Z", last: "2008-08-05T06:00:00Z" }],
+      styles: [{ name: "default", title: "Default style" }, { name: "warm", title: "Warm <colours>" }] });
+    expect(d.checks.map((c) => c.text)).toEqual(expect.arrayContaining(["EPSG:3857 is not offered: web map clients use it.", "Style default has no legend (LegendURL): set legend_url_layer, or the server's legend settings."]));
+    r = await get(`/api/preview/capabilities?${q({ product: "wms/customers/fmi/products/variants.json", variant: "fmi:v2" })}`);
+    expect(r.body).toMatchObject({ listed: false, checks: [] });
+    expect((r.body as PreviewCapabilitiesDto).note).toMatch(/30 s/);
+    r = await get(`/api/preview/capabilities?${q({ product: "dali/customers/fmi/products/d.json" })}`);
+    expect(r.status).toBe(400);
   });
 });
 

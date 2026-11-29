@@ -17,7 +17,8 @@ import {
   type RNode,
   type VariantResult,
 } from "@smartmet-layer-editor/core";
-import type { NoServerDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, RelPath } from "./dto.js";
+import type { NoServerDto, PreviewCapabilitiesDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, RelPath } from "./dto.js";
+import { capabilitiesChecks, productMeta } from "@smartmet-layer-editor/core";
 import { decodeEntities, isoOf, parseCapabilities, validBbox, type Bbox, type LayerCaps } from "./capabilities.js";
 import { toAbs } from "./paths.js";
 import { redact, type SmartmetManager } from "./smartmetd.js";
@@ -137,6 +138,14 @@ export function productBbox(root: RNode | undefined): Bbox | undefined {
 }
 
 const valid = validBbox;
+/** How long ago a file was saved, or undefined. */
+function ageOf(abs: string): number | undefined {
+  try {
+    return Date.now() - statSync(abs).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
 
 /** The box widened (around its centre) to the image's aspect ratio, so the map is not distorted. */
 export function fitAspect(b: Bbox, width: number, height: number): Bbox {
@@ -547,13 +556,7 @@ export function registerPreviewApi(
       const own = productStyles(t);
       const base = { sizeControls: true, stages: stagesOf(t) };
       if (l === undefined) {
-        let ageMs: number | undefined;
-        try {
-          ageMs = Date.now() - statSync(t.abs).mtimeMs;
-        } catch {
-          ageMs = undefined;
-        }
-        const note = unlistedNote({ ageMs, managed: smartmet.managed(), errors: smartmet.status().errors, product: t.rel, layer: t.layer!.name });
+        const note = unlistedNote({ ageMs: ageOf(t.abs), managed: smartmet.managed(), errors: smartmet.status().errors, product: t.rel, layer: t.layer!.name });
         return { listed: false, note: sanitize(note), ...(own.length > 0 ? { styles: own } : {}), ...base } satisfies PreviewOptionsDto;
       }
       // Only styles the map route accepts: "default" and the product's own (the server's titles kept).
@@ -569,6 +572,26 @@ export function registerPreviewApi(
         ...(unknown.length > 0 ? { note: `The server also lists style${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}, not found in the product as the editor reads it; left out.` } : {}),
         ...base,
       } satisfies PreviewOptionsDto;
+    }),
+  );
+
+  app.get(
+    "/api/preview/capabilities",
+    guarded(async (query, reply) => {
+      const t = target(query, reply);
+      if ("sent" in t) return t.sent;
+      if (t.p.root !== "wms") throw new BadParam("Dali products are not in any capabilities");
+      const product = t.layer!.root === undefined ? undefined : toJson(t.layer!.root);
+      const meta = productMeta(product);
+      const caps = await capabilities(t.base);
+      if (!caps.ok) return serverError(reply, caps.upstream);
+      const l = caps.layers.get(t.layer!.name);
+      if (l === undefined) {
+        const note = meta.hidden ? "The product is hidden (hidden: true): the server leaves it out of GetCapabilities on purpose; GetMap still draws it."
+          : unlistedNote({ ageMs: ageOf(t.abs), managed: smartmet.managed(), errors: smartmet.status().errors, product: t.rel, layer: t.layer!.name });
+        return { listed: false, note: sanitize(note), product: meta, checks: [] } satisfies PreviewCapabilitiesDto;
+      }
+      return { listed: true, layer: l.info, product: meta, checks: capabilitiesChecks(l.info, product, Date.now()) } satisfies PreviewCapabilitiesDto;
     }),
   );
 

@@ -171,6 +171,7 @@ export { classConventions, gridCellOf, KNOWN_GRID_CELLS_M, metresPerPixel, param
 export { ciede2000, labOf, scaleReadability, simulateDeficiency, type Deficiency, type Lab, type ReadabilityFinding } from "./colour/readability.js";
 export { jaggedness, LAYOUT_THRESHOLDS, pathRings, ringArea, speckles, type Jaggedness, type Ring } from "./suggest/geometry.js";
 export { wmsForm, type FormGroup } from "./wms/form.js";
+export { capabilitiesChecks, productMeta, type CapsCheck, type CapsDimension, type CapsLayerInfo, type CapsStyle } from "./wms/capabilities.js";
 export { resolutionOf, toggleZoomLimits, visibleAt, zoomLayers, zoomLimitEdits, zoomStrip, type ZoomBox, type ZoomLayer, type ZoomLevel, type ZoomLimits, type ZoomToggle } from "./wms/zoom.js";
 export { defIds, EFFECT_CATALOGUE, effectDoc, filterParams, filterUrl, parseFilterUrl, type CatalogueEffect, type FilterParam } from "./svg/effects.js";
 export { currentLineStyle, LINE_STYLES, lineStyleEdits, type LineStyle } from "./svg/lines.js";
