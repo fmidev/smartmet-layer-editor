@@ -119,6 +119,29 @@ describe("press blocks", () => {
     expect(panel!.problem).toBeUndefined();
     expect(pressBlocks(co, "nobody")).toBeUndefined();
   });
+
+  it("areas, symbol sets and superblocks fall back to dali/resources (the customer's own file wins)", () => {
+    fx.write("dali/resources/areas/finland.json", JSON.stringify({ projection: { crs: "EPSG:3857" } }));
+    fx.write("dali/resources/areas/europe.json", JSON.stringify({ projection: { crs: "EPSG:3035" } }));
+    fx.write("dali/resources/symbols/fmi/laitos/mapping.json", JSON.stringify({ values: { 2: "pilvi" } }));
+    fx.write("dali/resources/symbols/shared/set/mapping.json", JSON.stringify({ values: { 1: "x" } }));
+    fx.write("dali/resources/superblocks/mappanel.json", JSON.stringify({ title: "Shared panel", layers: [] }));
+    fx.write("dali/resources/superblocks/shared/panel.json", JSON.stringify({ title: "Shared", layers: [] }));
+    const co = openCheckout(nodeFs, fx.conf);
+    const d = pressBlocks(co, "news")!;
+    expect(d.areas.map((a) => [a.name, a.file])).toEqual([["bad", "dali/customers/news/areas/bad.json"], ["europe", "dali/resources/areas/europe.json"],
+      ["finland", "dali/customers/news/areas/finland.json"]]);
+    expect(d.symbolSets.map((s) => [s.set, s.file])).toEqual([["fmi/laitos", "dali/customers/news/symbols/fmi/laitos/mapping.json"],
+      ["shared/set", "dali/resources/symbols/shared/set/mapping.json"]]);
+    expect(d.superblocks.map((s) => [s.name, s.file, s.title])).toEqual([["broken", "dali/customers/news/superblocks/broken.json", undefined],
+      ["mappanel", "dali/customers/news/superblocks/mappanel.json", "Map panel"],
+      ["converted/paper/block1", "dali/customers/news/superblocks/converted/paper/block1.json", "Block 1"],
+      ["shared/panel", "dali/resources/superblocks/shared/panel.json", "Shared"]]);
+    // a customer of its own per newspaper with nothing but products sees the shared material
+    const p = pressBlocks(co, "paper")!;
+    expect(p.areas.map((a) => a.name)).toEqual(["europe", "finland"]);
+    expect(p.superblocks.map((s) => s.name)).toEqual(["mappanel", "shared/panel"]);
+  });
 });
 
 describe("press products", () => {

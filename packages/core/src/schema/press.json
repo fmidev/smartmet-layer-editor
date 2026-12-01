@@ -2407,7 +2407,7 @@
         },
         "table": {
           "default": "none",
-          "doc": "Name of a shared rules file `mappings/<table>.json` in the customer directory (subdirectories allowed; empty, absolute or `..` names throw at init). The file is read at render (cached by path, modification time and size); a missing or invalid file throws naming the path.",
+          "doc": "Name of a shared rules file `mappings/<table>.json` in the customer directory, else in the resources (3) (subdirectories allowed; empty, absolute or `..` names throw at init). The file is read at render (cached by path, modification time and size); a missing or invalid file throws naming the path.",
           "name": "table",
           "type": "string"
         },

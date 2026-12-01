@@ -174,8 +174,12 @@ function parameterOf(v: JsonValue | undefined): SuperblockParameterDto | string 
 export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | undefined {
   if (!co.roots.includes("dali") || !listCustomers(co, "dali").includes(customer)) return undefined;
   const base = `dali/customers/${customer}`;
-  const areas = jsonNames(co, `${base}/${PRESS_BLOCK_DIRS.areas}`).map((name) => {
-    const file = `${base}/${PRESS_BLOCK_DIRS.areas}/${name}.json`;
+  // a file missing from the customer is looked up at the same path in the shared resources (WMS does the same)
+  const bases = [base, "dali/resources"];
+  const areaFiles = new Map<string, string>();
+  for (const b of bases) for (const name of jsonNames(co, `${b}/${PRESS_BLOCK_DIRS.areas}`)) if (!areaFiles.has(name)) areaFiles.set(name, `${b}/${PRESS_BLOCK_DIRS.areas}/${name}.json`);
+  const areas = [...areaFiles.keys()].sort().map((name) => {
+    const file = areaFiles.get(name)!;
     const r = readObject(co, file);
     const problem = "problem" in r ? r.problem : r.value.projection === undefined || typeof r.value.projection !== "object" ? "has no projection" : undefined;
     const v = "problem" in r ? undefined : r.value;
@@ -190,14 +194,13 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
       ...(shape ? { bounds: shape.bounds, aspect: shape.aspect } : {}), ...(proj && !problem ? { projection: proj as Record<string, JsonValue> } : {}) };
   });
   const symbolSets: PressBlocksDto["symbolSets"] = [];
-  const symAbs = toAbs(co, `${base}/${PRESS_BLOCK_DIRS.symbols}`);
-  const walkSets = (abs: string, rel: string, depth: number) => {
+  const walkSets = (b: string, abs: string, rel: string, depth: number) => {
     if (depth > 6) return;
     for (const e of co.fs.list(abs)) {
       if (e.isSymlink || e.name.startsWith(".")) continue;
-      if (e.isDir) walkSets(`${abs}/${e.name}`, rel === "" ? e.name : `${rel}/${e.name}`, depth + 1);
-      else if (e.name === PRESS_BLOCK_DIRS.mapping && rel !== "") {
-        const file = `${base}/${PRESS_BLOCK_DIRS.symbols}/${rel}/${e.name}`;
+      if (e.isDir) walkSets(b, `${abs}/${e.name}`, rel === "" ? e.name : `${rel}/${e.name}`, depth + 1);
+      else if (e.name === PRESS_BLOCK_DIRS.mapping && rel !== "" && !symbolSets.some((x) => x.set === rel)) {
+        const file = `${b}/${PRESS_BLOCK_DIRS.symbols}/${rel}/${e.name}`;
         const r = readObject(co, file);
         if ("problem" in r) symbolSets.push({ set: rel, file, problem: r.problem });
         else {
@@ -211,12 +214,15 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
       }
     }
   };
-  if (symAbs !== undefined && co.fs.isDir(symAbs)) walkSets(symAbs, "", 0);
+  for (const b of bases) {
+    const symAbs = toAbs(co, `${b}/${PRESS_BLOCK_DIRS.symbols}`);
+    if (symAbs !== undefined && co.fs.isDir(symAbs)) walkSets(b, symAbs, "", 0);
+  }
   symbolSets.sort((a, b) => a.set.localeCompare(b.set));
   // Dali includes resolved in the customer's layers, then the shared resources (the customer's first)
   const includes = (sub: "isobands" | "shapes") => {
     const out: { name: string; value: string; file: string; css?: string }[] = [];
-    for (const dir of [`${base}/${PRESS_BLOCK_DIRS[sub]}`, `dali/resources/${PRESS_BLOCK_DIRS[sub]}`])
+    for (const dir of bases.map((b) => `${b}/${PRESS_BLOCK_DIRS[sub]}`))
       for (const name of jsonNames(co, dir)) if (!out.some((i) => i.name === name)) {
         // an isoband scale's classes are coloured by the stylesheet of the same name beside it (Dali convention)
         const cssAbs = sub === "isobands" ? toAbs(co, `${dir}/${name}.css`) : undefined;
@@ -228,17 +234,18 @@ export function pressBlocks(co: Checkout, customer: string): PressBlocksDto | un
   const isobands = includes("isobands");
   const shapes = includes("shapes");
   // definitions in subdirectories are named by their path ("local_paper/block1")
-  const defNames: string[] = [];
-  const walkDefs = (rel: string, depth: number) => {
-    const abs = toAbs(co, `${base}/${PRESS_BLOCK_DIRS.superblocks}${rel ? `/${rel}` : ""}`);
+  const defFiles = new Map<string, string>();
+  const walkDefs = (b: string, rel: string, depth: number) => {
+    const dir = `${b}/${PRESS_BLOCK_DIRS.superblocks}${rel ? `/${rel}` : ""}`;
+    const abs = toAbs(co, dir);
     if (abs === undefined || !co.fs.isDir(abs) || depth > 6) return;
-    for (const n of jsonNames(co, `${base}/${PRESS_BLOCK_DIRS.superblocks}${rel ? `/${rel}` : ""}`)) defNames.push(rel ? `${rel}/${n}` : n);
-    for (const e of co.fs.list(abs)) if (e.isDir && !e.isSymlink && !e.name.startsWith(".")) walkDefs(rel ? `${rel}/${e.name}` : e.name, depth + 1);
+    for (const n of jsonNames(co, dir)) { const name = rel ? `${rel}/${n}` : n; if (!defFiles.has(name)) defFiles.set(name, `${dir}/${n}.json`); }
+    for (const e of co.fs.list(abs)) if (e.isDir && !e.isSymlink && !e.name.startsWith(".")) walkDefs(b, rel ? `${rel}/${e.name}` : e.name, depth + 1);
   };
-  walkDefs("", 0);
-  defNames.sort((a, b) => Number(a.includes("/")) - Number(b.includes("/")) || a.localeCompare(b));
+  for (const b of bases) walkDefs(b, "", 0);
+  const defNames = [...defFiles.keys()].sort((a, b) => Number(a.includes("/")) - Number(b.includes("/")) || a.localeCompare(b));
   const superblocks = defNames.map((name): PressBlocksDto["superblocks"][number] => {
-    const file = `${base}/${PRESS_BLOCK_DIRS.superblocks}/${name}.json`;
+    const file = defFiles.get(name)!;
     const r = readObject(co, file);
     if ("problem" in r) return { name, file, hash: "", parameters: {}, problem: r.problem };
     const d = r.value;
