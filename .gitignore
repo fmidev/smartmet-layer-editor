@@ -3,3 +3,5 @@ node_modules/
 __pycache__/
 dist/
 sketch-2026-04/backend/static/
+build/
+smartmet-layer-editor.tar.gz

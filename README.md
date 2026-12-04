@@ -43,6 +43,16 @@ npm link
 smartmet-layer-editor --conf ~/wms-conf --smartmet http://127.0.0.1:8080
 ```
 
+or as an RPM (noarch; it needs the system Node.js 22, on EL8/EL9 `dnf module enable nodejs:22`):
+
+```sh
+make rpm    # ~/redhat/RPMS/noarch/smartmet-layer-editor-*.noarch.rpm
+```
+
+The RPM installs `/usr/bin/smartmet-layer-editor` and, in `/usr/share/smartmet-layer-editor`, the server
+bundled into one file with the UI beside it; no `node_modules`. `make rpm` puts an npm cache in the
+source tarball, so the build itself needs no network.
+
 `--smartmet` names the SmartMet Server you already run on that checkout. To not type it every time,
 save it once (see Preview) and start with just `smartmet-layer-editor --conf ~/wms-conf`.
 

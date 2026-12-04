@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import { createApp } from "./app.js";
 import type { EventDto } from "./dto.js";
 import { newToken } from "./security.js";
+import { assetDir, checkNodeVersion } from "./assets.js";
 import { ROOTS_NOT_VERIFIED, SmartmetManager, type SmartmetConfig } from "./smartmetd.js";
 import { FI_KUNNAT, parseGis } from "./regions.js";
 import { defaultServer, regionConfig, userConfigFile } from "./userconfig.js";
@@ -44,6 +45,9 @@ function parse() {
     return fail(2, `${(err as Error).message}. ${USAGE}`);
   }
 }
+
+const tooOld = checkNodeVersion(process.versions.node);
+if (tooOld) fail(1, tooOld);
 
 const values = parse();
 if (values.conf === undefined) fail(2, `--conf is required. ${USAGE}`);
@@ -167,7 +171,7 @@ if (values.references !== undefined) {
 const compare = values.compare === undefined ? undefined : externalUrl(values.compare, "--compare");
 const token = newToken();
 let listening = port;
-const uiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../ui/dist");
+const uiDir = assetDir(path.dirname(fileURLToPath(import.meta.url)), "ui", "../../ui/dist");
 const hasUi = fs.existsSync(path.join(uiDir, "index.html"));
 
 const { app, state } = await createApp({ conf, token, port: () => listening, watch, smartmet, ...(references ? { references } : {}), ...(gis !== undefined ? { gis } : {}), ...(compare !== undefined ? { preview: { compare } } : {}), regionSources: [FI_KUNNAT, ...regions.sources], ...(hasUi ? { uiDir } : {}) });

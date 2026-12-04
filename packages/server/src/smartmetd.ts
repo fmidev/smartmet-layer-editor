@@ -10,6 +10,7 @@ import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assetDir } from "./assets.js";
 import type { RelPath, SmartmetStatusDto } from "./dto.js";
 import { checkRoots, removeProbesSync, type RootCheckOptions } from "./rootcheck.js";
 
@@ -42,7 +43,7 @@ export interface ManagerOptions {
 
 export const DEFAULT_PRELOAD = "/usr/share/smartmet/engines/grid.so";
 export const FALLBACK_SMARTMETD = "/usr/sbin/smartmetd";
-export const TEMPLATES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../smartmetd");
+export const TEMPLATES = assetDir(path.dirname(fileURLToPath(import.meta.url)), "smartmetd", "../smartmetd");
 /** The engine configurations --smartmet-engines may replace. */
 export const ENGINES = ["querydata", "geonames", "contour", "gis", "avi"] as const;
 const LOG_LINES = 40;
