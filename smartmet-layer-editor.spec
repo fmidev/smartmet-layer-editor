@@ -16,6 +16,12 @@ BuildRequires: /usr/bin/npm
 BuildRequires: make
 BuildRequires: rpm-build
 Requires: nodejs >= 1:22
+#TestRequires: nodejs >= 1:22
+#TestRequires: /usr/bin/npm
+#TestRequires: make
+#TestRequires: curl
+# ps (a unit test reads the nice value of the started smartmetd)
+#TestRequires: procps-ng
 # psql reads the region sources of --gis
 Recommends: postgresql
 # --managed-smartmet starts a SmartMet Server of its own

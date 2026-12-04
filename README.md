@@ -51,7 +51,9 @@ make rpm    # ~/redhat/RPMS/noarch/smartmet-layer-editor-*.noarch.rpm
 
 The RPM installs `/usr/bin/smartmet-layer-editor` (also as `slayer`) and, in `/usr/share/smartmet-layer-editor`, the server
 bundled into one file with the UI beside it; no `node_modules`. `make rpm` puts an npm cache in the
-source tarball, so the build itself needs no network.
+source tarball, so the build itself needs no network. `make test` runs the typecheck and the unit tests, and when the RPM is installed also
+`packaging/test-installed.sh` (both commands start, serve the UI and answer the API); CircleCI builds, installs
+and tests the RPM on RHEL 8, 9 and 10 (`.circleci/config.yml`).
 
 `--smartmet` names the SmartMet Server you already run on that checkout. To not type it every time,
 save it once (see Preview) and start with just `smartmet-layer-editor --conf ~/wms-conf`.
