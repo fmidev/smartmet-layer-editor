@@ -12,6 +12,7 @@
     "test:checkout": "npm run test:checkout -w @smartmet-layer-editor/core && npm run test:checkout -w @smartmet-layer-editor/server"
   },
   "bin": {
-    "smartmet-layer-editor": "packages/server/dist/cli.js"
+    "smartmet-layer-editor": "packages/server/dist/cli.js",
+    "slayer": "packages/server/dist/cli.js"
   }
 }

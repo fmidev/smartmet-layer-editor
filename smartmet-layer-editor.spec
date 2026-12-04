@@ -2,7 +2,7 @@
 Summary: SmartMet layer editor (Slayer) for WMS and Dali products
 Name: %{SPECNAME}
 Version: 26.12.4
-Release: 1%{?dist}.fmi
+Release: 2%{?dist}.fmi
 License: MIT
 Group: SmartMet/Tools
 URL: https://github.com/fmidev/smartmet-layer-editor
@@ -46,6 +46,8 @@ cat > $RPM_BUILD_ROOT%{_bindir}/%{SPECNAME} <<'EOF'
 #!/bin/sh
 exec /usr/bin/node %{_datadir}/%{SPECNAME}/%{SPECNAME}.mjs "$@"
 EOF
+# the short name, after the editor's own name in the UI
+ln -s %{SPECNAME} $RPM_BUILD_ROOT%{_bindir}/slayer
 
 %clean
 rm -rf $RPM_BUILD_ROOT
@@ -53,8 +55,12 @@ rm -rf $RPM_BUILD_ROOT
 %files
 %defattr(0644,root,root,0755)
 %attr(0755,root,root) %{_bindir}/%{SPECNAME}
+%{_bindir}/slayer
 %{_datadir}/%{SPECNAME}
 
 %changelog
+* Fri Dec 04 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.4-2.fmi
+- The command is also available as slayer
+
 * Fri Dec 04 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.4-1.fmi
 - First RPM: the server bundled into one ESM file with the UI beside it, run with the system Node.js 22

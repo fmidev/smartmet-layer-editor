@@ -36,7 +36,7 @@ npm ci && npm run build
 npm start -- --conf ~/wms-conf --smartmet http://127.0.0.1:8080
 ```
 
-or, to have a `smartmet-layer-editor` command:
+or, to have a `smartmet-layer-editor` command (and its short name `slayer`):
 
 ```sh
 npm link
@@ -49,7 +49,7 @@ or as an RPM (noarch; it needs the system Node.js 22, on EL8/EL9 `dnf module ena
 make rpm    # ~/redhat/RPMS/noarch/smartmet-layer-editor-*.noarch.rpm
 ```
 
-The RPM installs `/usr/bin/smartmet-layer-editor` and, in `/usr/share/smartmet-layer-editor`, the server
+The RPM installs `/usr/bin/smartmet-layer-editor` (also as `slayer`) and, in `/usr/share/smartmet-layer-editor`, the server
 bundled into one file with the UI beside it; no `node_modules`. `make rpm` puts an npm cache in the
 source tarball, so the build itself needs no network.
 

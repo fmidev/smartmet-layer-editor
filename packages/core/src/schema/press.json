@@ -989,7 +989,7 @@
         },
         "zero_sign": {
           "default": "true",
-          "doc": "Default of the number format `zero_sign`: print the sign of zero.",
+          "doc": "Default of the number format `zero_sign`: print the sign of zero. Also decides the sign of a label value rounded to zero in the number, isoline label (isolabel) and wind rose labels of the product (the Label structure of `reference.md`): `true` prints `-0` (or `minusprefix` + `0`) for a negative value that rounds to zero, as qdpress; `false`, and a product without a `press` block, print no sign.",
           "name": "zero_sign",
           "type": "bool"
         }
