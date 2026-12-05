@@ -345,6 +345,21 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: "wms-display", title: "Display preview", category: "Product", level: 2,
+    intro: "The WMS layer as a display application (such as leaflet-fmi) shows it: a map in 512 px tiles, each rendered by your SmartMet Server from the checkout like the Image view, with a background under the layer and a foreground over it. Image returns to the single map image (values, before and after, compare, zoom levels).",
+    rows: [
+      ["Image, Display", "Switch the preview mode; the choice is kept per server in this browser"],
+      ["Drag, mouse wheel, + and −", "Pan and zoom the map; only the new tiles are rendered"],
+      ["Keyboard (the map focused)", "Arrow keys pan, + and − zoom"],
+      ["‹ ▶ › by the time", "Previous and next time; ▶ plays from the time shown. The next two times are loaded in advance, and a time is shown once all its tiles have arrived"],
+      ["Background", "A layer of the server drawn under the layer: by default its OpenStreetMap basemap (basemap:osm:<style>) when it has one; any other layer of the server can be chosen (e.g. a Natural Earth land layer on a test server)"],
+      ["Foreground", "A layer of the server drawn over the layer: by default the borders and place names of the same basemap style (basemap:osm-labels:<style>)"],
+      ["Opacity sliders", "Background, layer and foreground opacity; 0 takes that layer off the map, so it is not requested at all. Kept per server with the choices"],
+      ["Reset view", "Back to the layer's own area"],
+      ["After a save", "The tiles are rendered again, as the Image view is"],
+    ],
+  },
+  {
     id: "smoothing", title: "Smoothing", category: "Product", level: 2,
     intro: "The smoothing of an isoband, isoline or isolabel layer in pipeline order: the grid, the cells and the contours. Presets fill a form; Apply writes it.",
     rows: [
