@@ -159,6 +159,10 @@ actions, conflicts and undo, the preview, git and linters, and suggestions and r
 - **Preview** (right-hand column of a product): the map (PNG or SVG) and legend from the SmartMet Server,
   time, level, style and size controls, before/after images of the session, refreshed after every save;
   **As the server sees it** compares the server's resolution of the product with Slayer's, stage by stage.
+  **Display** (WMS) shows the layer as a display application does: a Leaflet map to pan and zoom, the layer in
+  512 px tiles rendered by the server, animated with the time controls (the next two times preloaded), over a
+  background and under a foreground chosen from the server's layers (its OpenStreetMap basemap and labels by
+  default), each with an opacity slider; the choices are kept per server in the browser.
 - **Git** (panel; the checkout must be a git repository): **start a change** with a ticket (`PAK-123`)
   switches to `feature/PAK-123`, created from `origin/<default branch>` after a fetch. The panel lists the
   changed files with a diff of each; **commit** (offered only on a `feature/*` branch) takes the files you
