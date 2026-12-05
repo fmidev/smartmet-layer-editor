@@ -359,6 +359,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Reset view", "Back to the layer's own area"],
       ["After a save", "The layer's tiles are rendered again; the map shown stays until the new one has arrived. The background and foreground are asked again only by Reload"],
       ["Errors", "A failed tile shows the server's message for the time shown; a time loaded in advance reports only once it is shown"],
+      ["Time stamps, legends, logos", "Every tile is its own GetMap, so what the product draws at a fixed place in the image repeats in every tile or is cut at a tile edge, as in any tiled display application: layers meant for displays should not draw them. Image shows the product as one image"],
     ],
   },
   {

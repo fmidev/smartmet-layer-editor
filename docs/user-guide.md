@@ -67,11 +67,15 @@ foreground over it. ▶ plays through the times; the next two times are loaded i
 once all its tiles have arrived. Each of background, layer and foreground has an opacity slider (0 takes it off
 the map). The choices are kept per server in the browser. **Reset view** goes back to the layer's own area.
 
+Every tile is its own GetMap request, so anything the product draws at a fixed place in the image (a time
+stamp, a legend, a logo) repeats in every tile or is cut at a tile edge, as in any tiled display application.
+Layers meant for displays should not draw such decorations; the Image view shows the product as one image.
+
 By default the background and foreground are the server's OpenStreetMap basemap and its labels, when the server
 has them. Any other layer of the server can be chosen. The picture shows a Natural Earth land layer as the
 background and Natural Earth borders as the foreground.
 
-![The Display mode: the temperature layer between a Natural Earth background and borders, while playing](screenshots/preview-display.png)
+![The Display mode: a temperature layer without decorations between a Natural Earth background and borders, while playing](screenshots/preview-display.png)
 
 A test server without a basemap can be given such layers as two small WMS products in a customer's
 `products` directory (the map layers read the `natural_earth` schema of the GIS engine's database, which the
