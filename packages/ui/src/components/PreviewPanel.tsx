@@ -15,6 +15,8 @@ import { CompareView } from "./CompareView";
 import { fmtBbox, panBbox, parseBbox, zoomBbox, type Bbox } from "../preview/mapView";
 import { DiffTable, hunks } from "./DiffView";
 import { SuggestionsButton, SuggestionsPanel } from "./EditorSuggestions";
+import { DisplayMap } from "./DisplayMap";
+import { displayServerKey, loadDisplay, saveDisplay, type DisplayMode } from "../preview/display";
 
 /**
  * The right-hand preview column: the element to render into, whether it is shown (a hidden panel stays
@@ -122,6 +124,20 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   const [playing, setPlaying] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [imgSize, setImgSize] = useState<{ w: number; h: number }>();
+  // WMS: Image (one GetMap of the view) or Display (a tiled Leaflet map with a background and a foreground), kept per server
+  const displayKey = displayServerKey(server);
+  const [mode, setModeState] = useState<DisplayMode>(() => loadDisplay(displayKey).mode ?? "image");
+  const setMode = (m: DisplayMode) => { setModeState(m); saveDisplay(displayKey, { mode: m }); };
+  // the server's status arrives after the first render: its own choice then
+  const modeKey = useRef(displayKey);
+  useEffect(() => {
+    if (modeKey.current === displayKey) return;
+    modeKey.current = displayKey;
+    setModeState(loadDisplay(displayKey).mode ?? "image");
+  }, [displayKey]);
+  const display = root === "wms" && mode === "display";
+  // Display: the time whose frame the map shows (playback steps on from it)
+  const [displayFrame, setDisplayFrame] = useState<string>();
 
   const [current, setCurrent] = useState<Shot>();
   const [before, setBefore] = useState<Shot>();
@@ -207,9 +223,19 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
     return p;
   }, [product, variant, style, time, elevation, format, size, options, root, view]);
 
+  // Display: what every tile of the layer is rendered with (its box, size and time are the map's).
+  const displayParams = useMemo(() => {
+    const p: Record<string, string> = { product };
+    if (variant) p.variant = variant;
+    if (style) p.style = style;
+    if (elevation) p.elevation = elevation;
+    return p;
+  }, [product, variant, style, elevation]);
+
   // The map: after each options answer, and when a control changes.
   useEffect(() => {
     if (round === 0 || noServer || pausedRef.current || !sessionReady.current) return; // shown again or a new session: the options load, then this
+    if (display) return; // the Display map renders its own tiles
     let live = true;
     setLoading(true);
     const what = { ...(time ? { time } : {}), style, format };
@@ -230,7 +256,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
       setCurrent(shot);
     }, (e: unknown) => { if (live) { setLoading(false); setMapProblem({ text: e instanceof Error ? e.message : String(e) }); } });
     return () => { live = false; };
-  }, [params, round, noServer]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [params, round, noServer, display]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The legend (WMS only; a 404 means the layer has none).
   const isWms = root === "wms";
@@ -311,12 +337,12 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   useEffect(() => {
     if (!playing) return;
     const ts = options?.times ?? [];
-    if (loading || current?.time !== time) return;
+    if (display ? displayFrame !== time : loading || current?.time !== time) return;
     const at = ts.indexOf(time);
     if (at < 0 || at >= ts.length - 1) { setPlaying(false); return; }
     const timer = setTimeout(() => setTime(ts[at + 1]!), PLAY_MS);
     return () => clearTimeout(timer);
-  }, [playing, loading, current, time, options]);
+  }, [playing, loading, current, time, options, display, displayFrame]);
   const step = (d: number) => {
     const ts = options?.times ?? [];
     const at = ts.indexOf(time);
@@ -392,6 +418,10 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
       {tab === "map" && !noServer && (
         <>
           <div className="preview-controls">
+            {root === "wms" && <span className="toggle" role="group" aria-label="Preview mode">
+              <button aria-pressed={!display} title="One map image of the view: values, before and after, compare, zoom levels" onClick={() => setMode("image")}>Image</button>
+              <button aria-pressed={display} title="The layer as a display application shows it: a tiled map to pan and zoom, animated, with a background and a foreground" onClick={() => setMode("display")}>Display</button>
+            </span>}
             {options?.times?.length ? (
               <label>Time <select aria-label="Time" value={time} onChange={(e) => setTime(e.target.value)}>
                 {options.times.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -418,12 +448,12 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
                 {options?.styles?.map((s) => <option key={s.name} value={s.name}>{s.title ? `${s.name}: ${s.title}` : s.name}</option>)}
               </select></label>
             ) : null}
-            <span className="toggle">
+            {!display && <><span className="toggle">
               <button aria-pressed={format === "png"} onClick={() => setFormat("png")}>PNG</button>
               <button aria-pressed={format === "svg"} onClick={() => setFormat("svg")}>SVG</button>
             </span>
-            {options?.sizeControls && <SizeControls size={size} onSize={setSize} />}
-            {root === "wms" && <span className="toggle">
+            {options?.sizeControls && <SizeControls size={size} onSize={setSize} />}</>}
+            {root === "wms" && !display && <span className="toggle">
               <button aria-label="Zoom in" title="Zoom in (or the mouse wheel over the map)" disabled={!movable} onClick={() => zoomBy(2)}>+</button>
               <button aria-label="Zoom out" title="Zoom out" disabled={!movable} onClick={() => zoomBy(0.5)}>−</button>
               {view && <button title="Back to the product's own area" onClick={() => setView("")}>Reset view</button>}
@@ -434,18 +464,21 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
               {zoom && <button aria-pressed={showZoom} title="The map at five scales around this view, and which layers are drawn at each (minresolution, maxresolution)"
                 onClick={() => setShowZoom((z) => !z)}>Zoom levels</button>}
             </span>}
-            <span className="toggle">
+            {!display && <span className="toggle">
               <button aria-pressed={!showBefore} disabled={!canCompare} onClick={() => setShowBefore(false)}>After</button>
               <button aria-pressed={showBefore && canCompare} disabled={!canCompare} title="The first image of this preview session"
                 onClick={() => setShowBefore(true)}>Before</button>
-            </span>
+            </span>}
           </div>
           {options?.note && <p className="note">{options.note}</p>}
           {slowHint && <p className="note" role="status">CSS and Dali files reach the server a little later: the map may still show the old version for ~10 s; it refreshes again automatically.</p>}
           {mapProblem && <ProblemText problem={mapProblem} />}
-          {pickNote && <p className="note" role="status">{pickNote}</p>}
-          {loading && !shown && <p className="note">Rendering…</p>}
-          <div className="preview-images">
+          {!display && pickNote && <p className="note" role="status">{pickNote}</p>}
+          {display && round > 0 && sessionReady.current && !paused && <DisplayMap params={displayParams} time={time} times={options?.times ?? []} {...(options?.area ? { area: options.area } : {})}
+            refresh={round} server={displayKey} onFrame={setDisplayFrame} problemText={(f) => problemOf(f).text} />}
+          {display && legend && <img className="preview-legend" alt="Legend" src={legend} />}
+          {!display && loading && !shown && <p className="note">Rendering…</p>}
+          {!display && <div className="preview-images">
             {shown && <span className="preview-map-wrap"><img ref={setImgEl} className={movable ? "preview-map movable" : "preview-map"} alt="Map preview" src={shown.url} draggable={false}
               onLoad={(e) => { const i = e.currentTarget; setImgSize({ w: i.naturalWidth, h: i.naturalHeight }); }}
               {...(movable ? { title: clickMode === "select" && onPick ? "Drag to pan, wheel to zoom, click to select a layer" : "Drag to pan, wheel to zoom, click for the values there" } : {})}
@@ -454,20 +487,20 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
               {onPick && root === "wms" && <div ref={pickHost} className="preview-pick" aria-hidden="true" />}
               {probe && !showBefore && <span className="info-marker" style={{ left: `${probe.fx * 100}%`, top: `${probe.fy * 100}%` }} aria-hidden="true" />}</span>}
             {legend && <img className="preview-legend" alt="Legend" src={legend} />}
-          </div>
-          {probe && root === "wms" && (
+          </div>}
+          {probe && root === "wms" && !display && (
             <FeatureInfo params={Object.fromEntries(Object.entries(params).filter(([k]) => !["bbox", "time", "width", "height", "format"].includes(k)))}
               bbox={probe.bbox} width={probe.w} height={probe.h} point={{ i: probe.i, j: probe.j }} time={time} times={options?.times ?? []} onClose={() => setProbe(undefined)} />
           )}
-          {comparing && options?.compare && current?.bbox && imgSize && (
+          {!display && comparing && options?.compare && current?.bbox && imgSize && (
             <CompareView params={Object.fromEntries(Object.entries(params).filter(([k]) => !["bbox", "width", "height"].includes(k)))} bbox={fmtBbox(current.bbox)}
               width={imgSize.w} height={imgSize.h} localUrl={current.url} host={options.compare} times={options.times ?? []} time={time} onTime={setTime} />
           )}
-          {zoom && showZoom && current?.bbox && imgSize && (
+          {!display && zoom && showZoom && current?.bbox && imgSize && (
             <ZoomStrip params={Object.fromEntries(Object.entries(params).filter(([k]) => k !== "bbox"))} bbox={current.bbox} width={imgSize.w} height={imgSize.h}
               currentUrl={current.url} rows={zoom.rows} {...(zoom.onLimits ? { onLimits: zoom.onLimits } : {})} onView={(b) => setView(fmtBbox(b))} />
           )}
-          {canCompare && (
+          {!display && canCompare && (
             <p className="note preview-caption">
               {showBefore ? "Before" : "After"}: {describe(showBefore ? before : current)}
               {differs && <><br />Before and after were rendered with different settings (before: {describe(before)}).</>}
