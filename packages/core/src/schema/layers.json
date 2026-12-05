@@ -3835,6 +3835,12 @@
           "name": "amalgamation_mainland_area",
           "type": "double"
         },
+        "coverage": {
+          "default": "false",
+          "doc": "Simplify the polygons of the shape **together** as a coverage (GEOS `CoverageSimplifyVW`): the shared borders of neighbouring polygons stay one line, with no gaps or slivers even at heavy simplification. `tolerance` (pixels) is then a linear tolerance: one pixel of the projection box times `tolerance`; `simplifier` is not used. For regional maps (a group of municipalities with their lines). An input that is not a valid coverage is simplified anyway, with one warning in the server log.",
+          "name": "coverage",
+          "type": "bool"
+        },
         "lines": {
           "default": "false",
           "doc": "Should the data be handled as if it would be stroked or filled. This will alter how the data will be clipped to the view - polygons will either be preserved for filling or cut into polylines for stroking.",
