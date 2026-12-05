@@ -3,13 +3,13 @@ import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import type { PreviewCapabilitiesDto, PreviewCnfDto, PreviewOptionsDto } from "../src/dto.js";
+import type { PreviewBasemapsDto, PreviewCapabilitiesDto, PreviewCnfDto, PreviewOptionsDto } from "../src/dto.js";
 import { parseCapabilities } from "../src/capabilities.js";
 import { utimesSync } from "node:fs";
 import { join } from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { lonLatTo3857, UNLISTED_NOTE, UNPUBLISHED_NOTE_EXTERNAL, UNPUBLISHED_NOTE_MANAGED, unlistedNote } from "../src/preview.js";
+import { basemapStyles, lonLatTo3857, UNLISTED_NOTE, UNPUBLISHED_NOTE_EXTERNAL, UNPUBLISHED_NOTE_MANAGED, unlistedNote } from "../src/preview.js";
 import { newToken } from "../src/security.js";
 import { SmartmetManager } from "../src/smartmetd.js";
 import { writeFixture } from "./fixture.js";
@@ -51,6 +51,13 @@ const CAPS = `<?xml version="1.0" encoding="UTF-8"?>
   </Layer>
 </Capability>
 </WMS_Capabilities>`;
+/** The basemap namespace (namespace=basemap) of the server, as SmartMet Server answers it. */
+const BASEMAP_CAPS = `<?xml version="1.0" encoding="UTF-8"?>
+<WMS_Capabilities version="1.3.0" xmlns="http://www.opengis.net/wms"><Capability><Layer><Title>root</Title>
+  <Layer><Name>basemap:osm:meteo-light</Name><Title>Meteo light</Title><Style><Name>default</Name></Style></Layer>
+  <Layer><Name>basemap:osm-labels:meteo-light</Name><Title>Labels</Title></Layer>
+  <Layer><Name>basemap:osm:meteo-dark</Name></Layer>
+</Layer></Capability></WMS_Capabilities>`;
 let capsFetches = 0;
 /** GetCapabilities answers after this long */
 let capsDelayMs = 0;
@@ -73,7 +80,7 @@ beforeAll(async () => {
     if (s.path === "/wms" && s.query.request === "GetCapabilities") {
       capsFetches++;
       if (capsDelayMs > 0) await new Promise((res) => setTimeout(res, capsDelayMs));
-      return reply.type("text/xml").send(CAPS);
+      return reply.type("text/xml").send(s.query.namespace === "basemap" ? BASEMAP_CAPS : CAPS);
     }
     return answer(s, reply);
   });
@@ -395,6 +402,7 @@ describe("preview options", () => {
       note: "The server also lists style warm, not found in the product as the editor reads it; left out.",
       sizeControls: true,
       stages: [1, 2, 3, 4],
+      area: [-1000, 6000000, 5000000, 12000000],
       compare: new URL(upUrl).host,
     });
     r = await get(`/api/preview/options?${q({ product: "wms/customers/fmi/products/variants.json", variant: "fmi:v1" })}`);
@@ -405,6 +413,7 @@ describe("preview options", () => {
       note: "New layers appear in the server's capabilities about 30 s after saving; enter a time by hand meanwhile.",
       sizeControls: true,
       stages: [4],
+      area: expect.any(Array),
       compare: new URL(upUrl).host,
     });
     r = await get(`/api/preview/options?${q({ product: "wms/customers/fmi/products/proj.json" })}`);
@@ -414,6 +423,59 @@ describe("preview options", () => {
     r = await get(`/api/preview/options?${q({ product: "dali/customers/fmi/products/d.json" })}`);
     expect(r.body).toMatchObject({ listed: false, sizeControls: false, stages: [1, 2, 3, 4] });
     expect(r.body.note).toMatch(/Dali/);
+  });
+});
+
+describe("display backgrounds and foregrounds", () => {
+  it("lists the server's OSM basemap styles (with their labels) and all its layers", async () => {
+    const r = await get("/api/preview/basemaps");
+    expect(r.status).toBe(200);
+    const dto = r.body as PreviewBasemapsDto;
+    expect(dto.styles).toEqual([
+      { style: "meteo-light", title: "Meteo light", base: "basemap:osm:meteo-light", labels: "basemap:osm-labels:meteo-light" },
+      { style: "meteo-dark", title: "meteo-dark", base: "basemap:osm:meteo-dark" },
+    ]);
+    expect(dto.layers.map((l) => l.name)).toEqual(["basemap:osm-labels:meteo-light", "basemap:osm:meteo-dark", "basemap:osm:meteo-light", "fmi:temperature", "fmi:v1"]);
+    expect(dto.layers.find((l) => l.name === "fmi:temperature")).toEqual({ name: "fmi:temperature", title: "Temperature & more", styles: ["default", "warm"] });
+  });
+
+  it("basemap: a plain transparent GetMap of a listed layer for the tile's box", async () => {
+    const r = await get(`/api/preview/basemap?${q({ layer: "basemap:osm:meteo-light", bbox: "0,0,1000,1000", width: "512", height: "512", time: "2008-08-05T03:00:00Z", style: "default" })}`);
+    expect(r.status).toBe(200);
+    expect(r.type).toBe("image/png");
+    const s = seen.find((x) => x.query.request === "GetMap")!;
+    expect(s.query).toMatchObject({ layers: "basemap:osm:meteo-light", styles: "default", crs: "EPSG:3857", bbox: "0,0,1000,1000", width: "512", height: "512", format: "image/png", transparent: "true", time: "2008-08-05T03:00:00Z" });
+    const other = await get(`/api/preview/basemap?${q({ layer: "fmi:temperature", bbox: "0,0,1000,1000" })}`);
+    expect(other.status).toBe(200);
+  });
+
+  it("basemap: refuses layers and styles the server does not list (no open proxy), and passes on the server's failure", async () => {
+    let r = await get(`/api/preview/basemap?${q({ layer: "evil:layer", bbox: "0,0,1,1" })}`);
+    expect(r.status).toBe(404);
+    r = await get(`/api/preview/basemap?${q({ layer: "fmi:temperature", style: "nope", bbox: "0,0,1,1" })}`);
+    expect(r.status).toBe(400);
+    r = await get(`/api/preview/basemap?${q({ layer: "fmi:temperature" })}`);
+    expect(r.status).toBe(400);
+    r = await get(`/api/preview/basemap?${q({ layer: "fmi:temperature", bbox: "0,0,1,1", width: "99999" })}`);
+    expect(r.status).toBe(400);
+    expect(seen.filter((s) => s.query.request === "GetMap")).toEqual([]);
+    answer = (_s, reply) => reply.code(400).type("text/xml").send("<ServiceExceptionReport><ServiceException>Layer broken</ServiceException></ServiceExceptionReport>");
+    r = await get(`/api/preview/basemap?${q({ layer: "fmi:temperature", bbox: "0,0,1,1" })}`);
+    expect(r.status).toBe(502);
+    expect(r.body).toEqual({ error: "server", status: 400, text: "Layer broken" });
+  });
+
+  it("without a server: 503 no-server", async () => {
+    expect((await get("/api/preview/basemaps", offBase)).status).toBe(503);
+    expect((await get(`/api/preview/basemap?${q({ layer: "x", bbox: "0,0,1,1" })}`, offBase)).status).toBe(503);
+  });
+
+  it("basemapStyles: in the server's order, labels only when present", () => {
+    expect(basemapStyles([{ name: "basemap:osm-labels:a" }, { name: "basemap:osm:b", title: "B" }, { name: "basemap:osm:a" }, { name: "other" }])).toEqual([
+      { style: "b", title: "B", base: "basemap:osm:b" },
+      { style: "a", title: "a", base: "basemap:osm:a", labels: "basemap:osm-labels:a" },
+    ]);
+    expect(basemapStyles([{ name: "fmi:x" }])).toEqual([]);
   });
 });
 

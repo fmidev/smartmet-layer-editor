@@ -261,6 +261,24 @@ export interface PreviewOptionsDto {
   stages: (1 | 2 | 3 | 4)[];
   /** the host of the server the preview compares with (--compare), when one is given: server=compare asks it */
   compare?: string;
+  /**
+   * WMS: the layer's own area in EPSG:3857 x1,y1,x2,y2, the box the map shows when none is given (the
+   * capabilities' box, else the product's projection, else Europe); the Display mode's first view
+   */
+  area?: [number, number, number, number];
+}
+/**
+ * GET /api/preview/basemaps(?server=compare): what the WMS preview's Display mode can draw under and over the
+ * layer. `styles`: the server's OpenStreetMap basemaps (`basemap:osm:<style>` and, when present, the transparent
+ * borders and place names `basemap:osm-labels:<style>`), found with a namespace=basemap GetCapabilities, in the
+ * server's order; empty when it has none. `layers`: every layer of the server (by name), for free choice.
+ * GET /api/preview/basemap?layer=&style=&bbox=&width=&height=&time=(&server=compare) answers a transparent PNG
+ * GetMap of one of those layers (EPSG:3857); another layer is refused with 404, an unlisted style with 400, and
+ * the server's own failure is a 502 PreviewErrorDto.
+ */
+export interface PreviewBasemapsDto {
+  styles: { style: string; title: string; base: string; labels?: string }[];
+  layers: { name: string; title?: string; styles?: string[] }[];
 }
 /**
  * GET /api/preview/featureinfo?product&variant&style&time&elevation&bbox&width&height&i&j: the server's

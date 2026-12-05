@@ -17,7 +17,7 @@ import {
   type RNode,
   type VariantResult,
 } from "@smartmet-layer-editor/core";
-import type { NoServerDto, PreviewCapabilitiesDto, PreviewFeatureInfoDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, RelPath } from "./dto.js";
+import type { NoServerDto, PreviewBasemapsDto, PreviewCapabilitiesDto, PreviewFeatureInfoDto, PreviewCnfDto, PreviewErrorDto, PreviewOptionsDto, RelPath } from "./dto.js";
 import { capabilitiesChecks, productMeta } from "@smartmet-layer-editor/core";
 import { decodeEntities, isoOf, parseCapabilities, validBbox, type Bbox, type LayerCaps } from "./capabilities.js";
 import { toAbs } from "./paths.js";
@@ -168,6 +168,24 @@ export function fitAspect(b: Bbox, width: number, height: number): Bbox {
 const fmtNum = (v: number) => String(Number(v.toFixed(3)));
 const fmtBbox = (b: Bbox) => b.map(fmtNum).join(",");
 
+/**
+ * The OpenStreetMap basemaps among a server's layers, in the server's order (leaflet-fmi's discovery):
+ * `basemap:osm:<style>` (the background, no borders or names) with `basemap:osm-labels:<style>` (only the
+ * borders and place names, transparent) when the server has it.
+ */
+export function basemapStyles(layers: Iterable<{ name: string; title?: string }>): PreviewBasemapsDto["styles"] {
+  const list = [...layers];
+  const labels = new Set(list.map((l) => l.name).filter((n) => n.startsWith("basemap:osm-labels:")));
+  const out: PreviewBasemapsDto["styles"] = [];
+  for (const l of list) {
+    const m = /^basemap:osm:(.+)$/.exec(l.name);
+    if (m === null || out.some((x) => x.style === m[1])) continue;
+    const label = `basemap:osm-labels:${m[1]}`;
+    out.push({ style: m[1], title: l.title ? l.title : m[1], base: l.name, ...(labels.has(label) ? { labels: label } : {}) });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Comparison
 
@@ -265,15 +283,19 @@ export function registerPreviewApi(
   interface CapsEntry { value: Promise<Caps>; /** when it completed; undefined while in progress */ at?: number; ttl: number }
   const capsCache = new Map<string, CapsEntry>();
   const fresh = (e: CapsEntry, now: number) => e.at === undefined || now - e.at < e.ttl;
-  const capabilities = (base: string): Promise<Caps> => {
+  /** The server's capabilities; with a namespace only the layers in it (namespace=basemap: the OSM basemaps). */
+  const capabilities = (base: string, namespace?: string): Promise<Caps> => {
     const now = Date.now();
     // a restarted managed server has a new port: drop what has expired
     for (const [k, e] of capsCache) if (!fresh(e, now)) capsCache.delete(k);
-    const hit = capsCache.get(base);
+    const key = namespace === undefined ? base : `${base} namespace=${namespace}`;
+    const hit = capsCache.get(key);
     if (hit !== undefined) return hit.value;
     const entry: CapsEntry = { ttl: capsTtl, value: Promise.resolve<Caps>({ ok: false, upstream: { status: 0, error: "" } }) };
     entry.value = (async (): Promise<Caps> => {
-      const u = await fetchUpstream(base, "/wms", new URLSearchParams({ service: "WMS", request: "GetCapabilities", version: "1.3.0" }));
+      const q = new URLSearchParams({ service: "WMS", request: "GetCapabilities", version: "1.3.0" });
+      if (namespace !== undefined) q.set("namespace", namespace);
+      const u = await fetchUpstream(base, "/wms", q);
       let result: Caps = { ok: false, upstream: u };
       if ("bytes" in u && u.status === 200) {
         try {
@@ -286,7 +308,7 @@ export function registerPreviewApi(
       entry.at = Date.now();
       return result;
     })();
-    capsCache.set(base, entry);
+    capsCache.set(key, entry);
     return entry.value;
   };
 
@@ -589,6 +611,69 @@ export function registerPreviewApi(
     }),
   );
 
+  // Display mode: the layers of the server a background or foreground can be (its OSM basemaps first), and a
+  // plain GetMap of one of them. Only listed layers and their listed styles are passed on: no open proxy.
+  const serverOf = (query: unknown, reply: FastifyReply): { base: string } | Sent => {
+    const server = one(query, "server");
+    if (server !== undefined && server !== "" && server !== "compare") throw new BadParam("server must be compare or absent");
+    if (server === "compare" && compareBase === undefined) throw new BadParam("No server to compare with: start the editor with --compare <url>");
+    const base = server === "compare" ? compareBase : smartmet.baseUrl();
+    if (base === undefined) return { sent: reply.code(503).send({ error: "no-server", status: smartmet.status() } satisfies NoServerDto) };
+    return { base };
+  };
+  /** The server's layers (all of them, the basemap namespace's added), or the failed answer. */
+  const serverLayers = async (base: string): Promise<{ ok: true; all: Map<string, LayerCaps>; basemaps: Map<string, LayerCaps> } | { ok: false; upstream: Upstream }> => {
+    const [all, ns] = await Promise.all([capabilities(base), capabilities(base, "basemap")]);
+    if (!all.ok) return { ok: false, upstream: all.upstream };
+    // a server that does not know namespace= answers all its layers: the basemaps are found among them either way
+    const basemaps = ns.ok ? ns.layers : new Map<string, LayerCaps>();
+    const merged = new Map(all.layers);
+    for (const [k, v] of basemaps) if (!merged.has(k)) merged.set(k, v);
+    return { ok: true, all: merged, basemaps };
+  };
+
+  app.get(
+    "/api/preview/basemaps",
+    guarded(async (query, reply) => {
+      const s = serverOf(query, reply);
+      if ("sent" in s) return s.sent;
+      const r = await serverLayers(s.base);
+      if (!r.ok) return serverError(reply, r.upstream);
+      const layers = [...r.all.values()]
+        .map((l) => ({ name: l.name, ...(l.title ? { title: l.title } : {}), ...(l.styles.length > 0 ? { styles: l.styles.map((x) => x.name) } : {}) }))
+        .sort((a, b) => byteOrder(a.name, b.name));
+      return { styles: basemapStyles(r.basemaps.size > 0 ? r.basemaps.values() : r.all.values()), layers } satisfies PreviewBasemapsDto;
+    }),
+  );
+
+  app.get(
+    "/api/preview/basemap",
+    guarded(async (query, reply) => {
+      const s = serverOf(query, reply);
+      if ("sent" in s) return s.sent;
+      const name = one(query, "layer");
+      if (name === undefined || name === "") throw new BadParam("layer is required");
+      const bbox = bboxParam(query);
+      if (bbox === undefined) throw new BadParam("bbox is required");
+      const width = intParam(query, "width", 512);
+      const height = intParam(query, "height", 512);
+      const time = timeParam(query);
+      const r = await serverLayers(s.base);
+      if (!r.ok) return serverError(reply, r.upstream);
+      const l = r.all.get(name);
+      if (l === undefined) return reply.code(404).send({ error: "No such layer on the server" });
+      const style = one(query, "style") ?? "";
+      if (style !== "" && !l.styles.some((x) => x.name === style)) throw new BadParam("No such style of the layer");
+      const params = new URLSearchParams({
+        service: "WMS", request: "GetMap", version: "1.3.0", layers: name, styles: style, crs: "EPSG:3857",
+        bbox: fmtBbox(fitAspect(bbox, width, height)), width: String(width), height: String(height), format: "image/png", transparent: "true",
+      });
+      if (time !== undefined) params.set("time", isoOf(time.getTime()));
+      const u = await fetchUpstream(s.base, "/wms", params);
+      return isImage(u, ["image/png"]) ? sendImage(reply, u) : serverError(reply, u);
+    }),
+  );
+
   app.get(
     "/api/preview/options",
     guarded(async (query, reply) => {
@@ -600,7 +685,9 @@ export function registerPreviewApi(
       if (!caps.ok) return serverError(reply, caps.upstream);
       const l = caps.layers.get(t.layer!.name);
       const own = productStyles(t);
-      const base = { sizeControls: true, stages: stagesOf(t), ...compare };
+      // the box the map shows by default (as mapBbox, before fitting it to an image): the Display mode's first view
+      const area = l?.bbox3857 ?? productBbox(t.layer!.root) ?? EUROPE_3857;
+      const base = { sizeControls: true, stages: stagesOf(t), area, ...compare };
       if (l === undefined) {
         const note = unlistedNote({ ageMs: ageOf(t.abs), managed: smartmet.managed(), errors: smartmet.status().errors, product: t.rel, layer: t.layer!.name });
         return { listed: false, note: sanitize(note), ...(own.length > 0 ? { styles: own } : {}), ...base } satisfies PreviewOptionsDto;
