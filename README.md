@@ -8,7 +8,9 @@ with minimal, formatting-preserving changes.
 ![A product in Slayer: the tree, the resolved product with its outline, and the map rendered by the
 SmartMet Server](docs/screenshots/product.png)
 
-More pictures are under [Screenshots](#screenshots).
+More pictures are under [Screenshots](#screenshots), and the [user guide](docs/user-guide.md) walks through the
+everyday tasks (finding, reading and editing a product, the map preview, the Display mode, Capabilities) with
+pictures.
 
 Features:
 
@@ -162,7 +164,8 @@ actions, conflicts and undo, the preview, git and linters, and suggestions and r
   **Display** (WMS) shows the layer as a display application does: a Leaflet map to pan and zoom, the layer in
   512 px tiles rendered by the server, animated with the time controls (the next two times preloaded), over a
   background and under a foreground chosen from the server's layers (its OpenStreetMap basemap and labels by
-  default), each with an opacity slider; the choices are kept per server in the browser.
+  default), each with an opacity slider; the choices are kept per server in the browser. See the
+  [picture of the Display mode](docs/user-guide.md#watch-the-layer-as-a-display-shows-it).
 - **Git** (panel; the checkout must be a git repository): **start a change** with a ticket (`PAK-123`)
   switches to `feature/PAK-123`, created from `origin/<default branch>` after a fetch. The panel lists the
   changed files with a diff of each; **commit** (offered only on a `feature/*` branch) takes the files you
@@ -230,7 +233,9 @@ check, undo). The server sees a changed Dali file after about 10 s; the page is 
 
 ## Screenshots
 
-The pictures were taken on a copy of the checkout with the managed SmartMet Server and its test data.
+The pictures were taken on a copy of the checkout with the managed SmartMet Server and its test data. The
+[user guide](docs/user-guide.md) has more: search, the resolved and raw product, values at a point, the Display
+mode, Capabilities and the help.
 
 **Colour scale editor.** The colour of one band has been changed. The map on the right is already
 re-rendered with the new colour, and the change can be undone from the status bar.
