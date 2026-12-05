@@ -7,6 +7,10 @@ import type { Bbox } from "./mapView";
 export const TILE = 512;
 /** Half the EPSG:3857 world width in metres (π R). */
 export const HALF_WORLD = Math.PI * 6378137;
+/** Europe in EPSG:3857: the first view when the options give no area (as the server's own fallback). */
+export const EUROPE_3857: Bbox = [-1500000, 4000000, 5000000, 11500000];
+/** The latitude where the EPSG:3857 world ends (a square world). */
+export const MAX_LAT = 85.0511287798;
 
 /**
  * The EPSG:3857 box of tile (x, y) at zoom z of a Leaflet map in EPSG:3857 (256 · 2^z pixels across the

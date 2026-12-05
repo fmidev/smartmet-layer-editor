@@ -110,6 +110,10 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   const [format, setFormat] = useState<"png" | "svg">("png");
   const [size, setSize] = useState({ width: "", height: "" });
   const [tick, setTick] = useState(0); // bumped to re-render: Reload, a save, the server's state
+  const [reloads, setReloads] = useState(0); // bumped by Reload and the server's state only (not a save): the Display map's background and foreground
+  // the product and variant whose options have answered: the Display map waits for them (no requests with the old time or settings)
+  const sessionOf = `${product}\n${variant ?? ""}`;
+  const [session, setSession] = useState<string>();
   const [slowHint, setSlowHint] = useState(false);
   const [tab, setTab] = useState<"map" | "cnf" | "caps">("map");
   // WMS: the box panned or zoomed to (EPSG:3857 "x1,y1,x2,y2"); empty: the product's own area
@@ -181,6 +185,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
     if (serverKey === lastServer.current) return;
     lastServer.current = serverKey;
     setTick((n) => n + 1);
+    setReloads((n) => n + 1);
   }, [serverKey]);
 
   // The options: on open, Reload, every refresh and server change (cheap: the server caches its capabilities
@@ -188,7 +193,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   useEffect(() => {
     if (paused) return;
     let live = true;
-    const settle = () => { sessionReady.current = true; setRound((n) => n + 1); };
+    const settle = () => { sessionReady.current = true; setSession(sessionOf); setRound((n) => n + 1); };
     getJson<PreviewOptionsDto>("/api/preview/options", { product, ...(variant ? { variant } : {}) }).then((r) => {
       if (!live) return;
       if (r.ok) {
@@ -235,7 +240,8 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
   // The map: after each options answer, and when a control changes.
   useEffect(() => {
     if (round === 0 || noServer || pausedRef.current || !sessionReady.current) return; // shown again or a new session: the options load, then this
-    if (display) return; // the Display map renders its own tiles
+    // the Display map renders its own tiles; one image is still made for Before (the first of the session)
+    if (display && shots.current.before) return;
     let live = true;
     setLoading(true);
     const what = { ...(time ? { time } : {}), style, format };
@@ -410,7 +416,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
         <button role="tab" aria-selected={tab === "map"} onClick={() => setTab("map")}>Map</button>
         <button role="tab" aria-selected={tab === "cnf"} onClick={() => setTab("cnf")}>As the server sees it</button>
         {root === "wms" && <button role="tab" aria-selected={tab === "caps"} title="The layer as GetCapabilities advertises it to clients, with checks" onClick={() => setTab("caps")}>Capabilities</button>}
-        <button className="preview-reload" onClick={() => setTick((n) => n + 1)}>Reload</button>
+        <button className="preview-reload" onClick={() => { setTick((n) => n + 1); setReloads((n) => n + 1); }}>Reload</button>
         <SuggestionsButton />
       </div>
       <SuggestionsPanel />
@@ -474,7 +480,7 @@ export function PreviewPanel({ product, root, variant, refresh, server, paused =
           {slowHint && <p className="note" role="status">CSS and Dali files reach the server a little later: the map may still show the old version for ~10 s; it refreshes again automatically.</p>}
           {mapProblem && <ProblemText problem={mapProblem} />}
           {!display && pickNote && <p className="note" role="status">{pickNote}</p>}
-          {display && round > 0 && sessionReady.current && !paused && <DisplayMap params={displayParams} time={time} times={options?.times ?? []} {...(options?.area ? { area: options.area } : {})}
+          {display && round > 0 && session === sessionOf && !paused && <DisplayMap key={sessionOf} reload={reloads} params={displayParams} time={time} times={options?.times ?? []} {...(options?.area ? { area: options.area } : {})}
             refresh={round} server={displayKey} onFrame={setDisplayFrame} problemText={(f) => problemOf(f).text} />}
           {display && legend && <img className="preview-legend" alt="Legend" src={legend} />}
           {!display && loading && !shown && <p className="note">Rendering…</p>}

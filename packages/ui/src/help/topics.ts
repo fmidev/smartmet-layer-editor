@@ -37,6 +37,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Ctrl-S", "Saves the edited text (where the text can be edited)"],
       ["Ctrl-Z, Ctrl-Shift-Z", "Undo and redo in the editor before saving"],
       ["settings (in the outline)", "The layer's or view's settings as a form"],
+      ["Preview: Image, Display (WMS)", "Image is the single map below; Display shows the layer on a tiled map with a background and a foreground, as a display application does (see the Display preview help)"],
       ["Preview: drag the map (WMS)", "Pans the map; the product file is not changed"],
       ["Preview: mouse wheel, + and − (WMS)", "Zoom about the pointer, or about the centre"],
       ["Preview: click the map (WMS)", "Selects the layer drawn there and opens its settings (layers need a qid; the server must mark them: qidattributes)"],
@@ -356,7 +357,8 @@ export const HELP_TOPICS: HelpTopic[] = [
       ["Foreground", "A layer of the server drawn over the layer: by default the borders and place names of the same basemap style (basemap:osm-labels:<style>)"],
       ["Opacity sliders", "Background, layer and foreground opacity; 0 takes that layer off the map, so it is not requested at all. Kept per server with the choices"],
       ["Reset view", "Back to the layer's own area"],
-      ["After a save", "The tiles are rendered again, as the Image view is"],
+      ["After a save", "The layer's tiles are rendered again; the map shown stays until the new one has arrived. The background and foreground are asked again only by Reload"],
+      ["Errors", "A failed tile shows the server's message for the time shown; a time loaded in advance reports only once it is shown"],
     ],
   },
   {

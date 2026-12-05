@@ -26,8 +26,9 @@ place names over it). Scope: WMS layers only; Dali and press products keep their
    tile's EPSG:3857 box through `/api/preview/map` (bbox, width, height, time, style, elevation and variant as
    the Image view sends them), so what the server renders from the checkout shows as in the Image view. Tiles are
    fetched with the session token (`fetch`, not `<img src>`) and shown through blob: URLs; the answers are
-   `no-store`, so a refresh (Reload, a save, the server's state) simply redraws the tiles. The tile requests
-   carry a refresh counter all the same, so a request never looks like a repeated one.
+   `no-store`; a refresh (Reload, a save, the server's state) renders the tiles again with a new refresh counter
+   `v`, behind the frame shown, which stays until the new frame has arrived (the map never goes blank). Tile
+   layers are bounded by the EPSG:3857 world and the map by `maxBounds`, so no tile outside the world is asked.
 3. Animation: the preview's existing time selector and ‹ ▶ › controls drive the map's time. The next two times are
    preloaded as hidden tile layers and swapped in when loaded (like Leaflet TimeDimension's buffering, without the
    plugin); a new time is shown once its tiles have arrived, the previous one staying until then. Playback steps
@@ -43,6 +44,10 @@ place names over it). Scope: WMS layers only; Dali and press products keep their
    - Defaults: background `basemap:osm:<first style>` and foreground `basemap:osm-labels:<same style>` when the
      server has them, otherwise none.
    - Any server layer can be chosen (e.g. Natural Earth land or borders; the local test server has no OSM).
+   - The background and foreground do not depend on the edit: only Reload and the server's state render them
+     again (the old layer stays until the new one has loaded). A layer with a time dimension follows the map's
+     time; the server sends a time only when the layer lists it. A tile is checked against the last listing
+     while an expired one is asked again.
 5. Opacity sliders for the background, the layer and the foreground. Opacity 0 removes that layer from the map
    (no requests).
 6. The mode, background, foreground and opacities are kept per server in the browser (localStorage, every access
