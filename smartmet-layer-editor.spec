@@ -1,8 +1,8 @@
 %define SPECNAME smartmet-layer-editor
 Summary: SmartMet layer editor (Slayer) for WMS and Dali products
 Name: %{SPECNAME}
-Version: 26.12.4
-Release: 2%{?dist}.fmi
+Version: 26.12.5
+Release: 1%{?dist}.fmi
 License: MIT
 Group: SmartMet/Tools
 URL: https://github.com/fmidev/smartmet-layer-editor
@@ -65,6 +65,11 @@ rm -rf $RPM_BUILD_ROOT
 %{_datadir}/%{SPECNAME}
 
 %changelog
+* Sat Dec 05 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.5-1.fmi
+- WMS preview Display mode: a Leaflet map with the layer in tiles, time playback, and a background and
+  foreground chosen from the server's layers (the OSM basemap and its labels by default)
+- layers.json regenerated from the current WMS plugin
+
 * Fri Dec 04 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.4-2.fmi
 - The command is also available as slayer
 
