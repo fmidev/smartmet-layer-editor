@@ -282,6 +282,13 @@ export function registerPreviewApi(
   type Caps = { ok: true; layers: Map<string, LayerCaps> } | { ok: false; upstream: Upstream };
   interface CapsEntry { value: Promise<Caps>; /** when it completed; undefined while in progress */ at?: number; ttl: number }
   const capsCache = new Map<string, CapsEntry>();
+  /** The last capabilities that arrived, per server (and namespace): what a tile is checked against while they are asked again. */
+  const lastGood = new Map<string, Caps>();
+  /** The capabilities, the last good ones at once when there are some (the expired ones are asked again meanwhile). */
+  const capabilitiesNow = (base: string, namespace?: string): Promise<Caps> => {
+    const fetching = capabilities(base, namespace);
+    return Promise.resolve(lastGood.get(namespace === undefined ? base : `${base} namespace=${namespace}`) ?? fetching);
+  };
   const fresh = (e: CapsEntry, now: number) => e.at === undefined || now - e.at < e.ttl;
   /** The server's capabilities; with a namespace only the layers in it (namespace=basemap: the OSM basemaps). */
   const capabilities = (base: string, namespace?: string): Promise<Caps> => {
@@ -304,7 +311,9 @@ export function registerPreviewApi(
           // reported as a failure
         }
       }
-      if (!result.ok) entry.ttl = Math.min(capsTtl, 5000);
+      // a failure is asked again soon, except the basemap namespace: a server without basemaps need not be asked often
+      if (!result.ok && namespace === undefined) entry.ttl = Math.min(capsTtl, 5000);
+      if (result.ok) lastGood.set(key, result);
       entry.at = Date.now();
       return result;
     })();
@@ -360,12 +369,20 @@ export function registerPreviewApi(
   }
 
   /** The product and, for WMS, the variant; a 404/400/503 reply when they are not usable. */
-  const target = (query: unknown, reply: FastifyReply): (Target & { base: string }) | Sent => {
+  /** The server a request is for: ours, or with server=compare the one compared with; a 503 reply when there is none. */
+  const serverOf = (query: unknown, reply: FastifyReply): { base: string } | Sent => {
     const server = one(query, "server");
     if (server !== undefined && server !== "" && server !== "compare") throw new BadParam("server must be compare or absent");
     if (server === "compare" && compareBase === undefined) throw new BadParam("No server to compare with: start the editor with --compare <url>");
     const base = server === "compare" ? compareBase : smartmet.baseUrl();
     if (base === undefined) return { sent: reply.code(503).send({ error: "no-server", status: smartmet.status() } satisfies NoServerDto) };
+    return { base };
+  };
+
+  const target = (query: unknown, reply: FastifyReply): (Target & { base: string }) | Sent => {
+    const s = serverOf(query, reply);
+    if ("sent" in s) return s;
+    const { base } = s;
     const rel = one(query, "product");
     const abs = rel === undefined ? undefined : toAbs(co, rel);
     const p = rel === undefined || abs === undefined ? undefined : productAt(rel, abs);
@@ -613,17 +630,10 @@ export function registerPreviewApi(
 
   // Display mode: the layers of the server a background or foreground can be (its OSM basemaps first), and a
   // plain GetMap of one of them. Only listed layers and their listed styles are passed on: no open proxy.
-  const serverOf = (query: unknown, reply: FastifyReply): { base: string } | Sent => {
-    const server = one(query, "server");
-    if (server !== undefined && server !== "" && server !== "compare") throw new BadParam("server must be compare or absent");
-    if (server === "compare" && compareBase === undefined) throw new BadParam("No server to compare with: start the editor with --compare <url>");
-    const base = server === "compare" ? compareBase : smartmet.baseUrl();
-    if (base === undefined) return { sent: reply.code(503).send({ error: "no-server", status: smartmet.status() } satisfies NoServerDto) };
-    return { base };
-  };
   /** The server's layers (all of them, the basemap namespace's added), or the failed answer. */
-  const serverLayers = async (base: string): Promise<{ ok: true; all: Map<string, LayerCaps>; basemaps: Map<string, LayerCaps> } | { ok: false; upstream: Upstream }> => {
-    const [all, ns] = await Promise.all([capabilities(base), capabilities(base, "basemap")]);
+  const serverLayers = async (base: string, stale = false): Promise<{ ok: true; all: Map<string, LayerCaps>; basemaps: Map<string, LayerCaps> } | { ok: false; upstream: Upstream }> => {
+    const get = stale ? capabilitiesNow : capabilities;
+    const [all, ns] = await Promise.all([get(base), get(base, "basemap")]);
     if (!all.ok) return { ok: false, upstream: all.upstream };
     // a server that does not know namespace= answers all its layers: the basemaps are found among them either way
     const basemaps = ns.ok ? ns.layers : new Map<string, LayerCaps>();
@@ -640,7 +650,7 @@ export function registerPreviewApi(
       const r = await serverLayers(s.base);
       if (!r.ok) return serverError(reply, r.upstream);
       const layers = [...r.all.values()]
-        .map((l) => ({ name: l.name, ...(l.title ? { title: l.title } : {}), ...(l.styles.length > 0 ? { styles: l.styles.map((x) => x.name) } : {}) }))
+        .map((l) => ({ name: l.name, ...(l.title ? { title: l.title } : {}), ...(l.styles.length > 0 ? { styles: l.styles.map((x) => x.name) } : {}), ...(l.times ? { time: true as const } : {}) }))
         .sort((a, b) => byteOrder(a.name, b.name));
       return { styles: basemapStyles(r.basemaps.size > 0 ? r.basemaps.values() : r.all.values()), layers } satisfies PreviewBasemapsDto;
     }),
@@ -658,7 +668,8 @@ export function registerPreviewApi(
       const width = intParam(query, "width", 512);
       const height = intParam(query, "height", 512);
       const time = timeParam(query);
-      const r = await serverLayers(s.base);
+      // a tile is checked against the last listing while an expired one is asked again (no stall every 30 s)
+      const r = await serverLayers(s.base, true);
       if (!r.ok) return serverError(reply, r.upstream);
       const l = r.all.get(name);
       if (l === undefined) return reply.code(404).send({ error: "No such layer on the server" });
@@ -668,7 +679,8 @@ export function registerPreviewApi(
         service: "WMS", request: "GetMap", version: "1.3.0", layers: name, styles: style, crs: "EPSG:3857",
         bbox: fmtBbox(fitAspect(bbox, width, height)), width: String(width), height: String(height), format: "image/png", transparent: "true",
       });
-      if (time !== undefined) params.set("time", isoOf(time.getTime()));
+      // only a time the layer lists: otherwise its own default (a background of another period, or without times)
+      if (time !== undefined && l.times?.includes(isoOf(time.getTime()))) params.set("time", isoOf(time.getTime()));
       const u = await fetchUpstream(s.base, "/wms", params);
       return isImage(u, ["image/png"]) ? sendImage(reply, u) : serverError(reply, u);
     }),

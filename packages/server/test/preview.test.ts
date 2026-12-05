@@ -436,7 +436,8 @@ describe("display backgrounds and foregrounds", () => {
       { style: "meteo-dark", title: "meteo-dark", base: "basemap:osm:meteo-dark" },
     ]);
     expect(dto.layers.map((l) => l.name)).toEqual(["basemap:osm-labels:meteo-light", "basemap:osm:meteo-dark", "basemap:osm:meteo-light", "fmi:temperature", "fmi:v1"]);
-    expect(dto.layers.find((l) => l.name === "fmi:temperature")).toEqual({ name: "fmi:temperature", title: "Temperature & more", styles: ["default", "warm"] });
+    expect(dto.layers.find((l) => l.name === "fmi:temperature")).toEqual({ name: "fmi:temperature", title: "Temperature & more", styles: ["default", "warm"], time: true });
+    expect(dto.layers.find((l) => l.name === "basemap:osm:meteo-light")).toEqual({ name: "basemap:osm:meteo-light", title: "Meteo light", styles: ["default"] });
   });
 
   it("basemap: a plain transparent GetMap of a listed layer for the tile's box", async () => {
@@ -444,9 +445,17 @@ describe("display backgrounds and foregrounds", () => {
     expect(r.status).toBe(200);
     expect(r.type).toBe("image/png");
     const s = seen.find((x) => x.query.request === "GetMap")!;
-    expect(s.query).toMatchObject({ layers: "basemap:osm:meteo-light", styles: "default", crs: "EPSG:3857", bbox: "0,0,1000,1000", width: "512", height: "512", format: "image/png", transparent: "true", time: "2008-08-05T03:00:00Z" });
-    const other = await get(`/api/preview/basemap?${q({ layer: "fmi:temperature", bbox: "0,0,1000,1000" })}`);
+    expect(s.query).toMatchObject({ layers: "basemap:osm:meteo-light", styles: "default", crs: "EPSG:3857", bbox: "0,0,1000,1000", width: "512", height: "512", format: "image/png", transparent: "true" });
+    // a layer without times gets none, though the map's time was sent
+    expect(s.query.time).toBeUndefined();
+    seen.length = 0;
+    const other = await get(`/api/preview/basemap?${q({ layer: "fmi:temperature", bbox: "0,0,1000,1000", time: "2008-08-05T04:00:00Z" })}`);
     expect(other.status).toBe(200);
+    expect(seen.find((x) => x.query.request === "GetMap")!.query.time).toBe("2008-08-05T04:00:00Z");
+    // a time the layer does not list: its own default
+    seen.length = 0;
+    await get(`/api/preview/basemap?${q({ layer: "fmi:temperature", bbox: "0,0,1000,1000", time: "2020-01-01T00:00:00Z" })}`);
+    expect(seen.find((x) => x.query.request === "GetMap")!.query.time).toBeUndefined();
   });
 
   it("basemap: refuses layers and styles the server does not list (no open proxy), and passes on the server's failure", async () => {
@@ -716,6 +725,24 @@ describe("capabilities cache", () => {
     return { a, b: `http://127.0.0.1:${p}` };
   }
   const options = (b: string) => get(`/api/preview/options?${q({ product: "wms/customers/fmi/products/temperature.json" })}`, b);
+
+  it("basemap tiles use the last listing while an expired one is asked again", async () => {
+    const { a, b } = await freshApp({ capsTtlMs: 200 });
+    try {
+      const tile = () => get(`/api/preview/basemap?${q({ layer: "fmi:temperature", bbox: "0,0,1,1" })}`, b);
+      expect((await tile()).status).toBe(200);
+      await new Promise((res) => setTimeout(res, 250));
+      capsDelayMs = 1000;
+      const before = capsFetches;
+      const t0 = Date.now();
+      expect((await tile()).status).toBe(200);
+      expect(Date.now() - t0).toBeLessThan(800); // did not wait for the slow GetCapabilities
+      expect(capsFetches - before).toBeGreaterThanOrEqual(1); // asked again meanwhile
+    } finally {
+      capsDelayMs = 0;
+      await a.close();
+    }
+  });
 
   it("a failure is reused for 5 s from when it completed", async () => {
     const { a, b } = await freshApp({ timeoutMs: 300 });

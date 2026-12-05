@@ -274,11 +274,13 @@ export interface PreviewOptionsDto {
  * server's order; empty when it has none. `layers`: every layer of the server (by name), for free choice.
  * GET /api/preview/basemap?layer=&style=&bbox=&width=&height=&time=(&server=compare) answers a transparent PNG
  * GetMap of one of those layers (EPSG:3857); another layer is refused with 404, an unlisted style with 400, and
- * the server's own failure is a 502 PreviewErrorDto.
+ * the server's own failure is a 502 PreviewErrorDto. A layer is checked against the last listing while an expired
+ * one is asked again.
  */
 export interface PreviewBasemapsDto {
   styles: { style: string; title: string; base: string; labels?: string }[];
-  layers: { name: string; title?: string; styles?: string[] }[];
+  /** time: the layer has a time dimension (the map's time is sent; a time the layer does not list is left out upstream) */
+  layers: { name: string; title?: string; styles?: string[]; time?: true }[];
 }
 /**
  * GET /api/preview/featureinfo?product&variant&style&time&elevation&bbox&width&height&i&j: the server's
