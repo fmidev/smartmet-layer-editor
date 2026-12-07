@@ -20,6 +20,13 @@ templatedir = "/usr/share/smartmet/wms";
 observation_disabled = true;
 gridengine_disabled = true;
 
+# Press products (pages with a "press" block) and the press layers render only with this switch.
+# A plugin without press support ignores it.
+press:
+{
+   enabled = true;
+};
+
 # Default template for various requested data formats
 templates:
 {
